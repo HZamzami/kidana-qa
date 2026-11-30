@@ -99,6 +99,38 @@ def rate_flow(pp, ratings, finding_on=None):
     pp.wait_for_timeout(1000)
 
 
+def draw(pg, canvas):
+    """Sign on a pad with the mouse: a zig-zag across the canvas. Picks the
+    draw tab first (a saved signature would otherwise be preselected)."""
+    canvas.locator("xpath=ancestor::fieldset[@x-data='signCapture'][1]//button[@data-mode='drawn']").click()
+    pg.wait_for_timeout(200)
+    canvas.evaluate("e => e.scrollIntoView({block: 'center'})")  # clear of sticky headers
+    pg.wait_for_timeout(200)
+    box = canvas.bounding_box()
+    x0, y0 = box["x"] + 20, box["y"] + box["height"] / 2
+    pg.mouse.move(x0, y0)
+    pg.mouse.down()
+    for i in range(1, 28):
+        pg.mouse.move(x0 + i * min(9, (box["width"] - 40) / 28), y0 + (18 if i % 2 else -18), steps=3)
+    pg.mouse.up()
+    pg.wait_for_timeout(200)
+
+
+def sign_off(pg, rep="absent"):
+    """The review step's sign-off: the inspector draws and agrees; the
+    contractor's representative signs now (typed name) or is absent."""
+    draw(pg, pg.locator("form[action$='/submit'] canvas").first)
+    pg.check("input[name=sig_inspector_consent]")
+    if rep == "now":
+        pg.check("input[name=rep_choice][value=now]")
+        pg.fill("#f_sig_rep_name", "سالم العتيبي")
+        pg.locator("fieldset[x-data=repChoice] button[data-mode=typed]").click(); pg.wait_for_timeout(200)
+        pg.check("input[name=sig_rep_consent]")
+    else:
+        pg.check("input[name=rep_choice][value=absent]")
+        pg.fill("#f_rep_absent_reason", "غادر الموقع قبل نهاية الفحص")
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch()
     desk = browser.new_context(viewport={"width": 1366, "height": 900}, locale="ar-SA", accept_downloads=True)
@@ -151,9 +183,18 @@ with sync_playwright() as p:
         page.fill("#f_planned_date", "2026-11-20")
         page.fill("#f_actual_date", "2026-11-21")
         page.fill("#f_description", "صيانة تصحيحية لوحدة تكييف لا تبرد")
+        # Pin on the map → the coordinates fill in; typed or pasted coordinates move the pin.
+        page.locator("[x-ref=map]").scroll_into_view_if_needed(); page.wait_for_timeout(1500)
+        page.locator("[x-ref=map]").click(position={"x": 200, "y": 120}); page.wait_for_timeout(300)
+        assert page.input_value("#wo_lat") != "" and page.input_value("#wo_lng") != "", "a map tap fills lat/lng"
+        assert page.locator(".kq-pin").count() == 1, "the pin is on the map"
+        page.fill("#wo_paste", "https://www.google.com/maps/place/x/@21.40,39.80,17z/data=!3d21.4133!4d39.8933"); page.wait_for_timeout(400)
+        assert page.input_value("#wo_lat") == "21.413300" and page.input_value("#wo_lng") == "39.893300", "a pasted Google Maps link is read"
+        page.fill("#wo_lng", "39.8940"); page.wait_for_timeout(300)
         shot(page, "work-order-form-filled")
         page.click("main button[type=submit]"); page.wait_for_load_state("networkidle")
         state["wo_url"] = page.url
+        assert "21.413300, 39.894000" in page.content(), "the work order shows its pin"
         shot(page, "work-order-created")
         pp.goto(page.url); shot(pp, "phone-work-order")
     s_wo_create()
@@ -211,6 +252,12 @@ with sync_playwright() as p:
         rate_flow(pp, ["غير مطابق", "مطابق", "مطابق جزئياً", "مطابق", "مطابق", "مطابق"], finding_on=0)
         shot(pp, "phone-during-review")
         pp.click("text=إرسال الفحص"); pp.wait_for_load_state("networkidle")
+        assert pp.locator("#sig_inspector_image-error, [id='sig_inspector_image-error']").count() or pp.locator(".field-error").count(), "submit without signing is refused"
+        shot(pp, "phone-during-sign-required")
+        sign_off(pp, rep="now")
+        shot(pp, "phone-during-signed")
+        pp.click("text=إرسال الفحص"); pp.wait_for_load_state("networkidle")
+        assert "/work-orders/" in pp.url, "signed submit goes back to the work order"
         shot(pp, "phone-after-during-submit")
     s_during()
 
@@ -222,6 +269,7 @@ with sync_playwright() as p:
         pp.goto(state["after1_url"]); pp.wait_for_load_state("networkidle")
         count = pp.locator("nav[aria-label='البنود'] button").count() - 1
         rate_flow(pp, ["غير مطابق"] + ["مطابق"] * (count - 1))
+        sign_off(pp)
         pp.click("text=إرسال الفحص"); pp.wait_for_load_state("networkidle")
         shot(pp, "phone-after-submit-refused")
         # add a general finding from the review step, then submit
@@ -230,7 +278,10 @@ with sync_playwright() as p:
         box.locator("textarea[name=description]").fill("الوحدة لا تصل لدرجة الحرارة المطلوبة")
         box.locator("textarea[name=corrective_action]").fill("إعادة شحن الفريون وفحص الضاغط")
         box.locator("text=حفظ الملاحظة").click(); pp.wait_for_timeout(800)
+        # the drawn signature was kept; agreeing again is required
+        pp.check("input[name=sig_inspector_consent]")
         pp.click("text=إرسال الفحص"); pp.wait_for_load_state("networkidle")
+        assert "/work-orders/" in pp.url, "after fail submitted"
     s_after_fail()
 
     @step("after re-inspection passes (attempt 2)")
@@ -240,8 +291,10 @@ with sync_playwright() as p:
         pp.goto(page.url); pp.wait_for_load_state("networkidle")
         count = pp.locator("nav[aria-label='البنود'] button").count() - 1
         rate_flow(pp, ["مطابق"] * (count - 1) + ["لا ينطبق"])
+        sign_off(pp, rep="now")
         shot(pp, "phone-after2-review")
         pp.click("text=إرسال الفحص"); pp.wait_for_load_state("networkidle")
+        assert "/work-orders/" in pp.url, "after pass submitted"
         page.goto(state["wo_url"]); shot(page, "work-order-timeline")
     s_after_pass()
 
@@ -279,6 +332,36 @@ with sync_playwright() as p:
         page.locator("a:has-text('عرض')").first.click(); page.wait_for_load_state("networkidle")
         shot(page, "finding-closed-view")
     s_findings()
+
+    @step("e-signatures: quality approval, verify page, saved signature")
+    def s_esign():
+        page.goto(state["wo_url"])
+        card = page.locator("#approval")
+        card.locator("button:has-text('اعتماد أمر العمل')").click(); page.wait_for_load_state("networkidle")
+        assert page.locator("#approval .field-error").count() >= 1, "approval needs a signature and consent"
+        draw(page, page.locator("#approval canvas"))
+        page.check("input[name=sig_approval_consent]")
+        shot(page, "approval-signing", full=False)
+        page.locator("#approval button:has-text('اعتماد أمر العمل')").click(); page.wait_for_load_state("networkidle")
+        assert page.locator("#approval img[src^='/signatures/']").count() == 1, "approval signature shown"
+        shot(page, "work-order-approved")
+        page.locator("#approval a[href^='/verify/']").click(); page.wait_for_load_state("networkidle")
+        assert "توقيع سليم" in page.content(), "the approval verifies"
+        shot(page, "verify-valid")
+        pp.goto(page.url); shot(pp, "phone-verify")
+        page.goto(BASE + "/verify?code=nope"); shot(page, "verify-bad-code", full=False)
+        # inspection summary: signatures and the GPS card
+        page.goto(state["during_url"]); shot(page, "inspection-signatures")
+        # saved signature: type the name, save, then it is offered when signing
+        page.goto(BASE + "/account/security")
+        sig = page.locator("#my-signature")
+        if not sig.locator("details").get_attribute("open") and sig.locator("details").get_attribute("open") != "":
+            sig.locator("details summary").click(); page.wait_for_timeout(300)  # already has one: "change signature"
+        sig.locator("button[data-mode=typed]").click(); page.wait_for_timeout(300)
+        sig.locator("button:has-text('حفظ التوقيع')").click(); page.wait_for_load_state("networkidle")
+        assert page.locator("#my-signature img[src^='/account/signature.png']").count() == 1, "saved signature shown"
+        shot(page, "account-saved-signature", full=False)
+    s_esign()
 
     @step("work order list filters (htmx)")
     def s_filters():
@@ -388,6 +471,9 @@ with sync_playwright() as p:
     def s_admin():
         page.goto(BASE + "/admin"); shot(page, "admin-home")
         page.goto(BASE + "/admin/lookups/sites"); shot(page, "admin-sites")
+        page.locator("tbody details summary").first.click(); page.wait_for_timeout(1500)
+        assert page.locator("tbody details .leaflet-container").count() >= 1, "the site's map opens"
+        shot(page, "admin-site-map", full=False)
         page.click("main form button:has-text('إضافة')"); page.wait_for_load_state("networkidle")
         shot(page, "admin-site-required", full=False)
         page.goto(BASE + "/admin/lookups/contractors")
@@ -465,7 +551,8 @@ with sync_playwright() as p:
         ep = login(ectx, EMAIL, PASSWORD, "admin-en")
         assert ep.evaluate("document.documentElement.dir") == "ltr", "English must be LTR"
         for name, path in [("en-dashboard", "/"), ("en-work-orders", "/work-orders"), ("en-findings", "/findings?scope=all"),
-                           ("en-tasks", "/my/tasks"), ("en-contractors", "/contractors"), ("en-admin", "/admin")]:
+                           ("en-tasks", "/my/tasks"), ("en-contractors", "/contractors"), ("en-admin", "/admin"),
+                           ("en-verify", "/verify"), ("en-account-signature", "/account/security"), ("en-work-order-new", "/work-orders/new")]:
             ep.goto(BASE + path); ep.wait_for_load_state("networkidle"); shot(ep, name, full=False)
         ep.goto(state["wo_url"]); shot(ep, "en-work-order")
         ep.locator("header form[action='/lang'] button").click(); ep.wait_for_load_state("networkidle")
@@ -503,6 +590,22 @@ with sync_playwright() as p:
         cp.goto(BASE + "/data"); assert "403" in cp.content() or cp.locator("text=403").count(), "contractor blocked from data"
         cp.goto(BASE + "/work-orders"); shot(cp, "contractor-work-orders", full=False)
         cctx.close()
+        # A seeded contractor with an inspection waiting for their signature signs it.
+        sctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ar-SA", has_touch=True)
+        for i in range(1, 7):
+            sp = login(sctx, f"contractor{i}@demo.kidana.local", "demo-password", "contractor-sign")
+            if sp.locator("a:has-text('مراجعة وتوقيع')").count():
+                shot(sp, "contractor-tasks-to-sign", full=False)
+                sp.locator("a:has-text('مراجعة وتوقيع')").first.click(); sp.wait_for_load_state("networkidle")
+                shot(sp, "contractor-sign-card")
+                draw(sp, sp.locator("#sign canvas"))
+                sp.check("input[name=sig_rep_consent]")
+                sp.locator("#sign button:has-text('توقيع')").first.click(); sp.wait_for_load_state("networkidle")
+                assert "تم توقيع الفحص" in sp.content(), "contractor signed"
+                shot(sp, "contractor-signed")
+                break
+            sp.close(); sctx.clear_cookies()
+        sctx.close()
     s_contractor()
 
     @step("2FA: enable with a code from the secret")
