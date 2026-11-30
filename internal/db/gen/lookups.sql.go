@@ -64,17 +64,25 @@ func (q *Queries) CreateContractor(ctx context.Context, arg CreateContractorPara
 }
 
 const createSite = `-- name: CreateSite :one
-INSERT INTO sites (name, name_en, sort) VALUES ($1, $2, $3) RETURNING id, name, active, sort, name_en
+INSERT INTO sites (name, name_en, sort, lat, lng) VALUES ($1, $2, $3, $4, $5) RETURNING id, name, active, sort, name_en, lat, lng
 `
 
 type CreateSiteParams struct {
 	Name   string
 	NameEn string
 	Sort   int32
+	Lat    *float64
+	Lng    *float64
 }
 
 func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Site, error) {
-	row := q.db.QueryRow(ctx, createSite, arg.Name, arg.NameEn, arg.Sort)
+	row := q.db.QueryRow(ctx, createSite,
+		arg.Name,
+		arg.NameEn,
+		arg.Sort,
+		arg.Lat,
+		arg.Lng,
+	)
 	var i Site
 	err := row.Scan(
 		&i.ID,
@@ -82,6 +90,8 @@ func (q *Queries) CreateSite(ctx context.Context, arg CreateSiteParams) (Site, e
 		&i.Active,
 		&i.Sort,
 		&i.NameEn,
+		&i.Lat,
+		&i.Lng,
 	)
 	return i, err
 }
@@ -145,7 +155,7 @@ func (q *Queries) GetContractorByName(ctx context.Context, name string) (Contrac
 }
 
 const getSiteByName = `-- name: GetSiteByName :one
-SELECT id, name, active, sort, name_en FROM sites WHERE name = $1
+SELECT id, name, active, sort, name_en, lat, lng FROM sites WHERE name = $1
 `
 
 func (q *Queries) GetSiteByName(ctx context.Context, name string) (Site, error) {
@@ -157,6 +167,8 @@ func (q *Queries) GetSiteByName(ctx context.Context, name string) (Site, error) 
 		&i.Active,
 		&i.Sort,
 		&i.NameEn,
+		&i.Lat,
+		&i.Lng,
 	)
 	return i, err
 }
@@ -240,7 +252,7 @@ func (q *Queries) ListActiveContractors(ctx context.Context) ([]Contractor, erro
 }
 
 const listActiveSites = `-- name: ListActiveSites :many
-SELECT id, name, active, sort, name_en FROM sites WHERE active ORDER BY sort, name
+SELECT id, name, active, sort, name_en, lat, lng FROM sites WHERE active ORDER BY sort, name
 `
 
 func (q *Queries) ListActiveSites(ctx context.Context) ([]Site, error) {
@@ -258,6 +270,8 @@ func (q *Queries) ListActiveSites(ctx context.Context) ([]Site, error) {
 			&i.Active,
 			&i.Sort,
 			&i.NameEn,
+			&i.Lat,
+			&i.Lng,
 		); err != nil {
 			return nil, err
 		}
@@ -363,7 +377,7 @@ func (q *Queries) ListContractors(ctx context.Context) ([]Contractor, error) {
 }
 
 const listSites = `-- name: ListSites :many
-SELECT id, name, active, sort, name_en FROM sites ORDER BY active DESC, sort, name
+SELECT id, name, active, sort, name_en, lat, lng FROM sites ORDER BY active DESC, sort, name
 `
 
 // ---------------------------------------------------------------- sites
@@ -382,6 +396,8 @@ func (q *Queries) ListSites(ctx context.Context) ([]Site, error) {
 			&i.Active,
 			&i.Sort,
 			&i.NameEn,
+			&i.Lat,
+			&i.Lng,
 		); err != nil {
 			return nil, err
 		}
@@ -493,8 +509,9 @@ func (q *Queries) UpdateContractor(ctx context.Context, arg UpdateContractorPara
 }
 
 const updateSite = `-- name: UpdateSite :one
-UPDATE sites SET name = $1, name_en = $2, sort = $3, active = $4
-WHERE id = $5 RETURNING id, name, active, sort, name_en
+UPDATE sites SET name = $1, name_en = $2, sort = $3, active = $4,
+    lat = $5, lng = $6
+WHERE id = $7 RETURNING id, name, active, sort, name_en, lat, lng
 `
 
 type UpdateSiteParams struct {
@@ -502,6 +519,8 @@ type UpdateSiteParams struct {
 	NameEn string
 	Sort   int32
 	Active bool
+	Lat    *float64
+	Lng    *float64
 	ID     int64
 }
 
@@ -511,6 +530,8 @@ func (q *Queries) UpdateSite(ctx context.Context, arg UpdateSiteParams) (Site, e
 		arg.NameEn,
 		arg.Sort,
 		arg.Active,
+		arg.Lat,
+		arg.Lng,
 		arg.ID,
 	)
 	var i Site
@@ -520,6 +541,8 @@ func (q *Queries) UpdateSite(ctx context.Context, arg UpdateSiteParams) (Site, e
 		&i.Active,
 		&i.Sort,
 		&i.NameEn,
+		&i.Lat,
+		&i.Lng,
 	)
 	return i, err
 }

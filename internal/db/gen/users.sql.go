@@ -64,7 +64,7 @@ func (q *Queries) CreatePasswordResetRequest(ctx context.Context, userID int64) 
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, name, role, password_hash, contractor_id)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id
+RETURNING id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id, signature_key, signature_updated_at
 `
 
 type CreateUserParams struct {
@@ -100,6 +100,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.OidcSubject,
 		&i.SessionVersion,
 		&i.ContractorID,
+		&i.SignatureKey,
+		&i.SignatureUpdatedAt,
 	)
 	return i, err
 }
@@ -142,7 +144,7 @@ func (q *Queries) GetPasswordReset(ctx context.Context, tokenHash string) (GetPa
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id FROM users WHERE id = $1
+SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id, signature_key, signature_updated_at FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
@@ -164,12 +166,14 @@ func (q *Queries) GetUser(ctx context.Context, id int64) (User, error) {
 		&i.OidcSubject,
 		&i.SessionVersion,
 		&i.ContractorID,
+		&i.SignatureKey,
+		&i.SignatureUpdatedAt,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id FROM users WHERE email = $1
+SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id, signature_key, signature_updated_at FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -191,12 +195,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.OidcSubject,
 		&i.SessionVersion,
 		&i.ContractorID,
+		&i.SignatureKey,
+		&i.SignatureUpdatedAt,
 	)
 	return i, err
 }
 
 const getUserByOIDCSubject = `-- name: GetUserByOIDCSubject :one
-SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id FROM users WHERE oidc_subject = $1
+SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id, signature_key, signature_updated_at FROM users WHERE oidc_subject = $1
 `
 
 func (q *Queries) GetUserByOIDCSubject(ctx context.Context, oidcSubject *string) (User, error) {
@@ -218,6 +224,8 @@ func (q *Queries) GetUserByOIDCSubject(ctx context.Context, oidcSubject *string)
 		&i.OidcSubject,
 		&i.SessionVersion,
 		&i.ContractorID,
+		&i.SignatureKey,
+		&i.SignatureUpdatedAt,
 	)
 	return i, err
 }
@@ -237,7 +245,7 @@ func (q *Queries) HandlePasswordResetRequests(ctx context.Context, arg HandlePas
 }
 
 const listAdmins = `-- name: ListAdmins :many
-SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id FROM users WHERE role = 'admin' AND active
+SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id, signature_key, signature_updated_at FROM users WHERE role = 'admin' AND active
 `
 
 func (q *Queries) ListAdmins(ctx context.Context) ([]User, error) {
@@ -265,6 +273,8 @@ func (q *Queries) ListAdmins(ctx context.Context) ([]User, error) {
 			&i.OidcSubject,
 			&i.SessionVersion,
 			&i.ContractorID,
+			&i.SignatureKey,
+			&i.SignatureUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -277,7 +287,7 @@ func (q *Queries) ListAdmins(ctx context.Context) ([]User, error) {
 }
 
 const listContractorUsers = `-- name: ListContractorUsers :many
-SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id FROM users WHERE contractor_id = $1 AND active ORDER BY name
+SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id, signature_key, signature_updated_at FROM users WHERE contractor_id = $1 AND active ORDER BY name
 `
 
 // Active users of a contractor (the contractor portal).
@@ -306,6 +316,8 @@ func (q *Queries) ListContractorUsers(ctx context.Context, contractorID *int64) 
 			&i.OidcSubject,
 			&i.SessionVersion,
 			&i.ContractorID,
+			&i.SignatureKey,
+			&i.SignatureUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -359,7 +371,7 @@ func (q *Queries) ListOpenPasswordResetRequests(ctx context.Context) ([]ListOpen
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id FROM users ORDER BY active DESC, name
+SELECT id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id, signature_key, signature_updated_at FROM users ORDER BY active DESC, name
 `
 
 func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
@@ -387,6 +399,8 @@ func (q *Queries) ListUsers(ctx context.Context) ([]User, error) {
 			&i.OidcSubject,
 			&i.SessionVersion,
 			&i.ContractorID,
+			&i.SignatureKey,
+			&i.SignatureUpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -464,7 +478,7 @@ func (q *Queries) SetUserLang(ctx context.Context, arg SetUserLangParams) error 
 const updateUser = `-- name: UpdateUser :one
 UPDATE users SET email = $2, name = $3, role = $4, active = $5, contractor_id = $6, updated_at = now()
 WHERE id = $1
-RETURNING id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id
+RETURNING id, email, name, role, password_hash, active, created_at, updated_at, lang, totp_secret, totp_enabled, recovery_codes, oidc_subject, session_version, contractor_id, signature_key, signature_updated_at
 `
 
 type UpdateUserParams struct {
@@ -502,6 +516,8 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.OidcSubject,
 		&i.SessionVersion,
 		&i.ContractorID,
+		&i.SignatureKey,
+		&i.SignatureUpdatedAt,
 	)
 	return i, err
 }

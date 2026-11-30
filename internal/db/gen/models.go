@@ -781,6 +781,8 @@ type Asset struct {
 	Location     string
 	Active       bool
 	CreatedAt    time.Time
+	Lat          *float64
+	Lng          *float64
 }
 
 type AssetGroup struct {
@@ -877,25 +879,26 @@ type Finding struct {
 }
 
 type Inspection struct {
-	ID             int64
-	WorkOrderID    int64
-	Stage          InspectionStage
-	Attempt        int32
-	TemplateID     int64
-	InspectorID    int64
-	Status         InspectionStatus
-	InspectedOn    time.Time
-	SubmittedAt    *time.Time
-	Score          *float64
-	Passed         *bool
-	CriticalFailed bool
-	Notes          string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Lat            *float64
-	Lng            *float64
-	Accuracy       *float32
-	LocatedAt      *time.Time
+	ID              int64
+	WorkOrderID     int64
+	Stage           InspectionStage
+	Attempt         int32
+	TemplateID      int64
+	InspectorID     int64
+	Status          InspectionStatus
+	InspectedOn     time.Time
+	SubmittedAt     *time.Time
+	Score           *float64
+	Passed          *bool
+	CriticalFailed  bool
+	Notes           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Lat             *float64
+	Lng             *float64
+	Accuracy        *float32
+	LocatedAt       *time.Time
+	RepAbsentReason string
 }
 
 type InspectionAssignment struct {
@@ -986,12 +989,54 @@ type Setting struct {
 	Value string
 }
 
+type Signature struct {
+	ID             int64
+	WorkOrderID    int64
+	InspectionID   *int64
+	Purpose        string
+	SignerUserID   *int64
+	SignerName     string
+	Method         string
+	ImageKey       string
+	ImageSha256    string
+	ConsentVersion string
+	ConsentText    string
+	SignedAt       time.Time
+	Ip             string
+	UserAgent      string
+	Lat            *float64
+	Lng            *float64
+	Accuracy       *float32
+	Payload        []byte
+	ContentHash    string
+	Seal           string
+	VerifyCode     *string
+	RevokedAt      *time.Time
+	RevokedBy      *int64
+	RevokedReason  string
+}
+
+type SignatureRequest struct {
+	ID            int64
+	InspectionID  int64
+	ContractorID  int64
+	RequestedBy   *int64
+	CreatedAt     time.Time
+	Status        string
+	SignatureID   *int64
+	DeclineReason string
+	ClosedAt      *time.Time
+	ClosedBy      *int64
+}
+
 type Site struct {
 	ID     int64
 	Name   string
 	Active bool
 	Sort   int32
 	NameEn string
+	Lat    *float64
+	Lng    *float64
 }
 
 type SlaTarget struct {
@@ -1021,21 +1066,23 @@ type TemplateCriterion struct {
 }
 
 type User struct {
-	ID             int64
-	Email          string
-	Name           string
-	Role           UserRole
-	PasswordHash   string
-	Active         bool
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Lang           string
-	TotpSecret     string
-	TotpEnabled    bool
-	RecoveryCodes  []string
-	OidcSubject    *string
-	SessionVersion int32
-	ContractorID   *int64
+	ID                 int64
+	Email              string
+	Name               string
+	Role               UserRole
+	PasswordHash       string
+	Active             bool
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	Lang               string
+	TotpSecret         string
+	TotpEnabled        bool
+	RecoveryCodes      []string
+	OidcSubject        *string
+	SessionVersion     int32
+	ContractorID       *int64
+	SignatureKey       *string
+	SignatureUpdatedAt *time.Time
 }
 
 type WorkOrder struct {
@@ -1059,4 +1106,6 @@ type WorkOrder struct {
 	UpdatedAt    time.Time
 	AssetID      *int64
 	ReportedOn   time.Time
+	Lat          *float64
+	Lng          *float64
 }

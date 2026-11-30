@@ -9,10 +9,11 @@ SELECT * FROM sites WHERE active ORDER BY sort, name;
 SELECT * FROM sites WHERE name = $1;
 
 -- name: CreateSite :one
-INSERT INTO sites (name, name_en, sort) VALUES (sqlc.arg(name), sqlc.arg(name_en), sqlc.arg(sort)) RETURNING *;
+INSERT INTO sites (name, name_en, sort, lat, lng) VALUES (sqlc.arg(name), sqlc.arg(name_en), sqlc.arg(sort), sqlc.narg(lat), sqlc.narg(lng)) RETURNING *;
 
 -- name: UpdateSite :one
-UPDATE sites SET name = sqlc.arg(name), name_en = sqlc.arg(name_en), sort = sqlc.arg(sort), active = sqlc.arg(active)
+UPDATE sites SET name = sqlc.arg(name), name_en = sqlc.arg(name_en), sort = sqlc.arg(sort), active = sqlc.arg(active),
+    lat = sqlc.narg(lat), lng = sqlc.narg(lng)
 WHERE id = sqlc.arg(id) RETURNING *;
 
 -- ---------------------------------------------------------------- systems

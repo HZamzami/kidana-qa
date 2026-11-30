@@ -74,7 +74,7 @@ func (q *Queries) ListAPITokens(ctx context.Context) ([]ListAPITokensRow, error)
 
 const listWorkOrdersAPI = `-- name: ListWorkOrdersAPI :many
 SELECT w.id, w.ref, w.type, w.status, w.priority, w.location, w.asset, w.technician, w.description,
-       w.reported_on, w.planned_date, w.actual_date, w.updated_at,
+       w.reported_on, w.planned_date, w.actual_date, w.updated_at, w.lat, w.lng,
        s.name AS site, sy.name AS system, ag.name AS asset_group, COALESCE(c.name, '')::text AS contractor,
        COALESCE(dur.score, -1)::double precision AS during_score,
        COALESCE(aft.score, -1)::double precision AS after_score,
@@ -115,6 +115,8 @@ type ListWorkOrdersAPIRow struct {
 	PlannedDate  *time.Time
 	ActualDate   *time.Time
 	UpdatedAt    time.Time
+	Lat          *float64
+	Lng          *float64
 	Site         string
 	System       string
 	AssetGroup   string
@@ -149,6 +151,8 @@ func (q *Queries) ListWorkOrdersAPI(ctx context.Context, arg ListWorkOrdersAPIPa
 			&i.PlannedDate,
 			&i.ActualDate,
 			&i.UpdatedAt,
+			&i.Lat,
+			&i.Lng,
 			&i.Site,
 			&i.System,
 			&i.AssetGroup,
@@ -180,9 +184,10 @@ func (q *Queries) RevokeAPIToken(ctx context.Context, id int64) error {
 const updateWorkOrderAPI = `-- name: UpdateWorkOrderAPI :one
 UPDATE work_orders SET type = $2, site_id = $3, location = $4, system_id = $5, asset_group_id = $6, asset = $7,
     contractor_id = $8, technician = $9, priority = $10, description = $11, planned_date = $12, actual_date = $13,
-    reported_on = COALESCE($14::date, reported_on), updated_at = now()
+    lat = COALESCE($14::double precision, lat), lng = COALESCE($15::double precision, lng),
+    reported_on = COALESCE($16::date, reported_on), updated_at = now()
 WHERE id = $1
-RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on
+RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on, lat, lng
 `
 
 type UpdateWorkOrderAPIParams struct {
@@ -199,6 +204,8 @@ type UpdateWorkOrderAPIParams struct {
 	Description  string
 	PlannedDate  *time.Time
 	ActualDate   *time.Time
+	Lat          *float64
+	Lng          *float64
 	ReportedOn   *time.Time
 }
 
@@ -218,6 +225,8 @@ func (q *Queries) UpdateWorkOrderAPI(ctx context.Context, arg UpdateWorkOrderAPI
 		arg.Description,
 		arg.PlannedDate,
 		arg.ActualDate,
+		arg.Lat,
+		arg.Lng,
 		arg.ReportedOn,
 	)
 	var i WorkOrder
@@ -242,6 +251,8 @@ func (q *Queries) UpdateWorkOrderAPI(ctx context.Context, arg UpdateWorkOrderAPI
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.Lat,
+		&i.Lng,
 	)
 	return i, err
 }

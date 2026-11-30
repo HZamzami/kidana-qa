@@ -25,7 +25,8 @@ LIMIT sqlc.arg(lim);
 -- name: GetAsset :one
 SELECT a.*, COALESCE(s.name, '')::text AS site_name, COALESCE(s.name_en, '')::text AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
-       COALESCE(ag.name, '')::text AS asset_group_name, COALESCE(ag.name_en, '')::text AS asset_group_name_en
+       COALESCE(ag.name, '')::text AS asset_group_name, COALESCE(ag.name_en, '')::text AS asset_group_name_en,
+       s.lat AS site_lat, s.lng AS site_lng
 FROM assets a
 LEFT JOIN sites s ON s.id = a.site_id
 LEFT JOIN systems sy ON sy.id = a.system_id
@@ -36,16 +37,21 @@ WHERE a.id = $1;
 SELECT * FROM assets WHERE code = $1;
 
 -- Finds or creates the asset for a work order's asset code; a new asset takes
--- the work order's site, system, group and location.
+-- the work order's site, system, group, location and pin.
 -- name: EnsureAsset :one
-INSERT INTO assets (code, site_id, system_id, asset_group_id, location)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO assets (code, site_id, system_id, asset_group_id, location, lat, lng)
+VALUES ($1, $2, $3, $4, $5, sqlc.narg(lat), sqlc.narg(lng))
 ON CONFLICT (code) DO UPDATE SET code = assets.code
 RETURNING id;
 
 -- name: UpdateAsset :exec
-UPDATE assets SET name = $2, name_en = $3, site_id = $4, system_id = $5, asset_group_id = $6, location = $7, active = $8
+UPDATE assets SET name = $2, name_en = $3, site_id = $4, system_id = $5, asset_group_id = $6, location = $7, active = $8,
+    lat = sqlc.narg(lat), lng = sqlc.narg(lng)
 WHERE id = $1;
+
+-- An existing asset without a pin takes the first work order pin it sees.
+-- name: SetAssetPinIfEmpty :exec
+UPDATE assets SET lat = sqlc.arg(lat), lng = sqlc.arg(lng) WHERE id = sqlc.arg(id) AND lat IS NULL;
 
 -- name: SetWorkOrderAsset :exec
 UPDATE work_orders SET asset_id = $2 WHERE id = $1;

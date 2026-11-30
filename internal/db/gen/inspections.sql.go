@@ -47,7 +47,7 @@ func (q *Queries) AcceptanceFacts(ctx context.Context, id int64) (AcceptanceFact
 const createInspection = `-- name: CreateInspection :one
 INSERT INTO inspections (work_order_id, stage, attempt, template_id, inspector_id, inspected_on)
 VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, work_order_id, stage, attempt, template_id, inspector_id, status, inspected_on, submitted_at, score, passed, critical_failed, notes, created_at, updated_at, lat, lng, accuracy, located_at
+RETURNING id, work_order_id, stage, attempt, template_id, inspector_id, status, inspected_on, submitted_at, score, passed, critical_failed, notes, created_at, updated_at, lat, lng, accuracy, located_at, rep_absent_reason
 `
 
 type CreateInspectionParams struct {
@@ -89,6 +89,7 @@ func (q *Queries) CreateInspection(ctx context.Context, arg CreateInspectionPara
 		&i.Lng,
 		&i.Accuracy,
 		&i.LocatedAt,
+		&i.RepAbsentReason,
 	)
 	return i, err
 }
@@ -119,7 +120,7 @@ func (q *Queries) DeleteDraftInspection(ctx context.Context, id int64) (int64, e
 }
 
 const getInspection = `-- name: GetInspection :one
-SELECT i.id, i.work_order_id, i.stage, i.attempt, i.template_id, i.inspector_id, i.status, i.inspected_on, i.submitted_at, i.score, i.passed, i.critical_failed, i.notes, i.created_at, i.updated_at, i.lat, i.lng, i.accuracy, i.located_at, w.ref AS wo_ref, u.name AS inspector_name, t.name AS template_name
+SELECT i.id, i.work_order_id, i.stage, i.attempt, i.template_id, i.inspector_id, i.status, i.inspected_on, i.submitted_at, i.score, i.passed, i.critical_failed, i.notes, i.created_at, i.updated_at, i.lat, i.lng, i.accuracy, i.located_at, i.rep_absent_reason, w.ref AS wo_ref, u.name AS inspector_name, t.name AS template_name
 FROM inspections i
 JOIN work_orders w ON w.id = i.work_order_id
 JOIN users u ON u.id = i.inspector_id
@@ -128,28 +129,29 @@ WHERE i.id = $1
 `
 
 type GetInspectionRow struct {
-	ID             int64
-	WorkOrderID    int64
-	Stage          InspectionStage
-	Attempt        int32
-	TemplateID     int64
-	InspectorID    int64
-	Status         InspectionStatus
-	InspectedOn    time.Time
-	SubmittedAt    *time.Time
-	Score          *float64
-	Passed         *bool
-	CriticalFailed bool
-	Notes          string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Lat            *float64
-	Lng            *float64
-	Accuracy       *float32
-	LocatedAt      *time.Time
-	WoRef          string
-	InspectorName  string
-	TemplateName   string
+	ID              int64
+	WorkOrderID     int64
+	Stage           InspectionStage
+	Attempt         int32
+	TemplateID      int64
+	InspectorID     int64
+	Status          InspectionStatus
+	InspectedOn     time.Time
+	SubmittedAt     *time.Time
+	Score           *float64
+	Passed          *bool
+	CriticalFailed  bool
+	Notes           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Lat             *float64
+	Lng             *float64
+	Accuracy        *float32
+	LocatedAt       *time.Time
+	RepAbsentReason string
+	WoRef           string
+	InspectorName   string
+	TemplateName    string
 }
 
 func (q *Queries) GetInspection(ctx context.Context, id int64) (GetInspectionRow, error) {
@@ -175,6 +177,7 @@ func (q *Queries) GetInspection(ctx context.Context, id int64) (GetInspectionRow
 		&i.Lng,
 		&i.Accuracy,
 		&i.LocatedAt,
+		&i.RepAbsentReason,
 		&i.WoRef,
 		&i.InspectorName,
 		&i.TemplateName,
@@ -240,7 +243,7 @@ func (q *Queries) ListInspectionItems(ctx context.Context, inspectionID int64) (
 }
 
 const listInspectionsByWorkOrder = `-- name: ListInspectionsByWorkOrder :many
-SELECT i.id, i.work_order_id, i.stage, i.attempt, i.template_id, i.inspector_id, i.status, i.inspected_on, i.submitted_at, i.score, i.passed, i.critical_failed, i.notes, i.created_at, i.updated_at, i.lat, i.lng, i.accuracy, i.located_at, u.name AS inspector_name,
+SELECT i.id, i.work_order_id, i.stage, i.attempt, i.template_id, i.inspector_id, i.status, i.inspected_on, i.submitted_at, i.score, i.passed, i.critical_failed, i.notes, i.created_at, i.updated_at, i.lat, i.lng, i.accuracy, i.located_at, i.rep_absent_reason, u.name AS inspector_name,
        (SELECT count(*) FROM findings f WHERE f.inspection_id = i.id)::int AS findings_count
 FROM inspections i
 JOIN users u ON u.id = i.inspector_id
@@ -249,27 +252,28 @@ ORDER BY i.created_at, i.id
 `
 
 type ListInspectionsByWorkOrderRow struct {
-	ID             int64
-	WorkOrderID    int64
-	Stage          InspectionStage
-	Attempt        int32
-	TemplateID     int64
-	InspectorID    int64
-	Status         InspectionStatus
-	InspectedOn    time.Time
-	SubmittedAt    *time.Time
-	Score          *float64
-	Passed         *bool
-	CriticalFailed bool
-	Notes          string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Lat            *float64
-	Lng            *float64
-	Accuracy       *float32
-	LocatedAt      *time.Time
-	InspectorName  string
-	FindingsCount  int32
+	ID              int64
+	WorkOrderID     int64
+	Stage           InspectionStage
+	Attempt         int32
+	TemplateID      int64
+	InspectorID     int64
+	Status          InspectionStatus
+	InspectedOn     time.Time
+	SubmittedAt     *time.Time
+	Score           *float64
+	Passed          *bool
+	CriticalFailed  bool
+	Notes           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Lat             *float64
+	Lng             *float64
+	Accuracy        *float32
+	LocatedAt       *time.Time
+	RepAbsentReason string
+	InspectorName   string
+	FindingsCount   int32
 }
 
 func (q *Queries) ListInspectionsByWorkOrder(ctx context.Context, workOrderID int64) ([]ListInspectionsByWorkOrderRow, error) {
@@ -301,6 +305,7 @@ func (q *Queries) ListInspectionsByWorkOrder(ctx context.Context, workOrderID in
 			&i.Lng,
 			&i.Accuracy,
 			&i.LocatedAt,
+			&i.RepAbsentReason,
 			&i.InspectorName,
 			&i.FindingsCount,
 		); err != nil {
@@ -367,7 +372,7 @@ func (q *Queries) ListItemsForPrint(ctx context.Context, ids []int64) ([]ListIte
 
 const listSubmittedInspectionsForWorkOrders = `-- name: ListSubmittedInspectionsForWorkOrders :many
 SELECT i.id, i.work_order_id, i.stage, i.attempt, i.inspected_on, i.score, i.passed, i.critical_failed, i.notes,
-       i.lat, i.lng, u.name AS inspector_name
+       i.lat, i.lng, i.accuracy, i.rep_absent_reason, u.name AS inspector_name
 FROM inspections i
 JOIN users u ON u.id = i.inspector_id
 WHERE i.work_order_id = ANY($1::bigint[]) AND i.status = 'submitted'
@@ -375,18 +380,20 @@ ORDER BY i.work_order_id, i.stage, i.attempt
 `
 
 type ListSubmittedInspectionsForWorkOrdersRow struct {
-	ID             int64
-	WorkOrderID    int64
-	Stage          InspectionStage
-	Attempt        int32
-	InspectedOn    time.Time
-	Score          *float64
-	Passed         *bool
-	CriticalFailed bool
-	Notes          string
-	Lat            *float64
-	Lng            *float64
-	InspectorName  string
+	ID              int64
+	WorkOrderID     int64
+	Stage           InspectionStage
+	Attempt         int32
+	InspectedOn     time.Time
+	Score           *float64
+	Passed          *bool
+	CriticalFailed  bool
+	Notes           string
+	Lat             *float64
+	Lng             *float64
+	Accuracy        *float32
+	RepAbsentReason string
+	InspectorName   string
 }
 
 // Submitted inspections of several work orders, for printing.
@@ -411,6 +418,8 @@ func (q *Queries) ListSubmittedInspectionsForWorkOrders(ctx context.Context, ids
 			&i.Notes,
 			&i.Lat,
 			&i.Lng,
+			&i.Accuracy,
+			&i.RepAbsentReason,
 			&i.InspectorName,
 		); err != nil {
 			return nil, err

@@ -14,7 +14,7 @@ UPDATE api_tokens SET last_used_at = now() WHERE token_hash = $1 AND revoked_at 
 -- Work orders for the API: names, latest scores and open findings.
 -- name: ListWorkOrdersAPI :many
 SELECT w.id, w.ref, w.type, w.status, w.priority, w.location, w.asset, w.technician, w.description,
-       w.reported_on, w.planned_date, w.actual_date, w.updated_at,
+       w.reported_on, w.planned_date, w.actual_date, w.updated_at, w.lat, w.lng,
        s.name AS site, sy.name AS system, ag.name AS asset_group, COALESCE(c.name, '')::text AS contractor,
        COALESCE(dur.score, -1)::double precision AS during_score,
        COALESCE(aft.score, -1)::double precision AS after_score,
@@ -38,6 +38,7 @@ LIMIT sqlc.arg(lim);
 -- name: UpdateWorkOrderAPI :one
 UPDATE work_orders SET type = $2, site_id = $3, location = $4, system_id = $5, asset_group_id = $6, asset = $7,
     contractor_id = $8, technician = $9, priority = $10, description = $11, planned_date = $12, actual_date = $13,
+    lat = COALESCE(sqlc.narg(lat)::double precision, lat), lng = COALESCE(sqlc.narg(lng)::double precision, lng),
     reported_on = COALESCE(sqlc.narg(reported_on)::date, reported_on), updated_at = now()
 WHERE id = $1
 RETURNING *;

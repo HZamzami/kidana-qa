@@ -296,7 +296,7 @@ func (q *Queries) ListOpenFindingsScoped(ctx context.Context, arg ListOpenFindin
 const listSubmittedInspections = `-- name: ListSubmittedInspections :many
 SELECT i.id, i.stage, i.attempt, i.inspected_on, i.score, i.passed, i.critical_failed, i.notes,
        u.name AS inspector_name, t.name AS template_name,
-       w.id AS work_order_id, w.ref, w.type, w.asset, w.location, w.technician, w.priority,
+       w.id AS work_order_id, w.ref, w.type, w.asset, w.location, w.technician, w.priority, w.lat AS wo_lat, w.lng AS wo_lng,
        w.planned_date, w.actual_date, w.status AS wo_status,
        s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en, COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en
 FROM inspections i
@@ -350,6 +350,8 @@ type ListSubmittedInspectionsRow struct {
 	Location         string
 	Technician       string
 	Priority         WoPriority
+	WoLat            *float64
+	WoLng            *float64
 	PlannedDate      *time.Time
 	ActualDate       *time.Time
 	WoStatus         WoStatus
@@ -402,6 +404,8 @@ func (q *Queries) ListSubmittedInspections(ctx context.Context, arg ListSubmitte
 			&i.Location,
 			&i.Technician,
 			&i.Priority,
+			&i.WoLat,
+			&i.WoLng,
 			&i.PlannedDate,
 			&i.ActualDate,
 			&i.WoStatus,

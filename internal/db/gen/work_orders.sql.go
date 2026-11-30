@@ -63,9 +63,10 @@ func (q *Queries) CountWorkOrders(ctx context.Context, arg CountWorkOrdersParams
 
 const createWorkOrder = `-- name: CreateWorkOrder :one
 INSERT INTO work_orders (ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id,
-                         technician, priority, description, planned_date, actual_date, created_by, reported_on)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::date, CURRENT_DATE))
-RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on
+                         technician, priority, description, planned_date, actual_date, created_by, reported_on, lat, lng)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::date, CURRENT_DATE),
+        $16, $17)
+RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on, lat, lng
 `
 
 type CreateWorkOrderParams struct {
@@ -84,6 +85,8 @@ type CreateWorkOrderParams struct {
 	ActualDate   *time.Time
 	CreatedBy    *int64
 	ReportedOn   *time.Time
+	Lat          *float64
+	Lng          *float64
 }
 
 func (q *Queries) CreateWorkOrder(ctx context.Context, arg CreateWorkOrderParams) (WorkOrder, error) {
@@ -103,6 +106,8 @@ func (q *Queries) CreateWorkOrder(ctx context.Context, arg CreateWorkOrderParams
 		arg.ActualDate,
 		arg.CreatedBy,
 		arg.ReportedOn,
+		arg.Lat,
+		arg.Lng,
 	)
 	var i WorkOrder
 	err := row.Scan(
@@ -126,6 +131,8 @@ func (q *Queries) CreateWorkOrder(ctx context.Context, arg CreateWorkOrderParams
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.Lat,
+		&i.Lng,
 	)
 	return i, err
 }
@@ -141,10 +148,12 @@ func (q *Queries) DeleteWorkOrder(ctx context.Context, id int64) error {
 }
 
 const getWorkOrder = `-- name: GetWorkOrder :one
-SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
+SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, w.lat, w.lng, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
        COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en,
-       COALESCE(u.name, '')::text AS created_by_name
+       COALESCE(u.name, '')::text AS created_by_name,
+       a.lat AS asset_lat, a.lng AS asset_lng, s.lat AS site_lat, s.lng AS site_lng
 FROM work_orders w
+LEFT JOIN assets a ON a.id = w.asset_id
 JOIN sites s ON s.id = w.site_id
 JOIN systems sy ON sy.id = w.system_id
 JOIN asset_groups ag ON ag.id = w.asset_group_id
@@ -174,6 +183,8 @@ type GetWorkOrderRow struct {
 	UpdatedAt        time.Time
 	AssetID          *int64
 	ReportedOn       time.Time
+	Lat              *float64
+	Lng              *float64
 	SiteName         string
 	SiteNameEn       string
 	SystemName       string
@@ -183,6 +194,10 @@ type GetWorkOrderRow struct {
 	ContractorName   string
 	ContractorNameEn string
 	CreatedByName    string
+	AssetLat         *float64
+	AssetLng         *float64
+	SiteLat          *float64
+	SiteLng          *float64
 }
 
 func (q *Queries) GetWorkOrder(ctx context.Context, id int64) (GetWorkOrderRow, error) {
@@ -209,6 +224,8 @@ func (q *Queries) GetWorkOrder(ctx context.Context, id int64) (GetWorkOrderRow, 
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.Lat,
+		&i.Lng,
 		&i.SiteName,
 		&i.SiteNameEn,
 		&i.SystemName,
@@ -218,12 +235,16 @@ func (q *Queries) GetWorkOrder(ctx context.Context, id int64) (GetWorkOrderRow, 
 		&i.ContractorName,
 		&i.ContractorNameEn,
 		&i.CreatedByName,
+		&i.AssetLat,
+		&i.AssetLng,
+		&i.SiteLat,
+		&i.SiteLng,
 	)
 	return i, err
 }
 
 const getWorkOrderByRef = `-- name: GetWorkOrderByRef :one
-SELECT id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on FROM work_orders WHERE lower(ref) = lower($1)
+SELECT id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on, lat, lng FROM work_orders WHERE lower(ref) = lower($1)
 `
 
 func (q *Queries) GetWorkOrderByRef(ctx context.Context, lower string) (WorkOrder, error) {
@@ -250,6 +271,8 @@ func (q *Queries) GetWorkOrderByRef(ctx context.Context, lower string) (WorkOrde
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.Lat,
+		&i.Lng,
 	)
 	return i, err
 }
@@ -416,9 +439,11 @@ func (q *Queries) ListWorkOrders(ctx context.Context, arg ListWorkOrdersParams) 
 }
 
 const listWorkOrdersForPrint = `-- name: ListWorkOrdersForPrint :many
-SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
-       COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en
+SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, w.lat, w.lng, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
+       COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en,
+       a.lat AS asset_lat, a.lng AS asset_lng
 FROM work_orders w
+LEFT JOIN assets a ON a.id = w.asset_id
 JOIN sites s ON s.id = w.site_id
 JOIN systems sy ON sy.id = w.system_id
 JOIN asset_groups ag ON ag.id = w.asset_group_id
@@ -480,6 +505,8 @@ type ListWorkOrdersForPrintRow struct {
 	UpdatedAt        time.Time
 	AssetID          *int64
 	ReportedOn       time.Time
+	Lat              *float64
+	Lng              *float64
 	SiteName         string
 	SiteNameEn       string
 	SystemName       string
@@ -488,6 +515,8 @@ type ListWorkOrdersForPrintRow struct {
 	AssetGroupNameEn string
 	ContractorName   string
 	ContractorNameEn string
+	AssetLat         *float64
+	AssetLng         *float64
 }
 
 // Work orders for printing: the list filters (or one id), full detail, newest
@@ -534,6 +563,8 @@ func (q *Queries) ListWorkOrdersForPrint(ctx context.Context, arg ListWorkOrders
 			&i.UpdatedAt,
 			&i.AssetID,
 			&i.ReportedOn,
+			&i.Lat,
+			&i.Lng,
 			&i.SiteName,
 			&i.SiteNameEn,
 			&i.SystemName,
@@ -542,6 +573,8 @@ func (q *Queries) ListWorkOrdersForPrint(ctx context.Context, arg ListWorkOrders
 			&i.AssetGroupNameEn,
 			&i.ContractorName,
 			&i.ContractorNameEn,
+			&i.AssetLat,
+			&i.AssetLng,
 		); err != nil {
 			return nil, err
 		}
@@ -571,10 +604,10 @@ const updateWorkOrder = `-- name: UpdateWorkOrder :one
 UPDATE work_orders SET
     ref = $2, type = $3, site_id = $4, location = $5, system_id = $6, asset_group_id = $7, asset = $8,
     contractor_id = $9, technician = $10, priority = $11, description = $12,
-    planned_date = $13, actual_date = $14, status = $15,
-    reported_on = COALESCE($16::date, reported_on), updated_at = now()
+    planned_date = $13, actual_date = $14, status = $15, lat = $16, lng = $17,
+    reported_on = COALESCE($18::date, reported_on), updated_at = now()
 WHERE id = $1
-RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on
+RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on, lat, lng
 `
 
 type UpdateWorkOrderParams struct {
@@ -593,6 +626,8 @@ type UpdateWorkOrderParams struct {
 	PlannedDate  *time.Time
 	ActualDate   *time.Time
 	Status       WoStatus
+	Lat          *float64
+	Lng          *float64
 	ReportedOn   *time.Time
 }
 
@@ -613,6 +648,8 @@ func (q *Queries) UpdateWorkOrder(ctx context.Context, arg UpdateWorkOrderParams
 		arg.PlannedDate,
 		arg.ActualDate,
 		arg.Status,
+		arg.Lat,
+		arg.Lng,
 		arg.ReportedOn,
 	)
 	var i WorkOrder
@@ -637,6 +674,8 @@ func (q *Queries) UpdateWorkOrder(ctx context.Context, arg UpdateWorkOrderParams
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.Lat,
+		&i.Lng,
 	)
 	return i, err
 }
