@@ -12,6 +12,7 @@ import (
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
 	"github.com/HZamzami/kidana-quality/internal/views"
 )
 
@@ -43,12 +44,18 @@ func (s *Server) assetsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) assetShow(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	id, ok := pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
+	s.renderAsset(w, r, id, http.StatusOK, nil, nil)
+}
+
+// renderAsset renders the asset page; edit carries the submitted form when
+// it is shown again with errors.
+func (s *Server) renderAsset(w http.ResponseWriter, r *http.Request, id int64, status int, edit *gen.UpdateAssetParams, errs map[string]string) {
+	ctx := r.Context()
 	a, err := s.q.GetAsset(ctx, id)
 	if err != nil {
 		s.dbError(w, r, err)
@@ -69,7 +76,13 @@ func (s *Server) assetShow(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	d := views.AssetData{A: a, WorkOrders: wos, Findings: fs, Link: s.assetLink(r, a.Code)}
+	d := views.AssetData{A: a, WorkOrders: wos, Findings: fs, Link: s.assetLink(r, a.Code), Errors: errs}
+	d.Lat, d.Lng = views.PinValues(a.Lat, a.Lng)
+	if edit != nil { // keep what was typed
+		d.A.Name, d.A.NameEn, d.A.Location, d.A.Active = edit.Name, edit.NameEn, edit.Location, edit.Active
+		d.A.SiteID, d.A.SystemID, d.A.AssetGroupID = edit.SiteID, edit.SystemID, edit.AssetGroupID
+		d.Lat, d.Lng = r.PostFormValue("lat"), r.PostFormValue("lng")
+	}
 	if appctx.CanEdit(ctx) {
 		lk, err := s.lookupOptions(ctx, true)
 		if err != nil {
@@ -77,8 +90,12 @@ func (s *Server) assetShow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Sites, d.Systems, d.AssetGroups = lk.Sites, lk.Systems, lk.AssetGroups
+		if d.SiteCenters, err = s.siteCenters(ctx); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
 	}
-	s.render(w, r, http.StatusOK, views.AssetPage(d))
+	s.render(w, r, status, views.AssetPage(d))
 }
 
 func (s *Server) assetUpdate(w http.ResponseWriter, r *http.Request) {
@@ -89,14 +106,32 @@ func (s *Server) assetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f := newForm(r)
-	if err := s.q.UpdateAsset(ctx, gen.UpdateAssetParams{
+	p := gen.UpdateAssetParams{
 		ID: id, Name: f.Str("name"), NameEn: f.Str("name_en"), SiteID: f.OptID("site_id"), SystemID: f.OptID("system_id"),
 		AssetGroupID: f.OptID("asset_group_id"), Location: f.Str("location"), Active: f.Bool("active"),
-	}); err != nil {
+	}
+	for name, n := range map[string]int{"name": 120, "name_en": 120, "location": 120} {
+		f.MaxLen(name, n)
+	}
+	pin := f.Pin("lat", "lng")
+	if !f.Valid() {
+		s.renderAsset(w, r, id, http.StatusUnprocessableEntity, &p, f.Errors)
+		return
+	}
+	before, err := s.q.GetAsset(ctx, id)
+	if err != nil {
 		s.dbError(w, r, err)
 		return
 	}
-	s.audit(ctx, s.q, "asset", id, "updated", nil)
+	p.Lat, p.Lng = pin.Ptrs()
+	if err := s.q.UpdateAsset(ctx, p); err != nil {
+		s.dbError(w, r, err)
+		return
+	}
+	s.audit(ctx, s.q, "asset", id, "updated", domain.Diff(
+		map[string]string{"location": before.Location, "lat": fmtPin(before.Lat), "lng": fmtPin(before.Lng)},
+		map[string]string{"location": p.Location, "lat": fmtPin(p.Lat), "lng": fmtPin(p.Lng)},
+	))
 	s.flash(ctx, appctx.T(ctx, "تم الحفظ"), "ok")
 	http.Redirect(w, r, "/assets/"+idStr(id), http.StatusSeeOther)
 }
@@ -184,9 +219,16 @@ func (s *Server) linkAsset(ctx context.Context, q *gen.Queries, wo gen.WorkOrder
 	}
 	id, err := q.EnsureAsset(ctx, gen.EnsureAssetParams{
 		Code: wo.Asset, SiteID: &wo.SiteID, SystemID: &wo.SystemID, AssetGroupID: &wo.AssetGroupID, Location: wo.Location,
+		Lat: wo.Lat, Lng: wo.Lng,
 	})
 	if err != nil {
 		return err
+	}
+	// An asset registered without a pin takes the first one a work order gives.
+	if wo.Lat != nil && wo.Lng != nil {
+		if err := q.SetAssetPinIfEmpty(ctx, gen.SetAssetPinIfEmptyParams{ID: id, Lat: wo.Lat, Lng: wo.Lng}); err != nil {
+			return err
+		}
 	}
 	return q.SetWorkOrderAsset(ctx, gen.SetWorkOrderAssetParams{ID: wo.ID, AssetID: &id})
 }

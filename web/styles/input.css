@@ -98,6 +98,16 @@
   .card {
     @apply bg-white border border-ink-10 rounded-card;
   }
+  /* Map pin (Leaflet divIcon) in Kidana gold */
+  .kq-pin span {
+    @apply block size-7 border-[3px] border-white bg-gold shadow;
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg);
+  }
+  .leaflet-container {
+    font-family: inherit;
+    @apply bg-ink-5;
+  }
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-[13.5px] font-medium whitespace-nowrap
       border border-transparent transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed;

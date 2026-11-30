@@ -170,6 +170,183 @@ document.addEventListener("alpine:init", () => {
     clear() { const c = this.$refs.pad; this.g.clearRect(0, 0, c.width, c.height); this.$refs.out.value = ""; },
   }));
 
+  // ---------------------------------------------------------------- maps
+  // Pick a location on an OpenStreetMap map or type latitude/longitude;
+  // each follows the other. Pasted Google Maps links and degrees-minutes-
+  // seconds are understood (mirrors domain.ParseLatLng on the server).
+  Alpine.data("locationPicker", () => ({
+    hasPin: false, mapFailed: false, locating: false, locateError: false, pasteError: false, lat: 0, lng: 0,
+    root: null, els: null, fallback: null, hasFallback: false, sites: null, siteSel: null, writing: false,
+    init() {
+      this.root = this.$el; // in methods $el is the element that fired the event
+      const ref = (n) => this.root.querySelector('[x-ref="' + n + '"]');
+      this.els = { map: ref("map"), lat: ref("lat"), lng: ref("lng"), paste: ref("paste") };
+      const ds = this.$el.dataset;
+      this.fallback = [parseFloat(ds.fallbackLat), parseFloat(ds.fallbackLng)];
+      this.hasFallback = ds.hasFallback === "1";
+      try { this.sites = JSON.parse(ds.sites || "{}"); } catch { this.sites = {}; }
+      this.siteSel = ds.siteFor ? document.getElementById(ds.siteFor) : null;
+      if (this.siteSel) this.siteSel.addEventListener("change", () => this.siteChanged());
+      this.readInputs();
+      if (!window.L) { this.mapFailed = true; return; }
+      // The map may start hidden (a closed <details>): build it once it has a size.
+      const el = this.els.map;
+      const ro = new ResizeObserver(() => {
+        if (!el.isConnected) { ro.disconnect(); return; }
+        if (!lf(this.root).map && el.offsetWidth) this.makeMap();
+        else if (lf(this.root).map) lf(this.root).map.invalidateSize();
+      });
+      ro.observe(el);
+    },
+    readInputs() {
+      const la = parseFloat(toASCII(this.els.lat.value)), lo = parseFloat(toASCII(this.els.lng.value));
+      if (validLatLng(la, lo)) { this.lat = la; this.lng = lo; this.hasPin = true; } else this.hasPin = false;
+    },
+    makeMap() {
+      lf(this.root).map = L.map(this.els.map, { zoomControl: true, attributionControl: true });
+      lf(this.root).map.attributionControl.setPrefix(false);
+      osmTiles(this.root.dataset.attribution, (failed) => { this.mapFailed = failed; }).addTo(lf(this.root).map);
+      lf(this.root).map.on("click", (e) => { const p = e.latlng.wrap(); this.setPin(p.lat, p.lng, true); });
+      if (this.hasPin) { lf(this.root).map.setView([this.lat, this.lng], 17); this.placeMarker(); } else {
+        const c = this.siteCenter() || (this.hasFallback ? this.fallback : null);
+        lf(this.root).map.setView(c || this.fallback, c ? 15 : 12);
+      }
+    },
+    siteCenter() {
+      if (!this.siteSel) return null;
+      return this.sites[this.siteSel.value] || null;
+    },
+    siteChanged() {
+      if (this.hasPin || !lf(this.root).map) return;
+      const c = this.siteCenter();
+      if (c) lf(this.root).map.setView(c, 15);
+    },
+    placeMarker() {
+      if (!lf(this.root).map) return;
+      if (lf(this.root).marker) { lf(this.root).marker.setLatLng([this.lat, this.lng]); return; }
+      lf(this.root).marker = L.marker([this.lat, this.lng], { draggable: true, icon: pinIcon("kq-pin"), autoPan: true }).addTo(lf(this.root).map);
+      lf(this.root).marker.on("dragend", () => { const p = lf(this.root).marker.getLatLng().wrap(); this.setPin(p.lat, p.lng, true); });
+    },
+    // setPin moves the pin; with write it also fills the inputs (and marks
+    // the form as changed for the unsaved-changes warning).
+    setPin(lat, lng, write) {
+      this.lat = Math.round(lat * 1e6) / 1e6; this.lng = Math.round(lng * 1e6) / 1e6; this.hasPin = true;
+      this.placeMarker();
+      if (write) {
+        this.els.lat.value = this.lat.toFixed(6); this.els.lng.value = this.lng.toFixed(6);
+        this.touch();
+      }
+    },
+    touch() {
+      this.writing = true;
+      this.els.lat.dispatchEvent(new Event("input", { bubbles: true }));
+      this.writing = false;
+    },
+    typed() {
+      if (this.writing) return;
+      const latEl = this.els.lat, lngEl = this.els.lng;
+      // A whole pair (or a link) pasted into the latitude box.
+      if (lngEl.value.trim() === "" && /[,،\s@=]/.test(latEl.value.trim())) {
+        const p = parseCoords(latEl.value);
+        if (p) { this.setPin(p[0], p[1], true); if (lf(this.root).map) lf(this.root).map.setView(p, 17); return; }
+      }
+      if (latEl.value.trim() === "" && lngEl.value.trim() === "") { this.removePin(); return; }
+      const la = parseFloat(toASCII(latEl.value).replace("٫", ".")), lo = parseFloat(toASCII(lngEl.value).replace("٫", "."));
+      if (!validLatLng(la, lo)) return;
+      this.setPin(la, lo, false);
+      if (lf(this.root).map) lf(this.root).map.panTo([this.lat, this.lng]);
+    },
+    pasted() {
+      const el = this.els.paste, v = el.value.trim();
+      if (!v) { this.pasteError = false; return; }
+      const p = parseCoords(v);
+      if (!p) { this.pasteError = true; return; }
+      this.pasteError = false;
+      el.value = "";
+      this.setPin(p[0], p[1], true);
+      if (lf(this.root).map) lf(this.root).map.setView(p, 17);
+    },
+    locate() {
+      this.locateError = false;
+      if (!navigator.geolocation) { this.locateError = true; return; }
+      this.locating = true;
+      navigator.geolocation.getCurrentPosition((pos) => {
+        this.locating = false;
+        this.setPin(pos.coords.latitude, pos.coords.longitude, true);
+        if (lf(this.root).map) lf(this.root).map.setView([this.lat, this.lng], 18);
+      }, () => { this.locating = false; this.locateError = true; }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    },
+    removePin() {
+      this.hasPin = false;
+      if (lf(this.root).marker) { lf(this.root).marker.remove(); lf(this.root).marker = null; }
+    },
+    clear() {
+      this.removePin();
+      this.els.lat.value = ""; this.els.lng.value = "";
+      this.touch();
+    },
+    get googleUrl() {
+      return this.hasPin ? `https://www.google.com/maps/search/?api=1&query=${this.lat.toFixed(6)},${this.lng.toFixed(6)}` : "#";
+    },
+  }));
+
+  // A small read-only map: pinned locations (gold) and GPS fixes (sky) with
+  // their accuracy circle.
+  Alpine.data("locationView", () => ({
+    root: null,
+    init() {
+      this.root = this.$el;
+      if (!window.L) return;
+      let ms = [];
+      try { ms = JSON.parse(this.$el.dataset.markers || "[]"); } catch { ms = []; }
+      if (!ms.length) return;
+      const el = this.$el;
+      const ro = new ResizeObserver(() => {
+        if (!el.isConnected) { ro.disconnect(); return; }
+        if (!lf(this.root).map && el.offsetWidth) this.build(ms);
+        else if (lf(this.root).map) lf(this.root).map.invalidateSize();
+      });
+      ro.observe(el);
+    },
+    build(ms) {
+      lf(this.root).map = L.map(this.root, { scrollWheelZoom: false, dragging: !L.Browser.mobile, tap: false });
+      lf(this.root).map.attributionControl.setPrefix(false);
+      osmTiles(this.root.dataset.attribution, () => {}).addTo(lf(this.root).map);
+      const pts = [];
+      for (const m of ms) {
+        const ll = [m.lat, m.lng];
+        pts.push(ll);
+        if (m.kind === "gps") {
+          if (m.accuracy > 0) L.circle(ll, { radius: m.accuracy, color: "#93BBCA", weight: 1, fillOpacity: 0.15 }).addTo(lf(this.root).map);
+          L.circleMarker(ll, { radius: 7, color: "#ffffff", weight: 2, fillColor: "#93BBCA", fillOpacity: 1 }).bindTooltip(m.label).addTo(lf(this.root).map);
+        } else {
+          L.marker(ll, { icon: pinIcon("kq-pin"), keyboard: false }).bindTooltip(m.label).addTo(lf(this.root).map);
+        }
+      }
+      if (pts.length > 1) lf(this.root).map.fitBounds(pts, { padding: [30, 30], maxZoom: 18 });
+      else lf(this.root).map.setView(pts[0], 17);
+    },
+  }));
+
+  // Copy a value (coordinates) to the clipboard.
+  Alpine.data("copyText", () => ({
+    label: "", orig: "",
+    init() { this.orig = this.$el.textContent.trim(); this.label = this.orig; },
+    copy() {
+      const text = this.$el.dataset.text;
+      const done = () => { this.label = this.$el.dataset.done; setTimeout(() => { this.label = this.orig; }, 1500); };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done).catch(() => {});
+        return;
+      }
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); done(); } catch { /* nothing to do */ }
+      ta.remove();
+    },
+  }));
+
   // Draw on a photo (circles, arrows) and save the drawn copy; the original stays.
   Alpine.data("photoAnnotate", () => ({
     saving: false, error: false, strokes: [],
@@ -270,6 +447,72 @@ document.addEventListener("alpine:init", () => {
 function toASCII(v) {
   return String(v || "").replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x6f0);
 }
+// ------------------------------------------------------------------ map helpers
+// Leaflet objects live outside Alpine's reactive state: proxies around a map
+// break Leaflet (zoom animations, layer removal). One record per component root.
+const lfState = new WeakMap();
+function lf(el) {
+  let s = lfState.get(el);
+  if (!s) { s = {}; lfState.set(el, s); }
+  return s;
+}
+
+function validLatLng(lat, lng) {
+  return Number.isFinite(lat) && Number.isFinite(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+}
+
+// parseCoords reads "21.4133, 39.8933", Google Maps / OpenStreetMap links and
+// degrees-minutes-seconds (21°24'47.9"N 39°53'35.9"E). Mirrors domain.ParseLatLng.
+function parseCoords(raw) {
+  const s = toASCII(raw).replace(/٫/g, ".").replace(/،/g, ",").replace(/−/g, "-").replace(/[\u200e\u200f]/g, "").trim();
+  if (!s) return null;
+  const n = "(-?\\d+(?:\\.\\d+)?)";
+  const ok = (a, b) => (validLatLng(a, b) ? [Math.round(a * 1e6) / 1e6, Math.round(b * 1e6) / 1e6] : null);
+  const pats = [
+    new RegExp("!3d" + n + "!4d" + n),
+    new RegExp("[?&](?:q|query|ll|destination|center|mlat)=" + n + "(?:\\s*(?:,|%2C|&mlon=)\\s*)" + n),
+    new RegExp("@" + n + "," + n),
+    new RegExp("#map=\\d+/" + n + "/" + n),
+    new RegExp("^\\(?\\s*" + n + "\\s*°?\\s*(?:,|;|\\s)\\s*" + n + "\\s*°?\\s*\\)?$"),
+  ];
+  for (const re of pats) {
+    const m = s.match(re);
+    if (m) return ok(parseFloat(m[1]), parseFloat(m[2]));
+  }
+  const up = s.toUpperCase();
+  const h = up.match(/^(\d+(?:\.\d+)?)\s*°?\s*([NS])\s*[,;\s]\s*(\d+(?:\.\d+)?)\s*°?\s*([EW])$/);
+  if (h) return ok((h[2] === "S" ? -1 : 1) * parseFloat(h[1]), (h[4] === "W" ? -1 : 1) * parseFloat(h[3]));
+  const dms = [...up.matchAll(/(\d+(?:\.\d+)?)\s*°\s*(?:(\d+(?:\.\d+)?)\s*['′’]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:"|″|”|''|′′)\s*)?([NSEW])/g)];
+  if (dms.length === 2) {
+    let lat = null, lng = null;
+    for (const m of dms) {
+      const min = parseFloat(m[2] || "0"), sec = parseFloat(m[3] || "0");
+      if (min >= 60 || sec >= 60) return null;
+      let v = parseFloat(m[1]) + min / 60 + sec / 3600;
+      if (m[4] === "S" || m[4] === "W") v = -v;
+      if (m[4] === "N" || m[4] === "S") lat = v; else lng = v;
+    }
+    if (lat !== null && lng !== null) return ok(lat, lng);
+  }
+  return null;
+}
+
+// OpenStreetMap tiles. The tile servers need a Referer, so tiles send the
+// origin (never the page path). onFail(true) when no tile could load.
+function osmTiles(attribution, onFail) {
+  const layer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: attribution || "© OpenStreetMap", referrerPolicy: "strict-origin-when-cross-origin",
+  });
+  let loaded = false, errors = 0;
+  layer.on("tileload", () => { loaded = true; onFail(false); });
+  layer.on("tileerror", () => { errors++; if (!loaded && errors >= 4) onFail(true); });
+  return layer;
+}
+
+function pinIcon(cls) {
+  return L.divIcon({ className: cls, html: "<span></span>", iconSize: [28, 28], iconAnchor: [14, 28], tooltipAnchor: [0, -24] });
+}
+
 function message(key) { const t = document.getElementById("toast"); return (t && t.dataset[key]) || ""; }
 function showToast(text, tone) {
   if (!text) return;

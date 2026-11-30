@@ -15,6 +15,7 @@ import (
 	"github.com/HZamzami/kidana-quality/internal/auth"
 	"github.com/HZamzami/kidana-quality/internal/db"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
 	"github.com/HZamzami/kidana-quality/internal/excel"
 	"github.com/HZamzami/kidana-quality/internal/views"
 )
@@ -71,6 +72,8 @@ type apiWorkOrder struct {
 	ReportedOn   string   `json:"reported_on"`
 	PlannedDate  string   `json:"planned_date,omitempty"`
 	ActualDate   string   `json:"actual_date,omitempty"`
+	Lat          *float64 `json:"lat"` // WGS84 decimal degrees; null when not pinned
+	Lng          *float64 `json:"lng"`
 	DuringScore  *float64 `json:"during_score"`
 	AfterScore   *float64 `json:"after_score"`
 	AfterPassed  bool     `json:"after_passed"`
@@ -89,7 +92,7 @@ func toAPI(w gen.ListWorkOrdersAPIRow) apiWorkOrder {
 		Ref: w.Ref, Type: string(w.Type), Status: string(w.Status), Priority: string(w.Priority), Site: w.Site,
 		Location: w.Location, System: w.System, AssetGroup: w.AssetGroup, Asset: w.Asset, Contractor: w.Contractor,
 		Technician: w.Technician, Description: w.Description, ReportedOn: w.ReportedOn.Format(time.DateOnly),
-		PlannedDate: fmtDate(w.PlannedDate), ActualDate: fmtDate(w.ActualDate), DuringScore: score(w.DuringScore),
+		PlannedDate: fmtDate(w.PlannedDate), ActualDate: fmtDate(w.ActualDate), Lat: w.Lat, Lng: w.Lng, DuringScore: score(w.DuringScore),
 		AfterScore: score(w.AfterScore), AfterPassed: w.AfterPassed, OpenFindings: int(w.OpenFindings),
 		UpdatedAt: w.UpdatedAt.UTC().Format(time.RFC3339),
 	}
@@ -153,6 +156,10 @@ type apiPutBody struct {
 	ReportedOn  string `json:"reported_on"`
 	PlannedDate string `json:"planned_date"`
 	ActualDate  string `json:"actual_date"`
+	// Optional map pin (WGS84 decimal degrees), both or neither. Leaving
+	// them out keeps the pin already set.
+	Lat *float64 `json:"lat"`
+	Lng *float64 `json:"lng"`
 }
 
 // apiPutWorkOrder: PUT /api/v1/work-orders/{ref} creates or updates by ref.
@@ -194,6 +201,12 @@ func (s *Server) apiPutWorkOrder(w http.ResponseWriter, r *http.Request) {
 		return t
 	}
 	reported, planned, actual := date("reported_on", b.ReportedOn), date("planned_date", b.PlannedDate), date("actual_date", b.ActualDate)
+	switch {
+	case (b.Lat == nil) != (b.Lng == nil):
+		problems = append(problems, "lat and lng go together")
+	case b.Lat != nil && !domain.ValidLatLng(*b.Lat, *b.Lng):
+		problems = append(problems, "lat must be -90..90 and lng -180..180")
+	}
 	if len(problems) > 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "validation failed", "problems": problems})
 		return
@@ -230,12 +243,14 @@ func (s *Server) apiPutWorkOrder(w http.ResponseWriter, r *http.Request) {
 				Ref: ref, Type: gen.WoType(typ), SiteID: siteID, Location: b.Location, SystemID: systemID, AssetGroupID: groupID,
 				Asset: b.Asset, ContractorID: conID, Technician: b.Technician, Priority: gen.WoPriority(pri),
 				Description: b.Description, PlannedDate: due, ActualDate: actual, ReportedOn: reported,
+				Lat: b.Lat, Lng: b.Lng,
 			})
 		case err == nil:
 			wo, err = q.UpdateWorkOrderAPI(ctx, gen.UpdateWorkOrderAPIParams{
 				ID: existing.ID, Type: gen.WoType(typ), SiteID: siteID, Location: b.Location, SystemID: systemID, AssetGroupID: groupID,
 				Asset: b.Asset, ContractorID: conID, Technician: b.Technician, Priority: gen.WoPriority(pri),
 				Description: b.Description, PlannedDate: due, ActualDate: actual, ReportedOn: reported,
+				Lat: b.Lat, Lng: b.Lng,
 			})
 		}
 		if err != nil {

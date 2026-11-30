@@ -29,6 +29,7 @@ type WorkOrderRow struct {
 	Ref, Type, Site, Location, System, AssetGroup, Asset, Contractor string
 	Technician, Priority, Description                                string
 	PlannedDate, ActualDate                                          *time.Time
+	Lat, Lng                                                         *float64 // optional map pin
 }
 
 // Result of parsing a workbook.
@@ -92,6 +93,7 @@ func parseWorkOrders(res *Result, h header, rows [][]string, firstRow int) {
 		"location": h.find("الموقع التفصيلي"), "system": h.find("المنظومة"), "group": h.find("مجموعة الأصل"), "asset": h.find("الأصل / المعدة", "الأصل"),
 		"contractor": h.find("المقاول"), "technician": h.find("الفني"), "priority": h.find("الأولوية"),
 		"planned": h.find("التاريخ المجدول"), "actual": h.find("تاريخ التنفيذ الفعلي"), "desc": h.find("وصف العمل"),
+		"lat": h.find("خط العرض", "Latitude"), "lng": h.find("خط الطول", "Longitude"),
 	}
 	// "الموقع" also prefixes "الموقع التفصيلي"; make sure they are different columns.
 	if col["site"] == col["location"] {
@@ -142,6 +144,11 @@ func parseWorkOrders(res *Result, h header, rows [][]string, firstRow int) {
 		}
 		if w.ActualDate, okDate = ParseDate(cell(row, col["actual"])); !okDate {
 			res.warn("الصف %d: تاريخ تنفيذ غير صالح «%s»", n, cell(row, col["actual"]))
+		}
+		if pin, _, errKey := domain.ParsePin(cell(row, col["lat"]), cell(row, col["lng"])); errKey != "" {
+			res.warn("الصف %d: إحداثيات غير صالحة — لم يُحدَّد الموقع على الخريطة", n)
+		} else {
+			w.Lat, w.Lng = pin.Ptrs()
 		}
 		res.WorkOrders = append(res.WorkOrders, w)
 	}

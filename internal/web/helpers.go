@@ -212,6 +212,19 @@ func (f *form) Bool(name string) bool {
 	return v == "on" || v == "true" || v == "1"
 }
 
+// Pin reads an optional latitude/longitude pair (both or neither).
+func (f *form) Pin(latName, lngName string) *domain.Pin {
+	p, field, errKey := domain.ParsePin(f.r.PostFormValue(latName), f.r.PostFormValue(lngName))
+	if errKey != "" {
+		name := latName
+		if field == "lng" {
+			name = lngName
+		}
+		f.Errors[name] = appctx.T(f.r.Context(), errKey)
+	}
+	return p
+}
+
 func (f *form) Valid() bool { return len(f.Errors) == 0 }
 
 // ---------------------------------------------------------------- query parsing

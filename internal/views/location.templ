@@ -1,0 +1,198 @@
+package views
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"github.com/HZamzami/kidana-quality/internal/domain"
+)
+
+// Default map view when nothing better is known: the Holy Mosque, Makkah.
+const defaultLat, defaultLng = 21.4225, 39.8262
+
+// fmtPtr formats a nullable coordinate for an input.
+func fmtPtr(v *float64) string {
+	if v == nil {
+		return ""
+	}
+	return domain.FmtCoord(*v)
+}
+
+// PinValues formats a pin for the latitude/longitude inputs.
+func PinValues(lat, lng *float64) (string, string) { return fmtPtr(lat), fmtPtr(lng) }
+
+// PickerOpts configures a map picker.
+type PickerOpts struct {
+	ID       string // unique on the page; prefixes element ids
+	Lat, Lng string // current values of the lat/lng inputs
+	Errors   map[string]string
+	Fallback *domain.Pin // where the map starts when there is no pin (site, asset)
+	Sites    string      // optional JSON {"siteID":[lat,lng]}: the map follows the site select
+	SiteFor  string      // id of that site <select>
+	Compact  bool        // smaller map (settings rows)
+}
+
+func (o PickerOpts) fallbackLat() string {
+	if o.Fallback != nil {
+		return domain.FmtCoord(o.Fallback.Lat)
+	}
+	return strconv.FormatFloat(defaultLat, 'f', -1, 64)
+}
+
+func (o PickerOpts) fallbackLng() string {
+	if o.Fallback != nil {
+		return domain.FmtCoord(o.Fallback.Lng)
+	}
+	return strconv.FormatFloat(defaultLng, 'f', -1, 64)
+}
+
+func (o PickerOpts) hasFallback() string {
+	if o.Fallback != nil {
+		return "1"
+	}
+	return ""
+}
+
+// SiteCentersJSON maps site ids to their pins for the picker.
+func SiteCentersJSON(pins map[int64]domain.Pin) string {
+	m := map[string][2]float64{}
+	for id, p := range pins {
+		m[strconv.FormatInt(id, 10)] = [2]float64{p.Lat, p.Lng}
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+// LocationPicker lets people pin a location on the map or type its
+// latitude and longitude; each follows the other. Posts "lat" and "lng".
+templ LocationPicker(o PickerOpts) {
+	<div
+		x-data="locationPicker"
+		data-fallback-lat={ o.fallbackLat() }
+		data-fallback-lng={ o.fallbackLng() }
+		data-has-fallback={ o.hasFallback() }
+		data-sites={ o.Sites }
+		data-site-for={ o.SiteFor }
+		data-attribution="© OpenStreetMap contributors"
+		class="space-y-2"
+	>
+		<div class="relative overflow-hidden rounded-lg border border-ink-10 bg-ink-5">
+			<div x-ref="map" class={ "w-full", templ.KV("h-56", o.Compact), templ.KV("h-64 sm:h-80", !o.Compact) } dir="ltr" role="application" aria-label={ t(ctx, "خريطة لتحديد الموقع") }></div>
+			<p class="absolute inset-x-3 top-3 rounded-md bg-white/95 px-3 py-2 text-xs text-ink-80 shadow-sm" x-show="mapFailed" x-cloak>
+				{ t(ctx, "تعذّر تحميل الخريطة الآن. يمكنك إدخال خط العرض وخط الطول يدوياً.") }
+			</p>
+		</div>
+		<p class="text-xs text-ink-60">{ t(ctx, "اضغط على الخريطة لوضع الدبوس أو اسحبه، أو أدخل الإحداثيات، أو الصق رابطاً من خرائط Google.") }</p>
+		<div class="grid gap-2 sm:grid-cols-2">
+			<div>
+				<label class="label" for={ o.ID + "_lat" }>{ t(ctx, "خط العرض (Latitude)") }</label>
+				<input
+					class="input num"
+					id={ o.ID + "_lat" }
+					name="lat"
+					value={ o.Lat }
+					inputmode="decimal"
+					autocomplete="off"
+					dir="ltr"
+					placeholder="21.413300"
+					x-ref="lat"
+					x-on:input="typed"
+					x-on:change="typed"
+					if _, bad := o.Errors["lat"]; bad {
+						aria-invalid="true"
+						aria-describedby="lat-error"
+					}
+				/>
+				@FieldError(o.Errors, "lat")
+			</div>
+			<div>
+				<label class="label" for={ o.ID + "_lng" }>{ t(ctx, "خط الطول (Longitude)") }</label>
+				<input
+					class="input num"
+					id={ o.ID + "_lng" }
+					name="lng"
+					value={ o.Lng }
+					inputmode="decimal"
+					autocomplete="off"
+					dir="ltr"
+					placeholder="39.893300"
+					x-ref="lng"
+					x-on:input="typed"
+					x-on:change="typed"
+					if _, bad := o.Errors["lng"]; bad {
+						aria-invalid="true"
+						aria-describedby="lng-error"
+					}
+				/>
+				@FieldError(o.Errors, "lng")
+			</div>
+		</div>
+		<div>
+			<label class="sr-only" for={ o.ID + "_paste" }>{ t(ctx, "لصق إحداثيات أو رابط") }</label>
+			<input
+				class="input h-10 text-sm"
+				id={ o.ID + "_paste" }
+				dir="auto"
+				autocomplete="off"
+				placeholder={ t(ctx, "الصق إحداثيات أو رابطاً من خرائط Google") }
+				x-ref="paste"
+				x-on:input="pasted"
+			/>
+			<p class="mt-1 text-xs text-fail" x-show="pasteError" x-cloak>{ t(ctx, "تعذّر فهم الإحداثيات. مثال: 21.4133, 39.8933") }</p>
+		</div>
+		<div class="flex flex-wrap items-center gap-2 text-sm">
+			<button type="button" class="btn btn-outline h-10" x-on:click="locate" x-bind:disabled="locating">
+				<span x-show="!locating">{ t(ctx, "موقعي الحالي") }</span>
+				<span x-show="locating" x-cloak>{ t(ctx, "جارٍ تحديد الموقع…") }</span>
+			</button>
+			<button type="button" class="btn btn-ghost h-10" x-on:click="clear" x-show="hasPin" x-cloak>{ t(ctx, "إزالة الدبوس") }</button>
+			<a class="btn btn-ghost h-10 underline" target="_blank" rel="noopener" x-bind:href="googleUrl" x-show="hasPin" x-cloak>{ t(ctx, "فتح في خرائط Google") }</a>
+			<span class="text-xs text-fail" x-show="locateError" x-cloak>{ t(ctx, "تعذّر تحديد موقعك. تحقق من إذن الموقع في المتصفح.") }</span>
+		</div>
+	</div>
+}
+
+// MapMarker is one point on a read-only map.
+type MapMarker struct {
+	Lat      float64 `json:"lat"`
+	Lng      float64 `json:"lng"`
+	Label    string  `json:"label"`
+	Kind     string  `json:"kind"`               // pin | gps
+	Accuracy float32 `json:"accuracy,omitempty"` // metres, drawn as a circle
+}
+
+func markersJSON(ms []MapMarker) string {
+	b, _ := json.Marshal(ms)
+	return string(b)
+}
+
+// LocationView is a small read-only map of one or more markers.
+templ LocationView(ms []MapMarker) {
+	if len(ms) > 0 {
+		<div
+			x-data="locationView"
+			data-markers={ markersJSON(ms) }
+			data-attribution="© OpenStreetMap contributors"
+			class="h-52 w-full overflow-hidden rounded-lg border border-ink-10 bg-ink-5"
+			dir="ltr"
+			role="img"
+			aria-label={ t(ctx, "خريطة الموقع") }
+		></div>
+	}
+}
+
+// CoordText shows "lat, lng" as one LTR run.
+templ CoordText(p domain.Pin) {
+	<span class="num whitespace-nowrap" dir="ltr">{ p.String() }</span>
+}
+
+// CoordLink shows the coordinates with links to open them in a map app and
+// a copy button.
+templ CoordLink(p domain.Pin) {
+	<span class="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+		@CoordText(p)
+		<a class="text-xs underline font-normal" target="_blank" rel="noopener" href={ templ.SafeURL(p.GoogleMapsURL()) }>{ t(ctx, "خرائط Google") }</a>
+		<a class="text-xs underline font-normal" target="_blank" rel="noopener" href={ templ.SafeURL(p.OSMURL()) }>OpenStreetMap</a>
+		<button type="button" class="text-xs underline font-normal" x-data="copyText" data-text={ p.String() } data-done={ t(ctx, "تم النسخ") } x-on:click="copy" x-text="label">{ t(ctx, "نسخ") }</button>
+	</span>
+}

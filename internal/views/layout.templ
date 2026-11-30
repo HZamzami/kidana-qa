@@ -21,8 +21,10 @@ templ Base(title string) {
 			<link rel="manifest" href="/manifest.webmanifest"/>
 			<link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png"/>
 			<link rel="preload" href="/static/fonts/avenir-next-arabic-400.woff2" as="font" type="font/woff2" crossorigin/>
+			<link rel="stylesheet" href={ asset("/static/vendor/leaflet/leaflet.css") }/>
 			<link rel="stylesheet" href={ asset("/static/css/app.css") }/>
 			<script defer src={ asset("/static/js/htmx.min.js") }></script>
+			<script defer src={ asset("/static/vendor/leaflet/leaflet.js") }></script>
 			<script defer src={ asset("/static/js/app.js") }></script>
 			<script defer src={ asset("/static/js/alpine-csp.min.js") }></script>
 		</head>

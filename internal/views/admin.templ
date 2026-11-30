@@ -53,17 +53,20 @@ type LookupRow struct {
 	Active      bool
 	ContactName string
 	Phone       string
+	Lat, Lng    *float64 // sites: map pin
 }
 
 type LookupData struct {
-	Kind    string // sites | systems | asset-groups | contractors
-	Title   string
-	Rows    []LookupRow
-	Errors  map[string]string
-	NewName string
+	Kind           string // sites | systems | asset-groups | contractors
+	Title          string
+	Rows           []LookupRow
+	Errors         map[string]string
+	NewName        string
+	NewLat, NewLng string
 }
 
 func (d LookupData) isContractors() bool { return d.Kind == "contractors" }
+func (d LookupData) isSites() bool       { return d.Kind == "sites" }
 
 templ LookupPage(d LookupData) {
 	@App(t(ctx, d.Title)) {
@@ -89,6 +92,19 @@ templ LookupPage(d LookupData) {
 				</div>
 			}
 			<button type="submit" class="btn btn-primary">{ t(ctx, "إضافة") }</button>
+			if d.isSites() {
+				<details
+					class="basis-full"
+					if d.NewLat != "" || d.Errors["lat"] != "" || d.Errors["lng"] != "" {
+						open
+					}
+				>
+					<summary class="cursor-pointer text-sm text-ink-80">{ t(ctx, "الموقع على الخريطة (اختياري)") }</summary>
+					<div class="mt-2">
+						@LocationPicker(PickerOpts{ID: "site_new", Lat: d.NewLat, Lng: d.NewLng, Errors: d.Errors, Compact: true})
+					</div>
+				</details>
+			}
 		</form>
 		<div class="card overflow-hidden">
 			<div class="overflow-x-auto">
@@ -112,6 +128,22 @@ templ LookupPage(d LookupData) {
 											{ t(ctx, "مفعّل") }
 										</label>
 										<button type="submit" class="btn btn-outline py-1.5">{ t(ctx, "حفظ") }</button>
+										if d.isSites() {
+											<details class="basis-full">
+												<summary class="cursor-pointer text-xs text-ink-80">
+													{ t(ctx, "الموقع على الخريطة") }
+													if p := domain.PinOf(row.Lat, row.Lng); p != nil {
+														{ ": " }
+														@CoordText(*p)
+													} else {
+														{ t(ctx, ": غير محدد") }
+													}
+												</summary>
+												<div class="mt-2 pb-1">
+													@LocationPicker(PickerOpts{ID: "site" + idStr(row.ID), Lat: fmtPtr(row.Lat), Lng: fmtPtr(row.Lng), Compact: true})
+												</div>
+											</details>
+										}
 									</form>
 								</td>
 							</tr>

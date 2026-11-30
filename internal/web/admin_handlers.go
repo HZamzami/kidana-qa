@@ -40,7 +40,7 @@ func (s *Server) lookupData(r *http.Request, kind string) (views.LookupData, err
 			return d, err
 		}
 		for _, x := range rows {
-			d.Rows = append(d.Rows, views.LookupRow{ID: x.ID, Name: x.Name, NameEn: x.NameEn, Sort: x.Sort, Active: x.Active})
+			d.Rows = append(d.Rows, views.LookupRow{ID: x.ID, Name: x.Name, NameEn: x.NameEn, Sort: x.Sort, Active: x.Active, Lat: x.Lat, Lng: x.Lng})
 		}
 	case "systems":
 		rows, err := s.q.ListSystems(ctx)
@@ -97,13 +97,18 @@ func (s *Server) lookupCreate(w http.ResponseWriter, r *http.Request) {
 	f.MaxLen("name", 120)
 	f.MaxLen("name_en", 120)
 	sort := int32(f.Int("sort", 0)) //nolint:gosec // small admin-entered number
+	var pin *domain.Pin
+	if kind == "sites" {
+		pin = f.Pin("lat", "lng")
+	}
 	var err error
 	var id int64
 	if f.Valid() {
 		switch kind {
 		case "sites":
 			var x gen.Site
-			x, err = s.q.CreateSite(ctx, gen.CreateSiteParams{Name: name, NameEn: nameEn, Sort: sort})
+			lat, lng := pin.Ptrs()
+			x, err = s.q.CreateSite(ctx, gen.CreateSiteParams{Name: name, NameEn: nameEn, Sort: sort, Lat: lat, Lng: lng})
 			id = x.ID
 		case "systems":
 			var x gen.System
@@ -134,6 +139,7 @@ func (s *Server) lookupCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Errors, d.NewName = f.Errors, name
+		d.NewLat, d.NewLng = f.Str("lat"), f.Str("lng")
 		s.render(w, r, http.StatusUnprocessableEntity, views.LookupPage(d))
 		return
 	}
@@ -159,10 +165,22 @@ func (s *Server) lookupUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	sort := int32(f.Int("sort", 0)) //nolint:gosec // small admin-entered number
 	active := f.Bool("active")
+	var pin *domain.Pin
+	if kind == "sites" {
+		pin = f.Pin("lat", "lng")
+		if !f.Valid() {
+			for _, msg := range f.Errors {
+				s.flash(ctx, msg, "warn")
+			}
+			http.Redirect(w, r, "/admin/lookups/"+kind, http.StatusSeeOther)
+			return
+		}
+	}
 	var err error
 	switch kind {
 	case "sites":
-		_, err = s.q.UpdateSite(ctx, gen.UpdateSiteParams{ID: id, Name: name, NameEn: nameEn, Sort: sort, Active: active})
+		lat, lng := pin.Ptrs()
+		_, err = s.q.UpdateSite(ctx, gen.UpdateSiteParams{ID: id, Name: name, NameEn: nameEn, Sort: sort, Active: active, Lat: lat, Lng: lng})
 	case "systems":
 		_, err = s.q.UpdateSystem(ctx, gen.UpdateSystemParams{ID: id, Name: name, NameEn: nameEn, Sort: sort, Active: active})
 	case "asset-groups":
@@ -177,7 +195,11 @@ func (s *Server) lookupUpdate(w http.ResponseWriter, r *http.Request) {
 		s.dbError(w, r, err)
 		return
 	default:
-		s.audit(ctx, s.q, kind, id, "updated", map[string]any{"name": name, "active": active})
+		details := map[string]any{"name": name, "active": active}
+		if kind == "sites" {
+			details["lat"], details["lng"] = pinStr(pin, true), pinStr(pin, false)
+		}
+		s.audit(ctx, s.q, kind, id, "updated", details)
 		s.flash(ctx, appctx.T(ctx, "تم الحفظ"), "ok")
 	}
 	http.Redirect(w, r, "/admin/lookups/"+kind, http.StatusSeeOther)
@@ -742,4 +764,15 @@ func (s *Server) checklistScopes(ctx context.Context, d *views.ChecklistFormData
 	}
 	d.Systems, d.AssetGroups = lk.Systems, lk.AssetGroups
 	return nil
+}
+
+// pinStr is one coordinate of an optional pin, for the change history.
+func pinStr(p *domain.Pin, lat bool) string {
+	switch {
+	case p == nil:
+		return ""
+	case lat:
+		return domain.FmtCoord(p.Lat)
+	}
+	return domain.FmtCoord(p.Lng)
 }

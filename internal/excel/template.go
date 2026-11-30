@@ -28,6 +28,8 @@ var woColumns = []struct {
 	{"التاريخ المجدول / استحقاق SLA", false, 18},
 	{"تاريخ التنفيذ الفعلي", false, 16},
 	{"وصف العمل", false, 40},
+	{"خط العرض", false, 13},
+	{"خط الطول", false, 13},
 }
 
 // WorkOrderTemplate builds the bulk work order import template with
