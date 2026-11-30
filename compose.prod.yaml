@@ -35,6 +35,9 @@ services:
       ADMIN_NAME: ${ADMIN_NAME:-مدير النظام}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
+      SIGNING_KEY: ${SIGNING_KEY:?set SIGNING_KEY (openssl rand -hex 32)}
+      SIGNING_KEYS_OLD: ${SIGNING_KEYS_OLD:-}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
     volumes:
       - uploads:/data/uploads
     ports:

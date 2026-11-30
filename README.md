@@ -167,7 +167,7 @@ hashed). Then, with `Authorization: Bearer <token>`:
 ## Production
 
 ```sh
-cp .env.example .env.prod   # set POSTGRES_PASSWORD, ADMIN_*, SESSION_SECURE=true
+cp .env.example .env.prod   # set POSTGRES_PASSWORD, ADMIN_*, SIGNING_KEY, SESSION_SECURE=true
 docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
 ```
 

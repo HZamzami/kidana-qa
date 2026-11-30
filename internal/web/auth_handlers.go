@@ -28,7 +28,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	email := strings.TrimSpace(strings.ToLower(r.PostFormValue("email")))
 	password := r.PostFormValue("password")
 
-	if !s.limiter.Allow(clientIP(r) + "|" + email) {
+	if !s.limiter.Allow(s.clientIP(r) + "|" + email) {
 		s.render(w, r, http.StatusTooManyRequests, views.LoginPage(email, appctx.T(ctx, "محاولات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.")))
 		return
 	}
@@ -91,7 +91,7 @@ func (s *Server) twoFactorSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return
 	}
-	if !s.limiter.Allow(clientIP(r) + "|2fa|" + idStr(id)) {
+	if !s.limiter.Allow(s.clientIP(r) + "|2fa|" + idStr(id)) {
 		s.render(w, r, http.StatusTooManyRequests, views.TwoFactorPage(appctx.T(ctx, "محاولات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.")))
 		return
 	}
@@ -172,9 +172,18 @@ func (s *Server) passwordSubmit(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// clientIP uses the direct peer address. If the app runs behind a reverse
-// proxy, configure the proxy to set X-Forwarded-For and extend this.
-func clientIP(r *http.Request) string {
+// clientIP is the address of the browser. Behind a reverse proxy
+// (TRUST_PROXY=true) it is the last X-Forwarded-For entry, the one the
+// proxy itself appended; otherwise the direct peer address.
+func (s *Server) clientIP(r *http.Request) string {
+	if s.cfg.TrustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			if ip := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); ip != nil {
+				return ip.String()
+			}
+		}
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

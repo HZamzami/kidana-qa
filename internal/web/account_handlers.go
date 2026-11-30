@@ -142,7 +142,7 @@ func (s *Server) forgotPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) forgotSubmit(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	email := strings.TrimSpace(strings.ToLower(r.PostFormValue("email")))
-	if !s.limiter.Allow(clientIP(r) + "|forgot") {
+	if !s.limiter.Allow(s.clientIP(r) + "|forgot") {
 		s.render(w, r, http.StatusTooManyRequests, views.ForgotPage(false, appctx.T(ctx, "محاولات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.")))
 		return
 	}
