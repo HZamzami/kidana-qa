@@ -34,6 +34,9 @@ type testEnv struct {
 
 const testPassword = "test-password-123"
 
+// testSigningKey seals signatures in tests.
+const testSigningKey = "test-signing-key-0123456789abcdef"
+
 func setup(t *testing.T) *testEnv {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -68,7 +71,7 @@ func setup(t *testing.T) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := config.Config{Env: "development", SessionLifetime: time.Hour, MaxUploadBytes: 1 << 20}
+	cfg := config.Config{Env: "development", SessionLifetime: time.Hour, MaxUploadBytes: 1 << 20, SigningKey: []byte(testSigningKey)}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv := httptest.NewServer(New(cfg, log, pool, store).Handler())
 	t.Cleanup(srv.Close)
@@ -249,7 +252,7 @@ func TestInspectionFlow(t *testing.T) {
 	if res := e.post(c, "/inspections/"+idStr(during)+"/findings", url.Values{"description": {"لا يوجد LOTO"}, "corrective_action": {"إيقاف العمل وتطبيق العزل"}, "critical": {"on"}}); res.StatusCode != http.StatusOK {
 		t.Fatalf("add finding: %d", res.StatusCode)
 	}
-	if res := e.post(c, "/inspections/"+idStr(during)+"/submit", nil); res.StatusCode != http.StatusSeeOther {
+	if res := e.post(c, "/inspections/"+idStr(during)+"/submit", signOff(nil)); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("submit during: %d", res.StatusCode)
 	}
 	in := must(e.q.GetInspection(ctx, during))
@@ -268,7 +271,7 @@ func TestInspectionFlow(t *testing.T) {
 	// After passes, but the open during finding blocks acceptance.
 	after := start("after")
 	rateAll(after, func(gen.ListInspectionItemsRow) string { return "C" })
-	if res := e.post(c, "/inspections/"+idStr(after)+"/submit", nil); res.StatusCode != http.StatusSeeOther {
+	if res := e.post(c, "/inspections/"+idStr(after)+"/submit", signOff(nil)); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("submit after: %d", res.StatusCode)
 	}
 	if st := must(e.q.GetWorkOrder(ctx, wo.ID)).Status; st == gen.WoStatusAccepted {

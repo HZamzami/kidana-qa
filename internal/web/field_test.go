@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"image"
 	"image/color"
 	"image/png"
@@ -92,27 +91,30 @@ func TestFieldWork(t *testing.T) {
 	for _, it := range must(e.q.ListInspectionItems(ctx, in.ID)) {
 		e.post(c, "/inspections/"+idStr(in.ID)+"/items/"+idStr(it.CriterionID), url.Values{"rating": {"C"}})
 	}
-	sig := "data:image/png;base64," + base64.StdEncoding.EncodeToString(testPNG())
-	if res := e.post(c, "/inspections/"+idStr(in.ID)+"/submit", url.Values{"signature_inspector": {sig}, "signature_rep": {"data:image/png;base64,bm9wZQ=="}, "rep_name": {"سالم"}}); res.StatusCode != http.StatusSeeOther {
+	// A broken representative signature is refused; then both sign.
+	broken := signOff(url.Values{"rep_choice": {"now"}, "sig_rep_method": {"drawn"}, "sig_rep_data": {"data:image/png;base64,bm9wZQ=="}, "sig_rep_name": {"سالم العتيبي"}, "sig_rep_consent": {"1"}})
+	if res := e.post(c, "/inspections/"+idStr(in.ID)+"/submit", broken); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("broken rep signature: %d", res.StatusCode)
+	}
+	both := signOff(url.Values{"rep_choice": {"now"}, "sig_rep_method": {"drawn"}, "sig_rep_data": {sigDataURL()}, "sig_rep_name": {"سالم العتيبي"}, "sig_rep_consent": {"1"}})
+	if res := e.post(c, "/inspections/"+idStr(in.ID)+"/submit", both); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("submit: %d", res.StatusCode)
 	}
-	var sigs, drawn int
+	sigs := must(e.q.ListSignaturesByInspection(ctx, &in.ID))
+	var drawn int
 	for _, a := range must(e.q.ListAttachmentsByInspection(ctx, &in.ID)) {
-		if a.Kind == "signature" {
-			sigs++
-		}
 		if a.AnnotatedOf != nil {
 			drawn++
 		}
 	}
-	if sigs != 1 || drawn != 1 {
-		t.Fatalf("signatures=%d (want 1; the broken one is ignored), drawn=%d", sigs, drawn)
+	if len(sigs) != 2 || drawn != 1 {
+		t.Fatalf("signatures=%d (want 2), drawn=%d", len(sigs), drawn)
 	}
 	if got := must(e.q.GetInspection(ctx, in.ID)); got.Lat == nil || got.Status != gen.InspectionStatusSubmitted {
 		t.Fatal("inspection location or status wrong")
 	}
 	_, page := e.get(c, "/work-orders/"+idStr(wo.ID)+"/print?photos=1")
-	if strings.Count(page, "/attachments/") < 2 || !strings.Contains(page, "21.41330") {
-		t.Fatal("print must show the signature, photos and location")
+	if !strings.Contains(page, "/attachments/") || strings.Count(page, "/signatures/") < 2 || !strings.Contains(page, "21.41330") {
+		t.Fatal("print must show the signatures, photos and location")
 	}
 }

@@ -116,6 +116,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /account/2fa/confirm", s.twoFAConfirm)
 	mux.HandleFunc("POST /account/2fa/disable", s.twoFADisable)
 	mux.HandleFunc("POST /account/2fa/recovery", s.twoFARecovery)
+	mux.HandleFunc("GET /account/signature.png", s.accountSignatureImage)
+	mux.HandleFunc("POST /account/signature", s.accountSignatureSave)
+	mux.HandleFunc("POST /account/signature/delete", s.accountSignatureDelete)
 
 	// dashboard
 	mux.HandleFunc("GET /{$}", s.dashboard)
@@ -132,6 +135,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /work-orders/{id}/inspections", edit(s.inspectionStart))
 	mux.HandleFunc("POST /work-orders/{id}/delete", admin(s.workOrderDelete))
 	mux.HandleFunc("POST /work-orders/{id}/assignments", edit(s.assignmentCreate))
+	mux.HandleFunc("POST /work-orders/{id}/approve", admin(s.workOrderApprove))
+	mux.HandleFunc("POST /work-orders/{id}/approve/revoke", admin(s.workOrderApprovalRevoke))
 
 	// search and saved views
 	mux.HandleFunc("GET /search", s.search)
@@ -174,6 +179,14 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /inspections/{id}/submit", edit(s.inspectionSubmit))
 	mux.HandleFunc("POST /inspections/{id}/delete", edit(s.inspectionDelete))
 	mux.HandleFunc("POST /inspections/{id}/reopen", admin(s.inspectionReopen))
+	mux.HandleFunc("POST /inspections/{id}/sign", contractor(s.inspectionSign))
+	mux.HandleFunc("POST /inspections/{id}/sign/decline", contractor(s.inspectionSignDecline))
+	mux.HandleFunc("POST /inspections/{id}/sign/request", edit(s.inspectionSignRequest))
+
+	// Signatures: images and verification by printed code.
+	mux.HandleFunc("GET /signatures/{id}/image", s.signatureImage)
+	mux.HandleFunc("GET /verify", s.verifyPage)
+	mux.HandleFunc("GET /verify/{code}", s.verifyCode)
 
 	// findings
 	mux.HandleFunc("GET /findings", s.findingsList)

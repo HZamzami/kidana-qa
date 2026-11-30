@@ -282,6 +282,10 @@ type WOShowData struct {
 	History     []HistoryEntry
 	Assignees   []Option // people an inspection can be assigned to
 	Today       string
+	Signatures  []gen.Signature // every signature of the order, newest first
+	Sign        SignForm        // quality-approval form values and errors
+	CanApprove  bool            // admin, accepted, not yet approved
+	HasSavedSig bool
 }
 
 // pin is the work order's own pin, else its asset's; fromAsset tells which.
@@ -293,6 +297,20 @@ func (d WOShowData) pin() (p *domain.Pin, fromAsset bool) {
 		return p, true
 	}
 	return nil, false
+}
+
+func (d WOShowData) approval() *gen.Signature {
+	return activeSig(d.Signatures, domain.SignQualityApproval)
+}
+
+func (d WOShowData) approvals() []gen.Signature {
+	var out []gen.Signature
+	for _, s := range d.Signatures {
+		if s.Purpose == domain.SignQualityApproval {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // deletable: no submitted inspection yet (a mistaken entry, not a quality record).
@@ -463,6 +481,7 @@ templ WorkOrderShow(d WOShowData) {
 				if !appctx.IsContractor(ctx) {
 					@assignmentsCard(d)
 				}
+				@approvalCard(d)
 				<div>
 					<div class="flex items-center gap-2 mb-3">
 						<h2 class="font-semibold">{ t(ctx, "الملاحظات والإجراءات التصحيحية") }</h2>
@@ -478,6 +497,68 @@ templ WorkOrderShow(d WOShowData) {
 					</details>
 				}
 			</section>
+		</div>
+	}
+}
+
+// approvalCard is the quality-management approval of an accepted order.
+templ approvalCard(d WOShowData) {
+	if a := d.approval(); a != nil || d.CanApprove || len(d.approvals()) > 0 {
+		<div class="card p-4" id="approval">
+			<h2 class="font-semibold mb-2">{ t(ctx, "اعتماد إدارة الجودة") }</h2>
+			if a != nil {
+				@SignatureCard(*a)
+				if appctx.IsAdmin(ctx) {
+					<details
+						class="mt-3"
+						if _, bad := d.Sign.Errors["revoke_reason"]; bad {
+							open
+						}
+					>
+						<summary class="cursor-pointer text-sm text-fail">{ t(ctx, "إلغاء الاعتماد") }</summary>
+						<form method="post" action={ u("/work-orders/%d/approve/revoke", d.WO.ID) } class="mt-2 space-y-2">
+							<div>
+								<label class="label" for="f_revoke_reason">{ t(ctx, "سبب الإلغاء") }</label>
+								<input
+									class="input"
+									id="f_revoke_reason"
+									name="reason"
+									maxlength="300"
+									value={ d.Sign.v("revoke_reason") }
+									if _, bad := d.Sign.Errors["revoke_reason"]; bad {
+										aria-invalid="true"
+									}
+								/>
+								@FieldError(d.Sign.Errors, "revoke_reason")
+							</div>
+							<button type="submit" class="btn btn-danger">{ t(ctx, "إلغاء الاعتماد") }</button>
+						</form>
+					</details>
+				}
+			} else if d.CanApprove {
+				<p class="text-sm text-ink-80 mb-3">{ t(ctx, "اجتاز أمر العمل فحص ما بعد التنفيذ وأُغلقت ملاحظاته. وقّع لاعتماده من إدارة الجودة.") }</p>
+				<form method="post" action={ u("/work-orders/%d/approve", d.WO.ID) } class="space-y-3">
+					@SignField(SignFieldOpts{
+						Prefix: "sig_approval", Purpose: domain.SignQualityApproval, Label: t(ctx, "توقيع الاعتماد"),
+						SignerName: appctx.User(ctx).Name, AllowSaved: d.HasSavedSig, Form: d.Sign,
+					})
+					@SignGeo()
+					<button type="submit" class="btn btn-gold w-full">{ t(ctx, "اعتماد أمر العمل") }</button>
+				</form>
+			}
+			if a == nil && !d.CanApprove {
+				<p class="text-sm text-ink-80">{ t(ctx, "لا يوجد اعتماد سارٍ.") }</p>
+			}
+			if old := revokedSigs(d.approvals()); len(old) > 0 {
+				<details class="mt-3">
+					<summary class="cursor-pointer text-sm text-ink-80">{ tf(ctx, "اعتمادات ملغاة (%d)", len(old)) }</summary>
+					<div class="mt-2 space-y-2">
+						for _, s := range old {
+							@SignatureCard(s)
+						}
+					</div>
+				</details>
+			}
 		</div>
 	}
 }

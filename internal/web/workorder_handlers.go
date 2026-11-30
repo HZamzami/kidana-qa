@@ -261,12 +261,18 @@ func (s *Server) workOrderCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) workOrderShow(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
 	id, ok := pathID(r, "id")
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
+	s.renderWorkOrderShow(w, r, id, http.StatusOK, views.SignForm{})
+}
+
+// renderWorkOrderShow renders the work order page; sign carries what was
+// typed into the quality-approval form when it is shown again with errors.
+func (s *Server) renderWorkOrderShow(w http.ResponseWriter, r *http.Request, id int64, status int, sign views.SignForm) {
+	ctx := r.Context()
 	wo, err := s.q.GetWorkOrder(ctx, id)
 	if err != nil {
 		s.dbError(w, r, err)
@@ -291,7 +297,27 @@ func (s *Server) workOrderShow(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	d := views.WOShowData{WO: wo, Inspections: ins, Findings: fs, Assignments: as, Today: time.Now().Format(time.DateOnly)}
+	sigs, err := s.q.ListSignaturesByWorkOrder(ctx, id)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if sign.Values == nil {
+		sign.Values = map[string]string{}
+	}
+	d := views.WOShowData{
+		WO: wo, Inspections: ins, Findings: fs, Assignments: as, Today: time.Now().Format(time.DateOnly),
+		Signatures: sigs, Sign: sign,
+	}
+	if appctx.IsAdmin(ctx) && wo.Status == gen.WoStatusAccepted {
+		p, err := approvalPayload(ctx, s.q, id)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		d.CanApprove = canApprove(p)
+		d.HasSavedSig = appctx.User(ctx).SignatureKey != nil
+	}
 	if !appctx.IsContractor(ctx) {
 		hist, err := s.q.ListWorkOrderHistory(ctx, id)
 		if err != nil {
@@ -308,7 +334,7 @@ func (s *Server) workOrderShow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.render(w, r, http.StatusOK, views.WorkOrderShow(d))
+	s.render(w, r, status, views.WorkOrderShow(d))
 }
 
 func (s *Server) workOrderEdit(w http.ResponseWriter, r *http.Request) {
@@ -423,7 +449,13 @@ func (s *Server) workOrderDelete(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if facts.HasSubmitted {
+	sigs, err := s.q.ListSignaturesByWorkOrder(ctx, id)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	// Submitted inspections and signatures are quality records: keep them.
+	if facts.HasSubmitted || len(sigs) > 0 {
 		s.badRequest(w, r, appctx.T(ctx, "لا يمكن حذف أمر عمل عليه فحص مرسل. غيّر حالته إلى «ملغى» بدلاً من ذلك."))
 		return
 	}

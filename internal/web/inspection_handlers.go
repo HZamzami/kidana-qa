@@ -150,6 +150,9 @@ func (s *Server) loadInspection(ctx context.Context, id int64) (views.Inspection
 		CriteriaJSON: string(cj),
 		Today:        time.Now().Format(time.DateOnly),
 	}
+	if err := s.loadSignOff(ctx, &d); err != nil {
+		return d, err
+	}
 	return d, nil
 }
 
@@ -470,18 +473,21 @@ func (s *Server) inspectionSubmit(w http.ResponseWriter, r *http.Request) {
 			unrated = append(unrated, it.Code)
 		}
 	}
-	if errs := domain.ValidateSubmit(domain.SubmitCheck{
+	errs := domain.ValidateSubmit(domain.SubmitCheck{
 		Result: d.Result, FindingsLinked: len(d.Findings), UnratedLabels: unrated, Lang: appctx.Lang(ctx),
-	}); len(errs) > 0 {
+	})
+	// Sign-off: the inspector always signs; the contractor's representative
+	// signs now, later from the portal, or is recorded as not present.
+	sign := s.readSubmitSignatures(ctx, r, d)
+	if len(errs) > 0 || len(sign.Errors) > 0 {
 		d.Errors = errs
+		d.Sign = sign.Form
+		d.Sign.Errors = sign.Errors
 		s.render(w, r, http.StatusUnprocessableEntity, views.InspectionPage(d))
 		return
 	}
 
-	if err := s.saveSignatures(ctx, r, in); err != nil {
-		s.serverError(w, r, err)
-		return
-	}
+	var files []string
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		score, passed := d.Result.Score, d.Result.Passed
@@ -491,6 +497,9 @@ func (s *Server) inspectionSubmit(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		s.audit(ctx, q, "inspection", in.ID, "submitted", map[string]any{"score": score, "passed": passed})
+		if err := s.signSubmitted(ctx, q, r, in, d.WO, sign, &files); err != nil {
+			return err
+		}
 		// A re-inspection is due when the latest finding should be fixed.
 		var due *time.Time
 		for _, f := range d.Findings {
@@ -504,6 +513,7 @@ func (s *Server) inspectionSubmit(w http.ResponseWriter, r *http.Request) {
 		return s.refreshWorkOrderStatus(ctx, q, in.WorkOrderID)
 	})
 	if err != nil {
+		s.dropFiles(ctx, files)
 		s.serverError(w, r, err)
 		return
 	}
@@ -574,6 +584,13 @@ func (s *Server) inspectionReopen(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		s.audit(ctx, q, "inspection", id, "reopened", nil)
+		// What was signed is about to change: the signatures no longer hold.
+		if err := s.revokeInspectionSignatures(ctx, q, id, "إعادة فتح الفحص للتصحيح"); err != nil {
+			return err
+		}
+		if err := q.SetRepAbsentReason(ctx, gen.SetRepAbsentReasonParams{ID: id, RepAbsentReason: ""}); err != nil {
+			return err
+		}
 		return s.refreshWorkOrderStatus(ctx, q, in.WorkOrderID)
 	})
 	if err != nil {

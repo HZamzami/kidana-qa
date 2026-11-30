@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
 	"net/url"
 	"strings"
@@ -67,7 +68,7 @@ func (s *Server) workOrdersPrint(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderPrint(w http.ResponseWriter, r *http.Request, rows []gen.ListWorkOrdersForPrintRow, total int, back string) {
 	ctx := r.Context()
 	photos := r.URL.Query().Get("photos") == "1"
-	cards, err := s.loadPrintCards(ctx, rows, photos)
+	cards, err := s.loadPrintCards(ctx, rows, photos, baseURL(r))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -84,7 +85,7 @@ func (s *Server) renderPrint(w http.ResponseWriter, r *http.Request, rows []gen.
 
 // loadPrintCards loads inspections, items and findings for the work orders in
 // three batch queries and assembles one card per work order.
-func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersForPrintRow, withPhotos bool) ([]views.WOPrintCard, error) {
+func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersForPrintRow, withPhotos bool, base string) ([]views.WOPrintCard, error) {
 	ids := make([]int64, len(rows))
 	for i, wo := range rows {
 		ids[i] = wo.ID
@@ -105,8 +106,32 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 	if err != nil {
 		return nil, err
 	}
-	// Signatures always print; photos only when asked for. Annotated copies
-	// replace their originals.
+	// Active signatures always print, with the quality approval.
+	sigs, err := s.q.ListActiveSignaturesForWorkOrders(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	sigsBy, approvals := map[int64]map[string]gen.Signature{}, map[int64]gen.Signature{}
+	for _, sg := range sigs {
+		switch {
+		case sg.Purpose == domain.SignQualityApproval:
+			approvals[sg.WorkOrderID] = sg
+		case sg.InspectionID != nil:
+			if sigsBy[*sg.InspectionID] == nil {
+				sigsBy[*sg.InspectionID] = map[string]gen.Signature{}
+			}
+			sigsBy[*sg.InspectionID][sg.Purpose] = sg
+		}
+	}
+	reqs, err := s.q.ListLatestSignatureRequestsForInspections(ctx, inIDs)
+	if err != nil {
+		return nil, err
+	}
+	reqBy := map[int64]gen.SignatureRequest{}
+	for _, rq := range reqs {
+		reqBy[rq.InspectionID] = rq
+	}
+	// Photos print only when asked for. Annotated copies replace their originals.
 	atts, err := s.q.ListAttachmentsForInspections(ctx, inIDs)
 	if err != nil {
 		return nil, err
@@ -117,15 +142,9 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 			annotated[*a.AnnotatedOf] = true
 		}
 	}
-	photosBy, sigsBy := map[int64][]gen.Attachment{}, map[int64]map[string]gen.Attachment{}
+	photosBy := map[int64][]gen.Attachment{}
 	for _, a := range atts {
-		switch {
-		case a.Kind == "signature":
-			if sigsBy[*a.InspectionID] == nil {
-				sigsBy[*a.InspectionID] = map[string]gen.Attachment{}
-			}
-			sigsBy[*a.InspectionID][a.SignerRole] = a
-		case withPhotos && !annotated[a.ID]:
+		if withPhotos && a.Kind == "photo" && !annotated[a.ID] {
 			photosBy[*a.InspectionID] = append(photosBy[*a.InspectionID], a)
 		}
 	}
@@ -163,7 +182,10 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 		pi := &views.PrintInspection{
 			Stage: domain.Stage(in.Stage), Attempt: int(in.Attempt), Inspector: in.InspectorName,
 			Date: in.InspectedOn, CriticalFailed: in.CriticalFailed, Notes: in.Notes, Items: itemsBy[in.ID],
-			Lat: in.Lat, Lng: in.Lng, Photos: photosBy[in.ID], Signatures: sigsBy[in.ID],
+			Lat: in.Lat, Lng: in.Lng, Photos: photosBy[in.ID], Signatures: sigsBy[in.ID], RepAbsent: in.RepAbsentReason,
+		}
+		if rq, ok := reqBy[in.ID]; ok {
+			pi.RepRequest, pi.RepDeclined = rq.Status, rq.DeclineReason
 		}
 		if in.Score != nil {
 			pi.Score = *in.Score
@@ -201,6 +223,10 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 			in.HasSubmittedAfter, in.LatestAfterPassed = true, c.After.Passed
 		}
 		c.Verdict = domain.WOVerdict(in)
+		if a, ok := approvals[wo.ID]; ok {
+			c.Approval = &a
+		}
+		c.VerifyCode, c.VerifyQR = s.printVerify(c, base)
 		cards[i] = c
 	}
 	return cards, nil
@@ -251,4 +277,33 @@ func (s *Server) describeWOFilter(ctx context.Context, q url.Values) string {
 		add(appctx.T(ctx, "المقاول"), find(lk.Contractors, v))
 	}
 	return strings.Join(parts, " · ")
+}
+
+// printVerify picks the record's main signature (the quality approval, else
+// the sign-off inspector's) and makes the QR code that opens its check page.
+func (s *Server) printVerify(c views.WOPrintCard, base string) (code, qrURL string) {
+	var sig *gen.Signature
+	switch {
+	case c.Approval != nil:
+		sig = c.Approval
+	default:
+		for _, in := range []*views.PrintInspection{c.After, c.During} {
+			if in == nil {
+				continue
+			}
+			if sg, ok := in.Signatures[domain.SignInspector]; ok {
+				sig = &sg
+			}
+			break
+		}
+	}
+	if sig == nil || sig.VerifyCode == nil {
+		return "", ""
+	}
+	png, err := qrPNG(base+"/verify/"+*sig.VerifyCode, 240)
+	if err != nil {
+		s.log.Warn("verify qr", "err", err)
+		return *sig.VerifyCode, ""
+	}
+	return *sig.VerifyCode, "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
 }

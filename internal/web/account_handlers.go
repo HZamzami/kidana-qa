@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,6 +28,10 @@ func (s *Server) securityPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderSecurity(w http.ResponseWriter, r *http.Request, status int, d views.SecurityData) {
 	u := appctx.User(r.Context())
 	d.Enabled, d.RecoveryLeft, d.SSO = u.TotpEnabled, len(u.RecoveryCodes), u.OidcSubject != nil
+	d.HasSignature, d.SignatureUpdated = u.SignatureKey != nil, u.SignatureUpdatedAt
+	if u.SignatureUpdatedAt != nil {
+		d.SignatureVersion = strconv.FormatInt(u.SignatureUpdatedAt.Unix(), 10)
+	}
 	s.render(w, r, status, views.SecurityPage(d))
 }
 

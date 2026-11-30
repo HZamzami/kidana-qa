@@ -41,6 +41,12 @@ func NotificationText(ctx context.Context, n gen.Notification) string {
 		return tf(ctx, "%s طلب إعادة تعيين كلمة المرور", p["name"])
 	case "report_ready":
 		return tf(ctx, "التقرير الشهري لـ %s جاهز", p["period"])
+	case "signature_requested":
+		return tf(ctx, "مطلوب توقيعك على %s لأمر العمل %s", stage, p["ref"])
+	case "signature_completed":
+		return tf(ctx, "وقّع %s على %s لأمر العمل %s", p["name"], stage, p["ref"])
+	case "signature_declined":
+		return tf(ctx, "رفض المقاول التوقيع على %s لأمر العمل %s: %s", stage, p["ref"], p["reason"])
 	}
 	return n.Kind
 }
@@ -110,6 +116,7 @@ type TasksData struct {
 	Pool               []gen.ListOpenAssignmentsRow
 	ToVerify           []gen.ListFindingsToVerifyRow
 	ContractorFindings []gen.ListFindingsRow
+	ToSign             []gen.ListPendingSignatureRequestsForContractorRow // inspections awaiting the contractor's signature
 }
 
 templ TasksPage(d TasksData) {

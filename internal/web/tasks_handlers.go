@@ -73,6 +73,10 @@ func (s *Server) tasksPage(w http.ResponseWriter, r *http.Request) {
 			s.serverError(w, r, err)
 			return
 		}
+		if d.ToSign, err = s.q.ListPendingSignatureRequestsForContractor(ctx, *u.ContractorID); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
 		s.render(w, r, http.StatusOK, views.TasksPage(d))
 		return
 	}

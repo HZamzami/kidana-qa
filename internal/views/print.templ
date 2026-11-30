@@ -44,7 +44,10 @@ type PrintInspection struct {
 	History        []PrintAttempt // earlier attempts, oldest first
 	Lat, Lng       *float64       // where the inspector was
 	Photos         []gen.Attachment
-	Signatures     map[string]gen.Attachment // by signer role: inspector, contractor_rep
+	Signatures     map[string]gen.Signature // active, by purpose: inspector, contractor_rep
+	RepAbsent      string                   // why the contractor's representative did not sign
+	RepRequest     string                   // latest remote-signing request state, if any
+	RepDeclined    string                   // the contractor's reason when declined
 }
 
 // WOPrintCard is one work order on its own A4 page.
@@ -56,6 +59,9 @@ type WOPrintCard struct {
 	OpenFindings  int
 	Verdict       domain.Verdict
 	FindingPhotos map[int64][]gen.Attachment
+	Approval      *gen.Signature // quality-management approval, if any
+	VerifyCode    string         // code of the record's main signature
+	VerifyQR      string         // data: URL of a QR code opening its check page
 }
 
 // WOPrintData is a print run: one work order, or every work order in a filter.
@@ -81,18 +87,23 @@ func (d WOPrintData) photosURL(path string) templ.SafeURL {
 	return templ.URL(path + "?" + q.Encode())
 }
 
-// signature is the signature for a sign box, from the latest after-work
-// inspection, else the during-work one.
-func (c WOPrintCard) signature(role string) (gen.Attachment, bool) {
-	for _, in := range []*PrintInspection{c.After, c.During} {
-		if in == nil {
-			continue
-		}
-		if a, ok := in.Signatures[role]; ok {
-			return a, true
-		}
+// signOff is the inspection whose sign-off prints: the latest after-work
+// one, else the during-work one.
+func (c WOPrintCard) signOff() *PrintInspection {
+	if c.After != nil {
+		return c.After
 	}
-	return gen.Attachment{}, false
+	return c.During
+}
+
+// signature is the signature for a sign box, from the sign-off inspection.
+func (c WOPrintCard) signature(role string) (gen.Signature, bool) {
+	in := c.signOff()
+	if in == nil {
+		return gen.Signature{}, false
+	}
+	s, ok := in.Signatures[role]
+	return s, ok
 }
 
 func (d WOPrintData) title(ctx context.Context) string {
@@ -332,9 +343,9 @@ templ printSheet(d WOPrintData, c WOPrintCard) {
 		</section>
 		<!-- sign-off -->
 		<section class="mt-4 grid grid-cols-3 gap-3 print-avoid-break" aria-label={ t(ctx, "الاعتماد") }>
-			@signBox(t(ctx, "المفتش"), c.signer(), sigOf(c, "inspector"))
-			@signBox(t(ctx, "ممثل المقاول"), repName(ctx, c), sigOf(c, "contractor_rep"))
-			@signBox(t(ctx, "اعتماد إدارة الجودة"), "", nil)
+			@signBox(t(ctx, "المفتش"), c.signer(), sigOf(c, "inspector"), "")
+			@signBox(t(ctx, "ممثل المقاول"), repName(ctx, c), sigOf(c, "contractor_rep"), repNote(ctx, c))
+			@signBox(t(ctx, "اعتماد إدارة الجودة"), approverName(c), c.Approval, "")
 		</section>
 		<footer class="mt-auto pt-3">
 			<div class="flex items-center gap-3 border-t border-ink-10 pt-1.5 text-[7pt] text-ink-60">
@@ -351,6 +362,15 @@ templ printSheet(d WOPrintData, c WOPrintCard) {
 				</span>
 				<span class="num" dir="ltr">{ c.WO.Ref }</span>
 			</div>
+			if c.VerifyQR != "" {
+				<div class="mt-1.5 flex items-center gap-2 text-[7pt] text-ink-60">
+					<img src={ templ.SafeURL(c.VerifyQR) } alt={ t(ctx, "رمز QR للتحقق من التوقيع") } class="size-[16mm]"/>
+					<p>
+						{ t(ctx, "للتحقق من صحة التوقيعات وسلامة هذا السجل امسح الرمز أو أدخل رمز التحقق في صفحة «التحقق من توقيع»:") }
+						<span class="num text-ink font-medium" dir="ltr">{ c.VerifyCode }</span>
+					</p>
+				</div>
+			}
 		</footer>
 	</article>
 }
@@ -465,7 +485,7 @@ templ inspectionPanel(stage domain.Stage, in *PrintInspection) {
 				<p class="mt-1 text-[7.5pt] text-ink-80"><span class="text-ink-60">{ t(ctx, "ملاحظات المفتش:") } </span>{ in.Notes }</p>
 			}
 			if in.Lat != nil && in.Lng != nil {
-				<p class="mt-1 text-[7pt] text-ink-60">{ t(ctx, "موقع المفتش عند الفحص:") } <span class="num">{ fmt.Sprintf("%.5f, %.5f", *in.Lat, *in.Lng) }</span></p>
+				<p class="mt-1 text-[7pt] text-ink-60">{ t(ctx, "موقع المفتش عند الفحص:") } <span class="num" dir="ltr">{ domain.Pin{Lat: *in.Lat, Lng: *in.Lng}.String() }</span></p>
 			}
 			@printPhotos(in.Photos, 6)
 		}
@@ -526,14 +546,16 @@ templ findingState(f gen.ListFindingsForWorkOrdersRow, today string) {
 	}
 }
 
-templ signBox(role, name string, sig *gen.Attachment) {
+templ signBox(role, name string, sig *gen.Signature, note string) {
 	<div class="rounded-lg border border-ink-10 p-2.5">
 		<p class="pr-label">{ role }</p>
 		<p class="mt-1 min-h-[1.5em] font-medium">{ name }</p>
 		<div class="grid grid-cols-2 gap-3 text-[7.5pt] text-ink-60 items-end">
 			<div>
 				if sig != nil {
-					<img src={ path("/attachments/%d", sig.ID) } alt={ t(ctx, "التوقيع") } class="h-10 w-auto"/>
+					<img src={ path("/signatures/%d/image", sig.ID) } alt={ t(ctx, "التوقيع") } class="h-10 w-auto max-w-full"/>
+				} else if note != "" {
+					<p class="h-10 flex items-end text-[7pt] leading-tight text-ink-80">{ note }</p>
 				} else {
 					<div class="h-10"></div>
 				}
@@ -541,29 +563,62 @@ templ signBox(role, name string, sig *gen.Attachment) {
 			</div>
 			<div>
 				if sig != nil {
-					<p class="h-10 flex items-end num text-ink">{ dmy(sig.CreatedAt.In(dates.Riyadh)) }</p>
+					<p class="h-10 flex flex-col justify-end num text-ink leading-tight">
+						<span>{ dmy(sig.SignedAt.In(dates.Riyadh)) }</span>
+						<span class="text-[7pt] text-ink-80">{ sig.SignedAt.In(dates.Riyadh).Format("15:04") }</span>
+					</p>
 				} else {
 					<div class="h-10"></div>
 				}
 				<span class="block border-t border-ink-30 pt-0.5">{ t(ctx, "التاريخ") }</span>
 			</div>
 		</div>
+		if sig != nil && sig.VerifyCode != nil {
+			<p class="mt-1 text-[6.5pt] text-ink-60">{ t(ctx, "رمز التحقق") } <span class="num" dir="ltr">{ *sig.VerifyCode }</span></p>
+		}
 	</div>
 }
 
-func sigOf(c WOPrintCard, role string) *gen.Attachment {
-	if a, ok := c.signature(role); ok {
-		return &a
+func sigOf(c WOPrintCard, role string) *gen.Signature {
+	if s, ok := c.signature(role); ok {
+		return &s
 	}
 	return nil
 }
 
 // repName is the contractor representative who signed, else the contractor.
 func repName(ctx context.Context, c WOPrintCard) string {
-	if a, ok := c.signature("contractor_rep"); ok && a.SignerName != "" {
-		return a.SignerName
+	if s, ok := c.signature("contractor_rep"); ok && s.SignerName != "" {
+		return s.SignerName
 	}
 	return nm(ctx, c.WO.ContractorName, c.WO.ContractorNameEn)
+}
+
+// repNote explains a missing contractor signature.
+func repNote(ctx context.Context, c WOPrintCard) string {
+	in := c.signOff()
+	if in == nil {
+		return ""
+	}
+	if _, ok := in.Signatures["contractor_rep"]; ok {
+		return ""
+	}
+	switch {
+	case in.RepRequest == "pending":
+		return t(ctx, "بانتظار توقيع المقاول")
+	case in.RepRequest == "declined":
+		return t(ctx, "رفض المقاول التوقيع: ") + in.RepDeclined
+	case in.RepAbsent != "":
+		return t(ctx, "لم يحضر: ") + in.RepAbsent
+	}
+	return ""
+}
+
+func approverName(c WOPrintCard) string {
+	if c.Approval != nil {
+		return c.Approval.SignerName
+	}
+	return ""
 }
 
 // printPhotos shows evidence photos as small thumbnails.

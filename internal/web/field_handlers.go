@@ -1,21 +1,14 @@
 package web
 
 import (
-	"bytes"
-	"context"
-	"encoding/base64"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 	"github.com/HZamzami/kidana-quality/internal/views"
 )
-
-// maxSignatureBytes bounds a drawn signature (a small PNG).
-const maxSignatureBytes = 300 << 10
 
 // inspectionLocation records where the inspector was when the inspection
 // was opened (proof of presence). It is set once per inspection.
@@ -61,49 +54,6 @@ func geoFields(r *http.Request) (lat, lng *float64, acc *float32, at *time.Time)
 		}
 	}
 	return lat, lng, acc, at
-}
-
-// saveSignatures stores the signatures drawn on the review step. Both are
-// optional: the contractor's representative may not be on site.
-func (s *Server) saveSignatures(ctx context.Context, r *http.Request, in gen.GetInspectionRow) error {
-	for _, sig := range []struct{ field, role, name string }{
-		{"signature_inspector", "inspector", in.InspectorName},
-		{"signature_rep", "contractor_rep", strings.TrimSpace(r.PostFormValue("rep_name"))},
-	} {
-		png, ok := decodeSignature(r.PostFormValue(sig.field))
-		if !ok {
-			continue
-		}
-		key, size, ctype, err := s.store.Save(ctx, bytes.NewReader(png))
-		if err != nil {
-			return err
-		}
-		name := sig.name
-		if len([]rune(name)) > 80 {
-			name = string([]rune(name)[:80])
-		}
-		if _, err := s.q.CreateAttachment(ctx, gen.CreateAttachmentParams{
-			InspectionID: &in.ID, StorageKey: key, Filename: sig.role + ".png", ContentType: ctype, SizeBytes: size,
-			UploadedBy: currentUserID(ctx), Kind: "signature", SignerRole: sig.role, SignerName: name,
-		}); err != nil {
-			_ = s.store.Delete(ctx, key)
-			return err
-		}
-	}
-	return nil
-}
-
-// decodeSignature accepts a canvas PNG data URL.
-func decodeSignature(v string) ([]byte, bool) {
-	const prefix = "data:image/png;base64,"
-	if !strings.HasPrefix(v, prefix) || len(v) > maxSignatureBytes*4/3+len(prefix) {
-		return nil, false
-	}
-	b, err := base64.StdEncoding.DecodeString(v[len(prefix):])
-	if err != nil || len(b) < 100 || !bytes.HasPrefix(b, []byte("\x89PNG")) {
-		return nil, false
-	}
-	return b, true
 }
 
 // ---------------------------------------------------------------- photo annotation

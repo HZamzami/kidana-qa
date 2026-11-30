@@ -1,0 +1,431 @@
+package views
+
+import (
+	"context"
+	"unicode"
+
+	"github.com/HZamzami/kidana-quality/internal/appctx"
+	"github.com/HZamzami/kidana-quality/internal/dates"
+	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
+)
+
+// SignForm is what was typed into signing fields, shown again with errors.
+type SignForm struct {
+	Values map[string]string
+	Errors map[string]string
+}
+
+func (f SignForm) v(k string) string { return f.Values[k] }
+
+// SigCheck is the result of checking one signature.
+type SigCheck struct {
+	Sig     gen.Signature
+	Env     domain.Envelope
+	State   string   // domain.SigValid, SigModified, …
+	Changes []string // what changed in the record since it was signed
+}
+
+// SignFieldOpts configures one signing pad.
+type SignFieldOpts struct {
+	Prefix     string // form field prefix, e.g. "sig_inspector"
+	Purpose    string // domain.SignInspector, …; "" when only saving a signature
+	Label      string
+	SignerName string // the signed-in signer; empty when the signer types their name
+	AllowSaved bool   // offer "my saved signature"
+	Form       SignForm
+}
+
+func (o SignFieldOpts) needName() bool { return o.SignerName == "" }
+func (o SignFieldOpts) savedFlag() string {
+	if o.AllowSaved {
+		return "1"
+	}
+	return ""
+}
+
+// SignField is a signing pad: draw, type the name, upload an image or use
+// the saved signature; then the consent statement to tick.
+templ SignField(o SignFieldOpts) {
+	<fieldset
+		x-data="signCapture"
+		data-saved={ o.savedFlag() }
+		data-method={ o.Form.v(o.Prefix + "_method") }
+		data-name={ o.SignerName }
+		class="min-w-0 rounded-lg border border-ink-10 bg-white p-3"
+	>
+		<legend class="label px-1">{ o.Label }</legend>
+		if o.needName() {
+			<div class="mb-2">
+				@TextField(o.Prefix+"_name", t(ctx, "الاسم الكامل للموقّع"), o.Form.v(o.Prefix+"_name"), false, o.Form.Errors,
+					templ.Attributes{"maxlength": "80", "autocomplete": "off", "x-ref": "name", "x-on:input": "nameChanged"})
+			</div>
+		} else {
+			<p class="mb-2 text-sm"><span class="text-ink-60">{ t(ctx, "الموقّع:") }</span> <span class="font-medium">{ o.SignerName }</span></p>
+		}
+		<div class="flex flex-wrap gap-1 rounded-lg bg-ink-5 p-1 text-sm" role="tablist" aria-label={ t(ctx, "طريقة التوقيع") }>
+			<button type="button" role="tab" class="sig-tab" data-mode="drawn" x-on:click="pick" x-bind:aria-selected="isDraw">{ t(ctx, "رسم") }</button>
+			<button type="button" role="tab" class="sig-tab" data-mode="typed" x-on:click="pick" x-bind:aria-selected="isType">{ t(ctx, "كتابة الاسم") }</button>
+			<button type="button" role="tab" class="sig-tab" data-mode="uploaded" x-on:click="pick" x-bind:aria-selected="isUpload">{ t(ctx, "رفع صورة") }</button>
+			if o.AllowSaved {
+				<button type="button" role="tab" class="sig-tab" data-mode="saved" x-on:click="pick" x-bind:aria-selected="isSaved">{ t(ctx, "توقيعي المحفوظ") }</button>
+			}
+		</div>
+		<div class="mt-2" x-show="!isSaved">
+			<div class="relative">
+				<canvas class="block w-full h-36 touch-none rounded-md border border-dashed border-ink-30 bg-white" x-ref="pad" aria-label={ o.Label }></canvas>
+				<p
+					class="pointer-events-none absolute inset-x-0 bottom-2 text-center text-xs text-ink-60"
+					x-show="hintVisible"
+					x-text="hint"
+					data-draw={ t(ctx, "وقّع هنا بإصبعك أو بالفأرة") }
+					data-type={ t(ctx, "يُكتب الاسم بخط التوقيع") }
+					data-upload={ t(ctx, "اختر صورة توقيع على خلفية فاتحة") }
+				></p>
+			</div>
+			<div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+				<label class="btn btn-outline h-9 cursor-pointer" x-show="isUpload">
+					{ t(ctx, "اختيار صورة") }
+					<input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" x-on:change="upload"/>
+				</label>
+				<button type="button" class="btn btn-ghost h-9 px-2" x-show="isDraw" x-on:click="undo">{ t(ctx, "تراجع") }</button>
+				<button type="button" class="btn btn-ghost h-9 px-2" x-on:click="clear">{ t(ctx, "مسح") }</button>
+				<span class="text-fail" x-show="uploadError" x-cloak>{ t(ctx, "تعذّر قراءة الصورة. جرّب صورة أخرى.") }</span>
+			</div>
+		</div>
+		if o.AllowSaved {
+			<div class="mt-2 rounded-md border border-ink-10 bg-white p-2" x-show="isSaved" x-cloak>
+				<img src="/account/signature.png" alt={ t(ctx, "توقيعي المحفوظ") } class="h-24 w-auto mx-auto"/>
+			</div>
+		}
+		<input type="hidden" name={ o.Prefix + "_method" } value={ o.Form.v(o.Prefix + "_method") } x-ref="method"/>
+		<input type="hidden" name={ o.Prefix + "_data" } value={ o.Form.v(o.Prefix + "_data") } x-ref="data"/>
+		@FieldError(o.Form.Errors, o.Prefix+"_method")
+		@FieldError(o.Form.Errors, o.Prefix+"_image")
+		if o.Purpose != "" {
+			<label class="mt-3 flex items-start gap-2 text-sm leading-6">
+				<input
+					type="checkbox"
+					name={ o.Prefix + "_consent" }
+					value="1"
+					class="mt-1.5 size-5 shrink-0 accent-gold"
+					if _, bad := o.Form.Errors[o.Prefix+"_consent"]; bad {
+						aria-invalid="true"
+					}
+				/>
+				<span>{ domain.ConsentText(appctx.Lang(ctx), o.Purpose) }</span>
+			</label>
+			@FieldError(o.Form.Errors, o.Prefix+"_consent")
+		}
+	</fieldset>
+}
+
+// SignGeo adds the signer's location to a signing form when the browser
+// shares it (optional evidence).
+templ SignGeo() {
+	<div x-data="geoFill" class="hidden">
+		<input type="hidden" name="lat" x-ref="lat"/>
+		<input type="hidden" name="lng" x-ref="lng"/>
+		<input type="hidden" name="accuracy" x-ref="acc"/>
+	</div>
+}
+
+func activeSigs(sigs []gen.Signature) []gen.Signature {
+	var out []gen.Signature
+	for _, s := range sigs {
+		if s.RevokedAt == nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func revokedSigs(sigs []gen.Signature) []gen.Signature {
+	var out []gen.Signature
+	for _, s := range sigs {
+		if s.RevokedAt != nil {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func activeSig(sigs []gen.Signature, purpose string) *gen.Signature {
+	for i := range sigs {
+		if sigs[i].RevokedAt == nil && sigs[i].Purpose == purpose {
+			return &sigs[i]
+		}
+	}
+	return nil
+}
+
+func sigCode(s gen.Signature) string {
+	if s.VerifyCode == nil {
+		return ""
+	}
+	return *s.VerifyCode
+}
+
+// SignatureCard shows one signature with how and when it was made, and a
+// link to check it.
+templ SignatureCard(s gen.Signature) {
+	<div class={ "rounded-lg border p-3", templ.KV("border-ink-10 bg-white", s.RevokedAt == nil), templ.KV("border-dashed border-ink-30 bg-ink-5", s.RevokedAt != nil) }>
+		<div class="flex flex-wrap items-center gap-2">
+			<span class="text-xs text-ink-60">{ t(ctx, domain.Label(domain.SignPurposeLabels, s.Purpose)) }</span>
+			if s.RevokedAt != nil {
+				<span class="pill bg-fail-10 text-fail">{ t(ctx, "ملغى") }</span>
+			} else if s.Method == domain.MethodLegacy {
+				<span class="pill bg-ink-5 text-ink-80">{ t(ctx, "توقيع سابق") }</span>
+			}
+		</div>
+		<img src={ path("/signatures/%d/image", s.ID) } alt={ t(ctx, "التوقيع") } class={ "mt-1 h-16 w-auto max-w-full", templ.KV("opacity-50", s.RevokedAt != nil) } loading="lazy"/>
+		<p class="mt-1 font-medium">{ s.SignerName }</p>
+		<p class="text-xs text-ink-80">
+			<span class="num">{ dateTime(s.SignedAt) }</span>
+			<span class="text-ink-60">
+				{ " · " }
+				@HijriText(s.SignedAt.In(dates.Riyadh))
+			</span>
+		</p>
+		<p class="text-xs text-ink-60">{ t(ctx, domain.Label(domain.SignMethodLabels, s.Method)) }</p>
+		if c := sigCode(s); c != "" {
+			<a href={ u("/verify/%s", c) } class="mt-1 inline-flex items-center gap-1 text-xs underline">
+				{ t(ctx, "رمز التحقق") } <span class="num" dir="ltr">{ c }</span>
+			</a>
+		}
+		if s.RevokedAt != nil && s.RevokedReason != "" && s.RevokedReason != "superseded" {
+			<p class="mt-1 text-xs text-fail">{ t(ctx, "سبب الإلغاء: ") + t(ctx, s.RevokedReason) }</p>
+		}
+	</div>
+}
+
+// SignaturesSection lists a record's signatures; withdrawn ones fold away.
+templ SignaturesSection(sigs []gen.Signature) {
+	if act := activeSigs(sigs); len(act) > 0 {
+		<div class="grid gap-3 sm:grid-cols-2">
+			for _, s := range act {
+				@SignatureCard(s)
+			}
+		</div>
+	}
+	if old := revokedSigs(sigs); len(old) > 0 {
+		<details class="mt-3">
+			<summary class="cursor-pointer text-sm text-ink-80">{ tf(ctx, "توقيعات ملغاة (%d)", len(old)) }</summary>
+			<div class="mt-2 grid gap-3 sm:grid-cols-2">
+				for _, s := range old {
+					@SignatureCard(s)
+				}
+			</div>
+		</details>
+	}
+}
+
+// ---------------------------------------------------------------- verification page
+
+type VerifyData struct {
+	Code      string
+	Error     string
+	Check     *SigCheck
+	WO        *gen.GetWorkOrderRow
+	RevokedBy string
+}
+
+func sigStateClass(state string) string {
+	switch state {
+	case domain.SigValid:
+		return "bg-green-10 text-green border-green-50"
+	case domain.SigModified, domain.SigLegacy:
+		return "bg-gold-10 text-ink border-gold-50"
+	default:
+		return "bg-fail-10 text-fail border-fail-20"
+	}
+}
+
+func sigStateHint(state string) string {
+	switch state {
+	case domain.SigValid:
+		return "التوقيع أصلي، والسجل الموقّع لم يتغير منذ التوقيع."
+	case domain.SigModified:
+		return "التوقيع أصلي، لكن السجل تغيّر بعد التوقيع. راجع ما تغيّر أدناه."
+	case domain.SigRevoked:
+		return "أُلغي هذا التوقيع ولم يعد سارياً."
+	case domain.SigLegacy:
+		return "سُجّل هذا التوقيع قبل تفعيل التوثيق، فلا يمكن التحقق من سلامته."
+	}
+	return "تعذّر التحقق من بيانات التوقيع المحفوظة. قد تكون عُدّلت خارج النظام. أبلغ مدير النظام."
+}
+
+// changeLabel names one change: a field (Arabic label) or a criterion code.
+func changeLabel(ctx context.Context, c string) string {
+	for _, r := range c {
+		if unicode.Is(unicode.Arabic, r) {
+			return t(ctx, c)
+		}
+	}
+	return tf(ctx, "البند %s", c)
+}
+
+templ VerifyPage(d VerifyData) {
+	@App(t(ctx, "التحقق من توقيع")) {
+		<div class="mx-auto max-w-2xl">
+			@PageHeader(t(ctx, "التحقق من توقيع"), t(ctx, "أدخل رمز التحقق المطبوع تحت التوقيع، أو امسح رمز QR في السجل المطبوع."))
+			<form method="get" action="/verify" class="card p-4 flex flex-wrap items-end gap-2">
+				<div class="grow">
+					<label class="label" for="code">{ t(ctx, "رمز التحقق") }</label>
+					<input
+						class="input num uppercase tracking-widest"
+						id="code"
+						name="code"
+						value={ d.Code }
+						dir="ltr"
+						placeholder="XXXX-XXXX-XXXX"
+						autocomplete="off"
+						maxlength="20"
+						if d.Error != "" {
+							aria-invalid="true"
+						}
+					/>
+				</div>
+				<button type="submit" class="btn btn-gold h-11">{ t(ctx, "تحقق") }</button>
+				if d.Error != "" {
+					<p class="field-error basis-full">{ d.Error }</p>
+				}
+			</form>
+			if c := d.Check; c != nil {
+				<section class="card mt-4 overflow-hidden">
+					<div class={ "border-b p-4", sigStateClass(c.State) } role="status">
+						<p class="text-lg font-semibold">{ t(ctx, domain.Label(domain.SigStateLabels, c.State)) }</p>
+						<p class="text-sm mt-1">{ t(ctx, sigStateHint(c.State)) }</p>
+						if c.State == domain.SigModified && len(c.Changes) > 0 {
+							<ul class="mt-2 list-disc ps-5 text-sm">
+								for _, ch := range c.Changes {
+									<li>{ changeLabel(ctx, ch) }</li>
+								}
+							</ul>
+						}
+						if c.Sig.RevokedAt != nil {
+							<p class="text-sm mt-1">
+								{ t(ctx, "أُلغي في") } <span class="num">{ dateTime(*c.Sig.RevokedAt) }</span>
+								if d.RevokedBy != "" {
+									{ " — " + d.RevokedBy }
+								}
+								if c.Sig.RevokedReason != "" && c.Sig.RevokedReason != "superseded" {
+									{ " — " + t(ctx, c.Sig.RevokedReason) }
+								}
+							</p>
+						}
+					</div>
+					<div class="p-4 grid gap-4 sm:grid-cols-[auto_1fr]">
+						<img src={ path("/signatures/%d/image", c.Sig.ID) } alt={ t(ctx, "التوقيع") } class="h-24 w-auto max-w-56 rounded border border-ink-10 bg-white p-1"/>
+						<dl class="grid gap-3 sm:grid-cols-2 text-sm">
+							@Fact(t(ctx, "الموقّع")) {
+								{ c.Sig.SignerName }
+							}
+							@Fact(t(ctx, "نوع التوقيع")) {
+								{ t(ctx, domain.Label(domain.SignPurposeLabels, c.Sig.Purpose)) }
+							}
+							if d.WO != nil {
+								@Fact(t(ctx, "أمر العمل")) {
+									<a class="underline num" href={ u("/work-orders/%d", d.WO.ID) }>{ d.WO.Ref }</a>
+								}
+							}
+							if c.Env.Inspection != nil {
+								@Fact(t(ctx, "الفحص")) {
+									if c.Sig.InspectionID != nil {
+										<a class="underline" href={ u("/inspections/%d", *c.Sig.InspectionID) }>{ t(ctx, domain.Stage(c.Env.Inspection.Stage).Label()) }</a>
+									} else {
+										{ t(ctx, domain.Stage(c.Env.Inspection.Stage).Label()) }
+									}
+									<span class="block text-xs text-ink-60 font-normal">{ tf(ctx, "النتيجة عند التوقيع: %s", domain.PctVal(c.Env.Inspection.Score)) }</span>
+								}
+							}
+							@Fact(t(ctx, "وقت التوقيع")) {
+								<span class="num">{ dateTime(c.Sig.SignedAt) }</span>
+								<span class="block text-xs text-ink-60 font-normal">
+									@HijriText(c.Sig.SignedAt.In(dates.Riyadh))
+								</span>
+							}
+							@Fact(t(ctx, "طريقة التوقيع")) {
+								{ t(ctx, domain.Label(domain.SignMethodLabels, c.Sig.Method)) }
+							}
+							if p := domain.PinOf(c.Sig.Lat, c.Sig.Lng); p != nil {
+								@Fact(t(ctx, "موقع التوقيع")) {
+									@CoordLink(*p)
+								}
+							}
+							if !appctx.IsContractor(ctx) && c.Sig.Ip != "" {
+								@Fact(t(ctx, "عنوان IP")) {
+									<span class="num" dir="ltr">{ c.Sig.Ip }</span>
+								}
+							}
+						</dl>
+					</div>
+					if c.Sig.ConsentText != "" {
+						<div class="border-t border-ink-10 p-4 text-sm">
+							<p class="text-xs text-ink-60">{ t(ctx, "الإقرار الذي وافق عليه الموقّع") }</p>
+							<p class="mt-1">{ c.Sig.ConsentText }</p>
+						</div>
+					}
+					if c.Sig.ContentHash != "" {
+						<details class="border-t border-ink-10 p-4 text-xs text-ink-80">
+							<summary class="cursor-pointer">{ t(ctx, "البيانات التقنية") }</summary>
+							<dl class="mt-2 space-y-2">
+								<div><dt class="text-ink-60">{ t(ctx, "بصمة المحتوى (SHA-256)") }</dt><dd class="num break-all" dir="ltr">{ c.Sig.ContentHash }</dd></div>
+								<div><dt class="text-ink-60">{ t(ctx, "بصمة صورة التوقيع (SHA-256)") }</dt><dd class="num break-all" dir="ltr">{ c.Sig.ImageSha256 }</dd></div>
+								<div><dt class="text-ink-60">{ t(ctx, "إصدار نص الإقرار") }</dt><dd class="num" dir="ltr">{ c.Sig.ConsentVersion }</dd></div>
+								if !appctx.IsContractor(ctx) && c.Sig.UserAgent != "" {
+									<div><dt class="text-ink-60">{ t(ctx, "الجهاز والمتصفح") }</dt><dd class="break-all" dir="ltr">{ c.Sig.UserAgent }</dd></div>
+								}
+							</dl>
+						</details>
+					}
+				</section>
+			}
+		</div>
+	}
+}
+
+// ---------------------------------------------------------------- saved signature (account)
+templ SavedSignatureSection(d SecurityData) {
+	<section class="card p-5 max-w-2xl mt-4 space-y-4" id="my-signature">
+		<div>
+			<h2 class="font-semibold">{ t(ctx, "توقيعي") }</h2>
+			<p class="text-sm text-ink-80 mt-1">{ t(ctx, "احفظ توقيعك مرة واحدة، ثم استخدمه عند التوقيع بلمسة واحدة. تُحفظ نسخة منه مع كل سجل توقّعه، فتغييره لاحقاً لا يغيّر السجلات الموقّعة.") }</p>
+		</div>
+		if d.SigError != "" {
+			<div role="alert" class="rounded-lg bg-fail-10 border border-fail-20 text-fail text-sm px-3 py-2">{ d.SigError }</div>
+		}
+		if d.HasSignature {
+			<div class="flex flex-wrap items-center gap-3">
+				<img src={ "/account/signature.png?v=" + d.SignatureVersion } alt={ t(ctx, "توقيعي المحفوظ") } class="h-20 w-auto rounded border border-ink-10 bg-white p-1"/>
+				if d.SignatureUpdated != nil {
+					<p class="text-xs text-ink-60">{ t(ctx, "آخر تحديث") } <span class="num">{ dateTime(*d.SignatureUpdated) }</span></p>
+				}
+				<form method="post" action="/account/signature/delete" class="ms-auto" x-data="confirmAction">
+					<button type="button" class="btn btn-ghost text-fail" x-on:click="ask" x-show="!asking">{ t(ctx, "حذف التوقيع") }</button>
+					<span x-show="asking" x-cloak class="inline-flex flex-wrap items-center gap-2">
+						<button type="submit" class="btn btn-danger">{ t(ctx, "نعم، احذف") }</button>
+						<button type="button" class="btn btn-ghost" x-on:click="cancel">{ t(ctx, "تراجع") }</button>
+					</span>
+				</form>
+			</div>
+		}
+		<details
+			if !d.HasSignature || d.SigError != "" {
+				open
+			}
+		>
+			<summary class="cursor-pointer text-sm font-medium">
+				if d.HasSignature {
+					{ t(ctx, "تغيير التوقيع") }
+				} else {
+					{ t(ctx, "إضافة توقيع") }
+				}
+			</summary>
+			<form method="post" action="/account/signature" class="mt-3 space-y-3" data-guard>
+				@SignField(SignFieldOpts{Prefix: "sig_saved", Label: t(ctx, "توقيعي"), SignerName: appctx.User(ctx).Name, Form: SignForm{}})
+				<button type="submit" class="btn btn-gold">{ t(ctx, "حفظ التوقيع") }</button>
+			</form>
+		</details>
+	</section>
+}

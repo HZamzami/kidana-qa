@@ -21,6 +21,12 @@ func (s *Server) refreshWorkOrderStatus(ctx context.Context, q *gen.Queries, woI
 		OpenFindings:      int(f.OpenFindings),
 		HasSubmittedWork:  f.HasSubmitted,
 	})
+	// A quality approval only stands while the work order stays accepted.
+	if next != domain.WOAccepted {
+		if err := s.revokeApproval(ctx, q, woID, "لم يعد أمر العمل معتمداً"); err != nil {
+			return err
+		}
+	}
 	if string(next) == string(f.Status) {
 		return nil
 	}

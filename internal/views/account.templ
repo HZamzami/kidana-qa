@@ -1,6 +1,10 @@
 package views
 
-import "github.com/HZamzami/kidana-quality/internal/auth"
+import (
+	"time"
+
+	"github.com/HZamzami/kidana-quality/internal/auth"
+)
 
 // ---------------------------------------------------------------- sign-in, second step
 templ authShell(title string) {
@@ -88,11 +92,16 @@ type SecurityData struct {
 	Setup        *auth.TOTPSetup // enabling: QR + secret, awaiting a confirmation code
 	Codes        []string        // recovery codes to show once
 	Info, Error  string
+
+	HasSignature     bool       // a saved signature exists
+	SignatureVersion string     // cache-buster for its image
+	SignatureUpdated *time.Time // when it was saved
+	SigError         string
 }
 
 templ SecurityPage(d SecurityData) {
 	@App(t(ctx, "الأمان")) {
-		@PageHeader(t(ctx, "الأمان"), t(ctx, "كلمة المرور والتحقق بخطوتين")) {
+		@PageHeader(t(ctx, "الأمان"), t(ctx, "كلمة المرور والتحقق بخطوتين والتوقيع")) {
 			<a href="/account/password" class="btn btn-outline">{ t(ctx, "تغيير كلمة المرور") }</a>
 		}
 		if d.Info != "" {
@@ -166,5 +175,6 @@ templ SecurityPage(d SecurityData) {
 				</div>
 			}
 		</section>
+		@SavedSignatureSection(d)
 	}
 }

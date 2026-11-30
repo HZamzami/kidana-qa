@@ -26,6 +26,10 @@ const (
 	notifyReinspection     = "reinspection"
 	notifyResetRequest     = "reset_request"
 	notifyReportReady      = "report_ready"
+
+	notifySignatureRequested = "signature_requested"
+	notifySignatureCompleted = "signature_completed"
+	notifySignatureDeclined  = "signature_declined"
 )
 
 // note is one notification to send to several users.

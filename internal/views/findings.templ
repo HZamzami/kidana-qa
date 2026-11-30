@@ -445,6 +445,25 @@ templ closeForm(d FindingEditData) {
 
 // ---------------------------------------------------------------- contractor's tasks
 templ contractorTasks(d TasksData) {
+	if len(d.ToSign) > 0 {
+		<section class="card overflow-hidden mb-4 border-gold-50">
+			<h2 class="px-4 pt-4 pb-2 font-semibold">{ t(ctx, "فحوصات بانتظار توقيعك") } <span class="text-ink-60 text-sm font-normal num">{ itoa(len(d.ToSign)) }</span></h2>
+			<ul class="divide-y divide-ink-10">
+				for _, r := range d.ToSign {
+					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
+						@StagePill(string(r.Stage))
+						<span class="font-medium num">{ r.WoRef }</span>
+						<span class="text-sm min-w-0 flex-1">{ r.Description }</span>
+						<span class="text-xs text-ink-80">
+							@DateInline(r.InspectedOn)
+							{ " · " + r.InspectorName }
+						</span>
+						<a href={ u("/inspections/%d#sign", r.InspectionID) } class="btn btn-gold py-1 text-xs">{ t(ctx, "مراجعة وتوقيع") }</a>
+					</li>
+				}
+			</ul>
+		</section>
+	}
 	<section class="card overflow-hidden">
 		<h2 class="px-4 pt-4 pb-2 font-semibold">{ t(ctx, "ملاحظات تنتظر ردك") } <span class="text-ink-60 text-sm font-normal num">{ itoa(len(d.ContractorFindings)) }</span></h2>
 		if len(d.ContractorFindings) == 0 {

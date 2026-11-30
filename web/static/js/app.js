@@ -154,20 +154,221 @@ document.addEventListener("alpine:init", () => {
     },
   }));
 
-  // A canvas to sign on with a finger or mouse; the PNG goes into a hidden input.
-  Alpine.data("signaturePad", () => ({
-    drawing: false,
+  // ---------------------------------------------------------------- e-signatures
+  // A signing pad: draw with a finger or mouse, type the name, upload an
+  // image, or use the saved signature. The PNG (cropped to the ink) goes
+  // into the hidden "<prefix>_data" input and the method into "_method".
+  // The server checks the image again (not blank, size) and seals it.
+  // Every property is declared here: a property first set in a method would
+  // land on the outermost component (Alpine's merged scope) and be shared.
+  Alpine.data("signCapture", () => ({
+    mode: "drawn", hasSaved: false, ink: false, uploadError: false,
+    root: null, pad: null, out: null, methodEl: null, nameEl: null,
+    strokes: [], current: null, img: null, dpr: 1, cssW: 0, cssH: 0,
     init() {
-      const c = this.$refs.pad;
-      const fit = () => { const r = c.getBoundingClientRect(); c.width = r.width * 2; c.height = r.height * 2; this.ctx2d(); };
-      requestAnimationFrame(fit);
-      const at = (e) => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * 2, (e.clientY - r.top) * 2]; };
-      c.addEventListener("pointerdown", (e) => { this.drawing = true; c.setPointerCapture(e.pointerId); const [x, y] = at(e); this.g.beginPath(); this.g.moveTo(x, y); });
-      c.addEventListener("pointermove", (e) => { if (!this.drawing) return; const [x, y] = at(e); this.g.lineTo(x, y); this.g.stroke(); });
-      c.addEventListener("pointerup", () => { this.drawing = false; this.$refs.out.value = c.toDataURL("image/png"); });
+      const ds = this.$el.dataset;
+      this.hasSaved = ds.saved === "1";
+      const modes = ["drawn", "typed", "uploaded"].concat(this.hasSaved ? ["saved"] : []);
+      this.mode = modes.includes(ds.method) ? ds.method : (this.hasSaved ? "saved" : "drawn");
+      // Direct references found inside this pad only ($refs isn't reliably
+      // scoped while several pads initialise), kept for observers that may
+      // fire after htmx swapped the pad out. In methods $el is the element
+      // that fired the event, so the root is kept too.
+      const root = this.root = this.$el;
+      const ref = (n) => root.querySelector('[x-ref="' + n + '"]');
+      const c = this.pad = ref("pad");
+      this.out = ref("data"); this.methodEl = ref("method"); this.nameEl = ref("name");
+      this.methodEl.value = this.mode;
+      this.strokes = []; this.current = null; this.img = null; this.dpr = 1; this.cssW = 0; this.cssH = 0;
+      const ro = new ResizeObserver(() => { if (!c.isConnected) { ro.disconnect(); return; } this.fit(); });
+      ro.observe(c);
+      // Shown again after a rejected form: keep what was signed.
+      const prev = this.out.value;
+      if (this.mode !== "saved" && prev.startsWith("data:image/png")) {
+        const im = new Image();
+        im.onload = () => { this.img = im; this.ink = true; this.redraw(); };
+        im.src = prev;
+      }
+      const at = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+      c.addEventListener("pointerdown", (e) => {
+        if (this.mode !== "drawn") return;
+        e.preventDefault();
+        c.setPointerCapture(e.pointerId);
+        this.current = [at(e)];
+        this.strokes.push(this.current);
+        this.ink = true;
+        this.redraw();
+      });
+      c.addEventListener("pointermove", (e) => {
+        if (!this.current) return;
+        this.current.push(at(e));
+        this.redraw();
+      });
+      const end = () => { if (!this.current) return; this.current = null; this.export(); };
+      c.addEventListener("pointerup", end);
+      c.addEventListener("pointercancel", end);
     },
-    ctx2d() { this.g = this.$refs.pad.getContext("2d"); this.g.lineWidth = 4; this.g.lineCap = "round"; this.g.lineJoin = "round"; this.g.strokeStyle = "#4C4F53"; },
-    clear() { const c = this.$refs.pad; this.g.clearRect(0, 0, c.width, c.height); this.$refs.out.value = ""; },
+    get isDraw() { return this.mode === "drawn"; },
+    get isType() { return this.mode === "typed"; },
+    get isUpload() { return this.mode === "uploaded"; },
+    get isSaved() { return this.mode === "saved"; },
+    get hintVisible() { return !this.ink && !this.isSaved; },
+    get hint() {
+      const el = this.root.querySelector("[data-draw]");
+      if (!el) return "";
+      return this.isType ? el.dataset.type : this.isUpload ? el.dataset.upload : el.dataset.draw;
+    },
+    // Keep the drawing when the pad changes size (rotating a phone).
+    fit() {
+      const c = this.pad, r = c.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+      if (c.width === w && c.height === h) return;
+      if (this.cssW && this.cssW !== r.width) {
+        const k = r.width / this.cssW, kh = r.height / this.cssH;
+        for (const s of this.strokes) for (const p of s) { p[0] *= k; p[1] *= kh; }
+      }
+      c.width = w; c.height = h; this.dpr = dpr; this.cssW = r.width; this.cssH = r.height;
+      if (this.isType) this.renderTyped(); else this.redraw();
+    },
+    pick(ev) {
+      const m = ev.currentTarget.dataset.mode;
+      if (m === this.mode) return;
+      this.mode = m;
+      this.methodEl.value = m;
+      this.reset();
+      if (m === "typed") this.renderTyped();
+    },
+    reset() {
+      this.strokes = []; this.current = null; this.img = null; this.ink = false; this.uploadError = false;
+      this.out.value = "";
+      this.redraw();
+    },
+    clear() { this.reset(); if (this.isType) this.renderTyped(); },
+    undo() { this.strokes.pop(); this.ink = this.strokes.length > 0 || !!this.img; this.redraw(); this.export(); },
+    nameChanged() { if (this.isType) this.renderTyped(); },
+    signerName() {
+      const n = this.nameEl ? this.nameEl.value : this.root.dataset.name;
+      return String(n || "").replace(/\s+/g, " ").trim();
+    },
+    ctx2d() {
+      const g = this.pad.getContext("2d", { willReadFrequently: true });
+      g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      return g;
+    },
+    redraw() {
+      const c = this.pad, g = this.ctx2d();
+      g.clearRect(0, 0, c.width, c.height);
+      if (this.img) {
+        const k = Math.min(this.cssW / this.img.width, this.cssH / this.img.height, 1);
+        const w = this.img.width * k, h = this.img.height * k;
+        g.drawImage(this.img, (this.cssW - w) / 2, (this.cssH - h) / 2, w, h);
+      }
+      g.strokeStyle = "#4C4F53"; g.fillStyle = "#4C4F53"; g.lineWidth = 2.6; g.lineCap = "round"; g.lineJoin = "round";
+      for (const s of this.strokes) {
+        if (s.length === 1) { g.beginPath(); g.arc(s[0][0], s[0][1], 1.6, 0, Math.PI * 2); g.fill(); continue; }
+        g.beginPath();
+        s.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.stroke();
+      }
+    },
+    // Typed: the signer's name in a handwriting style, fitted to the pad.
+    renderTyped() {
+      const c = this.pad, g = this.ctx2d(), text = this.signerName();
+      g.clearRect(0, 0, c.width, c.height);
+      this.ink = !!text;
+      if (!text) { this.out.value = ""; return; }
+      let size = Math.round(this.cssH * 0.5);
+      const font = (px) => `italic 600 ${px}px "Avenir Next Arabic", "Segoe Script", "Brush Script MT", cursive`;
+      g.font = font(size);
+      while (size > 14 && g.measureText(text).width > this.cssW * 0.9) { size -= 2; g.font = font(size); }
+      g.fillStyle = "#4C4F53"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(text, this.cssW / 2, this.cssH / 2);
+      this.export();
+    },
+    // Upload: scale the image into the pad and make the paper transparent.
+    upload(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      ev.target.value = "";
+      this.uploadError = false;
+      if (!file) return;
+      if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 10 * 1024 * 1024) { this.uploadError = true; return; }
+      const url = URL.createObjectURL(file);
+      const im = new Image();
+      im.onload = () => {
+        URL.revokeObjectURL(url);
+        const k = Math.min(1200 / im.width, 600 / im.height, 1);
+        const w = Math.max(1, Math.round(im.width * k)), h = Math.max(1, Math.round(im.height * k));
+        const off = document.createElement("canvas");
+        off.width = w; off.height = h;
+        const og = off.getContext("2d", { willReadFrequently: true });
+        og.drawImage(im, 0, 0, w, h);
+        const d = og.getImageData(0, 0, w, h), px = d.data;
+        let dark = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+          if (lum > 190) px[i + 3] = 0; else { px[i + 3] = 255; dark++; }
+        }
+        if (dark < 150) { this.uploadError = true; return; }
+        og.putImageData(d, 0, 0);
+        this.strokes = []; this.img = off; this.ink = true;
+        this.redraw(); this.export();
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); this.uploadError = true; };
+      im.src = url;
+    },
+    // The PNG sent to the server: the ink only, with a small margin.
+    export() {
+      const out = this.out;
+      if (this.isSaved || !this.ink) { out.value = ""; return; }
+      const c = this.pad, g = c.getContext("2d", { willReadFrequently: true });
+      const { data, width, height } = g.getImageData(0, 0, c.width, c.height);
+      let x0 = width, y0 = height, x1 = -1, y1 = -1;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          if (data[(y * width + x) * 4 + 3] > 32) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        }
+      }
+      if (x1 < 0) { out.value = ""; return; }
+      const pad = 12;
+      x0 = Math.max(0, x0 - pad); y0 = Math.max(0, y0 - pad);
+      x1 = Math.min(width - 1, x1 + pad); y1 = Math.min(height - 1, y1 + pad);
+      const w = x1 - x0 + 1, h = y1 - y0 + 1;
+      const k = Math.min(1, 1200 / w, 600 / h);
+      const t = document.createElement("canvas");
+      t.width = Math.max(40, Math.round(w * k)); t.height = Math.max(20, Math.round(h * k));
+      t.getContext("2d", { willReadFrequently: true }).drawImage(c, x0, y0, w, h, (t.width - w * k) / 2, (t.height - h * k) / 2, w * k, h * k);
+      out.value = t.toDataURL("image/png");
+    },
+  }));
+
+  // The signer's location as optional evidence on a signing form: reuses the
+  // fix the inspection page already took, otherwise asks once.
+  Alpine.data("geoFill", () => ({
+    init() {
+      const root = this.$el, ref = (n) => root.querySelector('[x-ref="' + n + '"]');
+      const set = (g) => { ref("lat").value = g.lat; ref("lng").value = g.lng; ref("acc").value = g.accuracy; };
+      if (window.__geo) { set(window.__geo); return; }
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition((pos) => {
+        const c = pos.coords;
+        window.__geo = { lat: c.latitude, lng: c.longitude, accuracy: Math.round(c.accuracy) };
+        set(window.__geo);
+      }, () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    },
+  }));
+
+  // How the contractor's representative signs: now / later from the portal / absent.
+  Alpine.data("repChoice", () => ({
+    choice: "now",
+    init() {
+      const on = this.$el.querySelector('input[name="rep_choice"]:checked');
+      this.choice = on ? on.value : (this.$el.dataset.choice || "now");
+    },
+    pick(ev) { this.choice = ev.target.value; },
+    get isNow() { return this.choice === "now"; },
+    get isAbsent() { return this.choice === "absent"; },
   }));
 
   // ---------------------------------------------------------------- maps
