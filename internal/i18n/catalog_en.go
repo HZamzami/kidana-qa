@@ -955,4 +955,11 @@ var en = map[string]string{
 	"يوجد تداخل مع القائمة المفعّلة «%s» لنفس المنظومة أو مجموعة الأصل. لتغيير بنودها افتح «تعديل» عليها، أو اختر نطاقاً آخر، أو احفظ دون تفعيل.": "This overlaps the active checklist \"%s\" for the same system or asset group. To change its items, use \"Edit items\" on it, choose a different scope, or save without activating.",
 	"يوم": "days",
 	"نسخة من القائمة العامة لنفس المرحلة": "Copy of the general checklist for that stage",
+	// map pins
+	"أدخل خط العرض وخط الطول معاً":                  "Enter both latitude and longitude",
+	"خط العرض غير صالح: من 90 جنوباً إلى 90 شمالاً": "Invalid latitude: from 90 south to 90 north",
+	"خط الطول غير صالح: من 180 غرباً إلى 180 شرقاً": "Invalid longitude: from 180 west to 180 east",
+	"تعذّر فهم الإحداثيات":                          "Couldn't read the coordinates",
+	"م":                                             "m",
+	"كم":                                            "km",
 }
