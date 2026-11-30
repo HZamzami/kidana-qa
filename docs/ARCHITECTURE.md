@@ -39,7 +39,11 @@ work_orders (site, system = المنظومة, asset_group = مجموعة الأ�
             1──* inspections (stage during|after, attempt n, template version, lat/lng) 1──* inspection_items
             1──* findings (status open|in_progress|responded|closed, root cause, owner_user, repeat_of)
             1──* inspection_assignments (stage, assignee or pool, reason manual|sampling|reinspection)
-inspections / findings 1──* attachments (kind photo|signature, lat/lng, annotated_of)
+inspections / findings 1──* attachments (photos: lat/lng, annotated_of)
+work_orders 1──* signatures (purpose inspector|contractor_rep|quality_approval, inspection_id, method,
+            payload envelope, content_hash, seal, verify_code, revoked_at/reason)
+inspections 1──* signature_requests (contractor signs from the portal: pending|signed|declined|cancelled)
+sites · assets · work_orders: lat/lng map pins (WGS84, both or neither)
 checklist_templates (family_id, version within family, active, optional asset group) 1──* template_criteria
             *──* systems via checklist_template_systems (scope; none = general)
 users (role admin|inspector|viewer|contractor, contractor_id, lang, totp, session_version)
@@ -69,6 +73,16 @@ notifications · sampling_rules · sla_targets · saved_views · report_runs · 
   and the monthly report run; dedupe keys make reruns safe.
 * **Offline**: `sw.js` keeps visited inspection/work order/task pages; `app.js`
   queues failed inspection saves in IndexedDB and replays them in order.
+* **Signatures**: `domain/esign.go` builds the envelope and its canonical
+  JSON (SHA-256 = content hash; HMAC with `SIGNING_KEY` = seal; verify code
+  from the seal). `web/esign.go` checks images (PNG, size, not blank), seals and
+  verifies; `web/esign_handlers.go` has the sign-off on submit, remote signing,
+  quality approval, saved signatures and `/verify`. Reopen and
+  `refreshWorkOrderStatus` withdraw signatures that no longer hold.
+* **Maps**: Leaflet (vendored in `web/static/vendor/leaflet`) with OSM tiles.
+  `domain/geo.go` parses coordinates (decimal, Arabic digits, Google Maps
+  links, DMS) and measures distances. `app.js` mirrors the parser in
+  `parseCoords` and keeps Leaflet objects outside Alpine's reactive state.
 * **Printing**: `/work-orders/{id}/print` and `/work-orders/print?<list filters>`
   render A4 records (`views/print.templ`, `web/print_handlers.go`). The list and
   the filtered print share `woFilter`, so a print always matches the screen. Data
@@ -91,7 +105,7 @@ notifications · sampling_rules · sla_targets · saved_views · report_runs · 
 
 * `internal/domain`, `internal/dates`, `internal/excel`, `internal/auth`, `internal/storage`: pure unit tests.
 * `just ui-check`: a Playwright walkthrough of every screen and role (`scripts/ui_check.py`).
-* `internal/web/*_test.go`: integration tests over real HTTP and Postgres (`TEST_DATABASE_URL`): auth, role guards, CSRF, the during → after → acceptance flow, language switch, 2FA and reset links, the contractor portal, field work (signatures, location, drawing), insights, the API and scoped checklists.
+* `internal/web/*_test.go`: integration tests over real HTTP and Postgres (`TEST_DATABASE_URL`): auth, role guards, CSRF, the during → after → acceptance flow, language switch, 2FA and reset links, the contractor portal, field work (signatures, location, drawing), e-signatures (sealing, tampering, remote signing, approval, revocation), map pins, insights, the API and scoped checklists.
 
 ## Future extensions (designed for, not built)
 

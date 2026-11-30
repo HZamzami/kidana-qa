@@ -23,6 +23,7 @@ Each stage's weights sum to 100. Admins can change them, and every change create
 work_orders 1──* inspections 1──* inspection_items
             1──* findings
 inspections 1──* attachments (photos)
+work_orders 1──* signatures · inspections 1──* signature_requests
 checklist_templates 1──* template_criteria
 ```
 
@@ -56,6 +57,15 @@ Grades (`domain.Grades`): ممتاز ≥ 90, جيد جداً ≥ 80, جيد ≥ 
 - `accepted` but the rule no longer holds → `completed`;
 - `open` with any submitted inspection → `in_progress`;
 - otherwise the status stays as it is. Users may set open, in_progress, completed or cancelled by hand, never `accepted`.
+
+**Electronic signatures** (`domain/esign.go`, `web/esign*.go`):
+- Submitting an inspection requires the **inspector's signature** (draw, typed name, uploaded image or saved signature) and ticking the consent statement (`domain.ConsentText`, versioned by `ConsentVersion`). The contractor's representative either signs now (types their name), signs later from the portal (`signature_requests`; needs an active contractor account; they may decline with a reason), or is recorded absent with a reason (`domain.ValidateRepChoice`).
+- Admins sign the **quality approval** (اعتماد إدارة الجودة) of an `accepted` work order. It seals the after-work inspector signature's hash.
+- Each signature stores an envelope (snapshot + signer, time, IP, device, GPS, image SHA-256). Content hash = SHA-256 of its canonical JSON; seal = HMAC-SHA256 with `SIGNING_KEY`; verify code (XXXX-XXXX-XXXX) from the seal. `/verify/{code}` reports valid · changed after signing (lists what) · withdrawn · invalid · legacy.
+- Reopening an inspection withdraws its signatures; leaving `accepted` withdraws the approval (`refreshWorkOrderStatus`). Signatures are never deleted, and a work order with signatures can't be deleted.
+- Legal basis: Saudi Electronic Transactions Law (simple e-signature with intent, attribution, integrity, audit trail). PKI/certificate signatures are out of scope.
+
+**Map pins** (`domain/geo.go`): sites, assets and work orders hold optional `lat`/`lng` (WGS84 decimal degrees, both or neither, 6 decimals). `ParseLatLng` reads pairs, Arabic digits, Google Maps/OSM links and DMS; `ParsePin` validates form fields. A new asset takes its first work order's pin; a work order without a pin shows its asset's. The inspection GPS fix counts as on site within 200 m + accuracy (`OnSite`).
 
 **Verdict** (`domain.WOVerdict`), shown on the printed record: ملغى (cancelled) · معتمد (accepted) · غير مطابق — بانتظار إعادة الفحص (latest after-work failed) · مطابق — بانتظار إغلاق الملاحظات (passed, findings open) · بانتظار الفحص بعد التنفيذ (not inspected after yet).
 

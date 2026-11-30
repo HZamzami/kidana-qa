@@ -40,6 +40,16 @@ optional English names.
 * **Dashboard** with KPIs, criteria, monthly trend and insights; **contractor
   scorecards** with a weighted composite score and A4 reports; **change
   history** per work order and an admin audit log; search and saved views.
+* **Electronic signatures**: the inspector signs every inspection; the
+  contractor's representative signs on site, later from the contractor portal
+  (or declines with a reason), or is recorded as absent; quality management
+  approves accepted work orders. Sign by drawing, typing the name, uploading an
+  image or a saved signature. Each signature is sealed (see below) and carries a
+  verification code and QR on the printed record.
+* **Map locations**: pin sites, assets and work orders on an OpenStreetMap map
+  or type latitude/longitude (each follows the other; Google Maps links and
+  degrees-minutes-seconds can be pasted). Inspections compare the inspector's
+  GPS fix with the pin.
 * **Asset register** with QR labels that open the asset's history.
 * **PDF records** per work order (singly or by filter), findings lists,
   monthly reports, Excel export and import, and a **JSON API** for CMMS sync.
@@ -158,8 +168,9 @@ hashed). Then, with `Authorization: Bearer <token>`:
 
 * `PUT /api/v1/work-orders/{ref}`: create or update by number (JSON: type,
   priority, site, system, asset_group, asset, contractor, technician,
-  description, reported_on, planned_date, actual_date). Names are matched
-  like the Excel import; new ones are added.
+  description, reported_on, planned_date, actual_date, and optional `lat`/`lng`
+  in WGS84 decimal degrees; leaving them out keeps the pin already set). Names
+  are matched like the Excel import; new ones are added.
 * `GET /api/v1/work-orders/{ref}`: status, scores and open findings.
 * `GET /api/v1/work-orders?updated_since=<RFC 3339>&limit=N`: changes, oldest
   first.
@@ -183,6 +194,38 @@ docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
   that up too.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code is organised.
+
+## Electronic signatures
+
+Built to the Saudi **Electronic Transactions Law** (M/18, 1428H) and the
+common baseline for simple electronic signatures (ESIGN/UETA, eIDAS SES):
+
+* **Intent and consent**: the signer ticks a statement shown in their
+  language; its text and version are stored with the signature.
+* **Attribution**: inspectors, admins and contractor users sign as their own
+  account; a representative signing on the inspector's device types their name.
+* **Integrity**: each signature stores an envelope (a snapshot of what was
+  signed, signer, time, IP, device, GPS, and the SHA-256 of the image). Its
+  SHA-256 is sealed with an HMAC using `SIGNING_KEY`, so neither the record nor
+  the evidence can be changed, even in the database, without it showing.
+* **Verification**: `/verify/<code>` (the code and QR are on the print)
+  re-checks the seal and image and compares the record now with what was
+  signed: valid, changed after signing (with what changed), withdrawn, or invalid.
+* **Lifecycle**: reopening an inspection withdraws its signatures; the quality
+  approval is withdrawn when the work order stops being accepted. Withdrawn
+  signatures are kept, and signed work orders can't be deleted.
+
+Keep `SIGNING_KEY` secret and stable. To rotate it, put the old key in
+`SIGNING_KEYS_OLD`. Certificate-based (PKI) signatures need a licensed
+certification authority (NCDC in Saudi Arabia) and are not part of this app.
+
+## Map tiles
+
+Maps use the public OpenStreetMap tiles (attribution shown on every map). They
+suit light internal use. For heavy use, point Leaflet at your own or a
+commercial tile server (`osmTiles` in `web/static/js/app.js` and the CSP
+`img-src` in `internal/web/middleware.go`). Coordinates can always be typed
+when the map can't load.
 
 ## Dates
 

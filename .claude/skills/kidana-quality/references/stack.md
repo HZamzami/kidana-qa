@@ -63,7 +63,7 @@ See `docs/ARCHITECTURE.md`. Key entry points:
 
 - `docker compose -f compose.prod.yaml --env-file .env.prod up -d --build` runs a distroless nonroot image with embedded assets and migrations applied on start.
 - A nightly `pg_dump` goes to `./backups` with 14 days kept. Back up the `uploads` volume too.
-- Put a TLS reverse proxy in front and set `SESSION_SECURE=true`. If you add one, extend `clientIP` to trust X-Forwarded-For from that proxy only.
+- Put a TLS reverse proxy in front and set `SESSION_SECURE=true`. Behind it, set `TRUST_PROXY=true` so `clientIP` (rate limits, signature evidence) reads the last X-Forwarded-For entry. Set `SIGNING_KEY` (required in production).
 
 ## Added infrastructure
 

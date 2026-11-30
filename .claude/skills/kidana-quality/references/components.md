@@ -169,12 +169,16 @@ Global htmx glue in `app.js`: the `toast` event (from HX-Trigger) shows `#toast`
 | `@HistoryList(entries, showEntity)` | history | change history (actions, field diffs) |
 | `@TrendChart(points)` | dashboard | monthly average bars with the pass-mark line (CSS, direction-aware) |
 | `@SavedViewsBar(v)` | search | saved filter chips + save form; pass `ViewsBar` from `s.savedViews(r, page, q)` |
-| `@signaturePad(name, label, value)` | inspection | canvas signature into a hidden input |
+| `@SignField(SignFieldOpts{Prefix, Purpose, Label, SignerName, AllowSaved, Form})` | esign | signing pad (draw/type/upload/saved) + consent; posts `<prefix>_method`, `_data`, `_consent`, `_name` |
+| `@SignGeo()` | esign | optional signer GPS (`lat`/`lng`/`accuracy`) on a signing form |
+| `@SignatureCard(sig)` / `@SignaturesSection(sigs)` | esign | signature with method, time, verify link; withdrawn ones fold away |
+| `@LocationPicker(PickerOpts{ID, Lat, Lng, Errors, Fallback, Sites, SiteFor, Compact})` | location | OSM map + lat/lng inputs that follow each other; posts `lat`/`lng` (read with `form.Pin`) |
+| `@LocationView([]MapMarker)` / `@CoordLink(pin)` / `@CoordText(pin)` | location | read-only map; coordinates with Google Maps/OSM links and copy |
 | `@offlineBanner()` | inspection | queued-saves banner |
 | `@mapLink(lat, lng)` | inspection | OpenStreetMap link |
 | `@printPhotos(photos, max)`, `signBox(role, name, sig)` | print | photos and signatures in A4 records |
 | `@periodForm(action, from, to)`, `@kpi(...)` | scorecards / dashboard | period filter, KPI tile |
 
-Alpine (`app.js`): `printPage`, `bulkSelect` (`recount`, `toggleAll`, `selectedText`), `geoStamp`, `signaturePad`, `photoAnnotate`, `offlineStatus`, `offlineGuard`. The offline queue is `window.kqQueue` (IndexedDB; replays on `online`, every 20 s and on load).
+Alpine (`app.js`): `printPage`, `bulkSelect` (`recount`, `toggleAll`, `selectedText`), `geoStamp`, `signCapture`, `geoFill`, `repChoice`, `locationPicker`, `locationView`, `copyText`, `photoAnnotate`, `offlineStatus`, `offlineGuard`. Declare every property a component sets in its initial object: a property first assigned in a method lands on the outermost component (Alpine's merged scope) and is shared. In methods `this.$el` is the element that fired the event, so keep `this.root = this.$el` from `init()`. Keep Leaflet objects out of reactive state (`lf(root)`). The offline queue is `window.kqQueue` (IndexedDB; replays on `online`, every 20 s and on load).
 
 View helpers: `t`, `tf`, `count`, `nm` (English name when set), `checklistName`, `backArrow`, `today`, `delayText(ctx, …)`.
