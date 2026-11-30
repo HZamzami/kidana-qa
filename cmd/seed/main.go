@@ -11,12 +11,17 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"os"
 	"strconv"
@@ -31,6 +36,8 @@ import (
 	"github.com/HZamzami/kidana-quality/internal/db"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 	"github.com/HZamzami/kidana-quality/internal/domain"
+	"github.com/HZamzami/kidana-quality/internal/storage"
+	"github.com/HZamzami/kidana-quality/internal/web"
 )
 
 const (
@@ -79,7 +86,11 @@ func run(log *slog.Logger, n int, reset bool) error {
 	if err != nil {
 		return err
 	}
-	s := &seeder{rng: rand.New(rand.NewPCG(2026, 11)), today: today(), hash: hash} //nolint:gosec // dummy data, not security
+	store, err := storage.NewDisk(cfg.UploadDir, cfg.MaxUploadBytes)
+	if err != nil {
+		return err
+	}
+	s := &seeder{rng: rand.New(rand.NewPCG(2026, 11)), today: today(), hash: hash, store: store, key: cfg.SigningKey} //nolint:gosec // dummy data, not security
 	err = db.InTx(ctx, pool, func(tx pgx.Tx) error {
 		if reset {
 			// Targeted deletes, not TRUNCATE ... CASCADE: users reference
@@ -101,13 +112,22 @@ func run(log *slog.Logger, n int, reset bool) error {
 		if err := ensureAdmin(ctx, tx, cfg); err != nil {
 			return err
 		}
+		admins, err := s.q.ListAdmins(ctx)
+		if err != nil || len(admins) == 0 {
+			return errors.Join(err, errors.New("no admin to sign quality approvals"))
+		}
+		s.admin = lookup{admins[0].ID, admins[0].Name}
 		return s.seed(ctx, n)
 	})
 	if err != nil {
+		for _, k := range s.signFiles {
+			_ = store.Delete(ctx, k)
+		}
 		return err
 	}
 	log.Info("seeded dummy data",
 		slog.Int("work_orders", n), slog.Int("inspections", s.inspections), slog.Int("findings", s.findings),
+		slog.Int("signatures", s.signatures),
 		slog.String("inspector_login", "insp1@"+demoDomain), slog.String("password", demoPassword))
 	return nil
 }
@@ -154,6 +174,7 @@ type contractor struct {
 	Name    string
 	Quality float64 // chance a criterion is fully compliant
 	User    int64   // the contractor's portal user
+	Contact string  // that user's name
 }
 
 type seeder struct {
@@ -168,7 +189,15 @@ type seeder struct {
 	inspectors             []int64
 	lists                  map[gen.InspectionStage]checklist
 
-	inspections, findings int
+	store     storage.Store
+	key       []byte           // signing key, so demo signatures verify
+	admin     lookup           // signs quality approvals
+	names     map[int64]string // inspector names
+	sitePins  map[int64]domain.Pin
+	woPins    map[int64]domain.Pin // where each work order's asset is
+	signFiles []string             // stored images, removed if seeding fails
+
+	inspections, findings, signatures int
 }
 
 func (s *seeder) seed(ctx context.Context, n int) error {
@@ -200,8 +229,21 @@ func (s *seeder) loadReference(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.sitePins, s.woPins = map[int64]domain.Pin{}, map[int64]domain.Pin{}
 	for _, x := range sites {
 		s.sites = append(s.sites, lookup{x.ID, x.Name})
+		p := domain.PinOf(x.Lat, x.Lng)
+		if p == nil { // the holy sites and Makkah, for the demo maps
+			c, ok := siteCentres[x.Name]
+			if !ok {
+				c = siteCentres["المقر الرئيسي"]
+			}
+			if _, err := s.tx.Exec(ctx, "UPDATE sites SET lat = $2, lng = $3 WHERE id = $1", x.ID, c.Lat, c.Lng); err != nil {
+				return err
+			}
+			p = &c
+		}
+		s.sitePins[x.ID] = *p
 	}
 	systems, err := s.q.ListActiveSystems(ctx)
 	if err != nil {
@@ -235,7 +277,17 @@ func (s *seeder) loadReference(ctx context.Context) error {
 	return nil
 }
 
+// siteCentres are approximate centres of the demo sites.
+var siteCentres = map[string]domain.Pin{
+	"منى":           {Lat: 21.4133, Lng: 39.8933},
+	"عرفات":         {Lat: 21.3549, Lng: 39.9842},
+	"مزدلفة":        {Lat: 21.3836, Lng: 39.9367},
+	"مكة المكرمة":   {Lat: 21.4225, Lng: 39.8262},
+	"المقر الرئيسي": {Lat: 21.4180, Lng: 39.8500},
+}
+
 func (s *seeder) createPeople(ctx context.Context) error {
+	s.names = map[int64]string{}
 	for i, name := range []string{"عبدالله الحربي", "فهد الغامدي", "سعد القحطاني", "ماجد الزهراني"} {
 		u, err := s.q.CreateUser(ctx, gen.CreateUserParams{
 			Email: fmt.Sprintf("insp%d@%s", i+1, demoDomain), Name: name, Role: gen.UserRoleInspector, PasswordHash: s.hash,
@@ -244,6 +296,17 @@ func (s *seeder) createPeople(ctx context.Context) error {
 			return err
 		}
 		s.inspectors = append(s.inspectors, u.ID)
+		s.names[u.ID] = name
+		if i == 0 { // the first inspector has a saved signature to try one-tap signing
+			key, _, _, err := s.store.Save(ctx, bytes.NewReader(signatureImage(s.rng, 7)))
+			if err != nil {
+				return err
+			}
+			s.signFiles = append(s.signFiles, key)
+			if err := s.q.SetUserSignature(ctx, gen.SetUserSignatureParams{SignatureKey: &key, ID: u.ID}); err != nil {
+				return err
+			}
+		}
 	}
 	for _, c := range []struct {
 		name, nameEn, contact, phone string
@@ -267,7 +330,7 @@ func (s *seeder) createPeople(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		s.contractors = append(s.contractors, contractor{x.ID, c.name, c.quality, u.ID})
+		s.contractors = append(s.contractors, contractor{x.ID, c.name, c.quality, u.ID, c.contact})
 	}
 	return nil
 }
@@ -392,15 +455,44 @@ func (s *seeder) workOrder(ctx context.Context, planned time.Time, seq map[gen.W
 		actual = nil
 	}
 
+	// The asset sits within ~400 m of its site's centre. Most work orders
+	// carry the pin themselves; the rest show the asset's.
+	centre := s.sitePins[site.ID]
+	pin := domain.Pin{
+		Lat: math.Round((centre.Lat+(s.rng.Float64()-0.5)*0.008)*1e6) / 1e6,
+		Lng: math.Round((centre.Lng+(s.rng.Float64()-0.5)*0.008)*1e6) / 1e6,
+	}
+	var woLat, woLng *float64
+	if s.chance(0.6) {
+		woLat, woLng = pin.Ptrs()
+	}
 	wo, err := s.q.CreateWorkOrder(ctx, gen.CreateWorkOrderParams{
 		Ref: fmt.Sprintf("%s-%d-%04d", typ, planned.Year(), 1000+seq[typ]), Type: typ,
 		SiteID: site.ID, Location: fmt.Sprintf("مخيم %d — الوحدة %d", 100+s.rng.IntN(400), 1+s.rng.IntN(8)),
 		SystemID: system.ID, AssetGroupID: group.ID, Asset: s.assetCode(group.Name, site.Name),
 		ContractorID: &c.ID, Technician: technicians[s.rng.IntN(len(technicians))], Priority: priority,
-		Description: task, PlannedDate: &planned, ActualDate: actual,
+		Description: task, PlannedDate: &planned, ActualDate: actual, Lat: woLat, Lng: woLng,
 	})
 	if err != nil {
 		return err
+	}
+	aLat, aLng := pin.Ptrs()
+	assetID, err := s.q.EnsureAsset(ctx, gen.EnsureAssetParams{
+		Code: wo.Asset, SiteID: &wo.SiteID, SystemID: &wo.SystemID, AssetGroupID: &wo.AssetGroupID, Location: wo.Location, Lat: aLat, Lng: aLng,
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.q.SetWorkOrderAsset(ctx, gen.SetWorkOrderAssetParams{ID: wo.ID, AssetID: &assetID}); err != nil {
+		return err
+	}
+	// An asset seen before keeps its first pin.
+	var al, an *float64
+	if err := s.tx.QueryRow(ctx, "SELECT lat, lng FROM assets WHERE id = $1", assetID).Scan(&al, &an); err != nil {
+		return err
+	}
+	if p := domain.PinOf(al, an); p != nil {
+		s.woPins[wo.ID] = *p
 	}
 	// Registered a few days before it was due, as it would be in the CMMS.
 	registered := planned.AddDate(0, 0, -1-s.rng.IntN(6)).Add(8*time.Hour + time.Duration(s.rng.IntN(9*60))*time.Minute)
@@ -554,6 +646,21 @@ func (s *seeder) inspect(ctx context.Context, woID int64, stage gen.InspectionSt
 			return false, err
 		}
 	}
+	// Where the inspector was: near the asset, a few far away.
+	var gLat, gLng *float64
+	if p, ok := s.woPins[woID]; ok && s.chance(0.9) {
+		spread := 0.0006 // ~60 m
+		if s.chance(0.07) {
+			spread = 0.012 // ~1 km: shows as "far from the location"
+		}
+		la := math.Round((p.Lat+(s.rng.Float64()-0.5)*spread)*1e6) / 1e6
+		lo := math.Round((p.Lng+(s.rng.Float64()-0.5)*spread)*1e6) / 1e6
+		acc := float32(5 + s.rng.IntN(25))
+		if err := s.q.SetInspectionLocation(ctx, gen.SetInspectionLocationParams{ID: in.ID, Lat: &la, Lng: &lo, Accuracy: &acc}); err != nil {
+			return false, err
+		}
+		gLat, gLng = &la, &lo
+	}
 	score, passed := res.Score, res.Passed
 	if err := s.q.SubmitInspection(ctx, gen.SubmitInspectionParams{
 		ID: in.ID, Score: &score, Passed: &passed, CriticalFailed: res.CriticalFailed,
@@ -561,7 +668,101 @@ func (s *seeder) inspect(ctx context.Context, woID int64, stage gen.InspectionSt
 		return false, err
 	}
 	s.inspections++
+	if err := s.signOff(ctx, woID, in.ID, inspector, c, day, gLat, gLng); err != nil {
+		return false, err
+	}
 	return passed, nil
+}
+
+var repNames = []string{"سالم العتيبي", "مازن الحربي", "هاني الشمري", "فيصل القرني", "بدر السبيعي", "عادل المطيري"}
+
+var absentReasons = []string{"غادر الموقع قبل انتهاء الفحص", "لم يحضر ممثل المقاول في الموعد", "الفحص بعد ساعات العمل الرسمية"}
+
+// signOff signs a submitted inspection as the app would: the inspector, and
+// the contractor's representative now, later from the portal, or absent.
+func (s *seeder) signOff(ctx context.Context, woID, inID, inspector int64, c contractor, day time.Time, lat, lng *float64) error {
+	at := time.Date(day.Year(), day.Month(), day.Day(), 9+s.rng.IntN(7), s.rng.IntN(60), s.rng.IntN(60), 0, dates.Riyadh)
+	method := []string{domain.MethodDrawn, domain.MethodDrawn, domain.MethodTyped}[s.rng.IntN(3)]
+	if inspector == s.inspectors[0] {
+		method = domain.MethodSaved // the one with a saved signature
+	}
+	if _, err := s.sign(ctx, woID, &inID, domain.SignInspector, method, s.names[inspector], &inspector, at, lat, lng); err != nil {
+		return err
+	}
+	switch r := s.rng.Float64(); {
+	case r < 0.6: // on site
+		_, err := s.sign(ctx, woID, &inID, domain.SignContractorRep, domain.MethodDrawn, repNames[s.rng.IntN(len(repNames))], nil, at.Add(2*time.Minute), lat, lng)
+		return err
+	case r < 0.85 && c.User != 0: // from the portal
+		req, err := s.q.CreateSignatureRequest(ctx, gen.CreateSignatureRequestParams{InspectionID: inID, ContractorID: c.ID, RequestedBy: &inspector})
+		if err != nil {
+			return err
+		}
+		if _, err := s.tx.Exec(ctx, "UPDATE signature_requests SET created_at = $2 WHERE id = $1", req.ID, at); err != nil {
+			return err
+		}
+		later := at.Add(time.Duration(2+s.rng.IntN(40)) * time.Hour)
+		switch {
+		case later.After(time.Now()) || s.chance(0.3): // still waiting
+			return nil
+		case s.chance(0.12):
+			_, err = s.tx.Exec(ctx, "UPDATE signature_requests SET status = 'declined', decline_reason = $2, closed_at = $3, closed_by = $4 WHERE id = $1",
+				req.ID, "الملاحظة المسجلة عولجت قبل الفحص ولم تُراجع", later, c.User)
+			return err
+		}
+		sig, err := s.sign(ctx, woID, &inID, domain.SignContractorRep, domain.MethodDrawn, contactName(c), &c.User, later, nil, nil)
+		if err != nil {
+			return err
+		}
+		_, err = s.tx.Exec(ctx, "UPDATE signature_requests SET status = 'signed', signature_id = $2, closed_at = $3, closed_by = $4 WHERE id = $1",
+			req.ID, sig.ID, later, c.User)
+		return err
+	default:
+		return s.q.SetRepAbsentReason(ctx, gen.SetRepAbsentReasonParams{ID: inID, RepAbsentReason: absentReasons[s.rng.IntN(len(absentReasons))]})
+	}
+}
+
+// contactName is the name on the contractor's portal account.
+func contactName(c contractor) string { return c.Contact }
+
+func (s *seeder) sign(ctx context.Context, woID int64, inID *int64, purpose, method, name string, user *int64, at time.Time, lat, lng *float64) (gen.Signature, error) {
+	img := signatureImage(s.rng, 5+s.rng.IntN(4))
+	sig, err := web.SeedSignature(ctx, s.q, s.store, s.key, woID, inID, purpose, method, name, user, img, at, lat, lng)
+	if err != nil {
+		return sig, err
+	}
+	s.signFiles = append(s.signFiles, sig.ImageKey)
+	s.signatures++
+	return sig, nil
+}
+
+// signatureImage draws a plausible handwritten flourish as a PNG.
+func signatureImage(rng *rand.Rand, loops int) []byte {
+	const w, h = 420, 140
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	ink := color.NRGBA{R: 0x4C, G: 0x4F, B: 0x53, A: 0xFF}
+	dot := func(x, y float64) {
+		for dy := -1; dy <= 1; dy++ {
+			for dx := -1; dx <= 1; dx++ {
+				img.SetNRGBA(int(x)+dx, int(y)+dy, ink)
+			}
+		}
+	}
+	a1, a2 := 18+rng.Float64()*14, 10+rng.Float64()*10
+	f1, f2 := 0.9+rng.Float64()*0.6, 2.2+rng.Float64()*1.4
+	for i := 0; i <= 4000; i++ {
+		t := float64(i) / 4000
+		x := 30 + t*(w-60) + 14*math.Sin(t*float64(loops)*2*math.Pi)
+		y := h/2 + a1*math.Sin(t*float64(loops)*f1*math.Pi) + a2*math.Cos(t*float64(loops)*f2*math.Pi)
+		dot(x, y)
+	}
+	for i := 0; i <= 600; i++ { // underline flourish
+		t := float64(i) / 600
+		dot(60+t*(w-140), h-24+6*math.Sin(t*math.Pi))
+	}
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
 }
 
 // weakest returns the index of the lowest-rated applicable item.
@@ -649,7 +850,23 @@ func (s *seeder) finish(ctx context.Context, woID int64, done bool) error {
 		Current: domain.WOStatus(f.Status), HasSubmittedAfter: f.HasSubmittedAfter, LatestAfterPassed: f.LatestAfterPassed,
 		OpenFindings: int(f.OpenFindings), HasSubmittedWork: f.HasSubmitted,
 	})
-	return s.q.SetWorkOrderStatus(ctx, gen.SetWorkOrderStatusParams{ID: woID, Status: gen.WoStatus(next)})
+	if err := s.q.SetWorkOrderStatus(ctx, gen.SetWorkOrderStatusParams{ID: woID, Status: gen.WoStatus(next)}); err != nil {
+		return err
+	}
+	// Quality management approves about half of the accepted work orders.
+	if next != domain.WOAccepted || !s.chance(0.5) {
+		return nil
+	}
+	var last time.Time
+	if err := s.tx.QueryRow(ctx, "SELECT max(inspected_on) FROM inspections WHERE work_order_id = $1", woID).Scan(&last); err != nil {
+		return err
+	}
+	at := time.Date(last.Year(), last.Month(), last.Day(), 12+s.rng.IntN(5), s.rng.IntN(60), 0, 0, dates.Riyadh).AddDate(0, 0, 1+s.rng.IntN(3))
+	if at.After(time.Now()) {
+		at = time.Now().Add(-time.Hour)
+	}
+	_, err = s.sign(ctx, woID, nil, domain.SignQualityApproval, domain.MethodTyped, s.admin.Name, &s.admin.ID, at, nil, nil)
+	return err
 }
 
 // assign books an inspection: half go to an inspector (who is notified),
