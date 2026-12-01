@@ -13,6 +13,8 @@ Check here before writing markup. templ components live in `internal/views/`, an
 | `.btn` + `.btn-ghost` | Tertiary actions (reset, cancel, menu triggers). |
 | `.btn` + `.btn-danger` | Confirming a destructive action. |
 | `.btn-lg` | Big phone buttons (`py-3 text-base rounded-xl`). |
+| `.btn-sm` | The smallest button (in-row actions). Still 40/44px tall. |
+| `.chip`, `.chip.tile`, `.chip-group` | Radio/checkbox choice chips (hidden input + `span`); checked = gold. `tile` adds a title and a hint. |
 | `.label`, `.input`, `.field-error` | Form primitives. `.input` also styles `select` and `textarea`. |
 | `.pill` | Small rounded badge. Add colour utilities. |
 | `.table` | Styled table (header fill, row hover in `gold-10`). Wrap it in `overflow-x-auto`. |
@@ -35,6 +37,21 @@ Check here before writing markup. templ components live in `internal/views/`, an
 @ErrorPage(404, "message")          // picks App or Base depending on login
 ```
 To add a nav tab, edit the `nav` slice in `layout.templ`. Set `admin: true` to hide it from non-admins.
+
+## Helpers for plain, safe UI (`components.templ`, `incidents.templ`)
+
+| Component | Use |
+|---|---|
+| `Icon(name, class)` | The shared icon set: x, check, pin, users, home, tasks, orders, findings, safety, assets, contractors, data, settings, help, plus. |
+| `ConfirmPost(action, label, question, btnClass)` | A button that asks «نعم / تراجع» before posting. |
+| `ErrorSummary(errs)` | Top-of-form list of what to fix, linking to `#f_<field>`. |
+| `QuickTabs(base, query, []QuickTab)` | Ready-made list views; each tab sets query keys and clears the other tabs' keys. |
+| `MoreFilters(active, cols)` | Folds rarer filters on phones (Alpine `filterPanel`), always open from `md`. |
+| `TextField(..., {"data-hint": "…"})` | Visible help text under a field. |
+| `chipGroup` / `chipChecks` | One-tap single / multiple choice from a domain `*Order` list. |
+| `nextStepCard(d)` | Work order «الخطوة التالية» banner from `domain.NextStep`. |
+| `IncidentKindPill`, `IncidentStatusPill`, `RiskPill`, `IncidentsCard`, `IncidentGate` | Safety reports. |
+| `HelpPage`, `OnboardingBanner` | `/help` guide and the one-time «جديد هنا؟» banner (`users.onboarded_at`). |
 
 ## Pills (`components.templ`)
 

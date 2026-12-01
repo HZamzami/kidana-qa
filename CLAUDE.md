@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Kidana Quality: maintenance quality system (Arabic, RTL). Work orders get a **during-work** (فحص أثناء التنفيذ) and an **after-work** (فحص بعد التنفيذ) inspection, plus findings. Never call them QA/QC. Work orders carry المنظومة and مجموعة الأصل (admin-managed lists) and a priority of عادي/عالي/طارئ, and print to PDF one A4 record per work order. Also: contractor portal, assignments and sampling, in-app notifications, offline inspections (PWA), assets with QR, scorecards, SLA targets, audit history, optional 2FA, OIDC, a work order API. See README.md and docs/ARCHITECTURE.md.
+Kidana Quality: maintenance quality system (Arabic, RTL). Work orders get a **during-work** (فحص أثناء التنفيذ) and an **after-work** (فحص بعد التنفيذ) inspection, plus findings. Never call them QA/QC. Work orders carry المنظومة and مجموعة الأصل (admin-managed lists) and a priority of عادي/عالي/طارئ, and print to PDF one A4 record per work order. Also: optional safety reports (near miss / LTA, never scored), a plain-language `/help` guide, contractor portal, assignments and sampling, in-app notifications, offline inspections (PWA), assets with QR, scorecards, SLA targets, audit history, optional 2FA, OIDC, a work order API. See README.md and docs/ARCHITECTURE.md.
 
 ## Environment
 

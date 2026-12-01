@@ -139,6 +139,19 @@ Never let one card's height be driven by an unbounded list next to fixed-height 
 - **Loading**: put `.htmx-indicator` text next to the control.
 - **Read-only** (viewer, or a submitted inspection): hide edit controls entirely; don't just disable them.
 
+## Made for non-technical users
+
+- **Tap size**: every `.btn` is at least 40px tall, and 44px on touch screens (`@media (pointer: coarse)`). `.btn-sm` is the smallest; never shrink buttons with `py-1 text-xs`.
+- **One next action**: detail pages lead with what to do next (`nextStepCard` on the work order). Only that action is gold.
+- **Lists**: `QuickTabs` (ready-made views) above the filter card. `MoreFilters` folds the rarer filters on phones and shows how many are in use. On phones, tables become card lists (`md:hidden` list + `hidden md:block` table).
+- **Help in view, not in tooltips**: pass `"data-hint"` to `TextField`; never rely on `title=` for anything a user needs.
+- **Errors**: `ErrorSummary(errs)` lists what to fix with links to the fields.
+- **Confirm before losing work**: `ConfirmPost` (or `confirmAction`) for every delete, cancel, revoke or reopen.
+- **Choices as chips**: `.chip` radio/checkbox tiles (incident form) for short fixed lists; `.chip.tile` for a big two-way choice with a hint.
+- **Feedback**: autosaves show «جارٍ الحفظ… / تم الحفظ / محفوظ على الجوال» (`saveState`).
+- **Words**: «المدقق» (never «المفتش»), «تعليق» for notes, «ملاحظة» only for findings, no SLA/QR/API jargon on end-user screens.
+- **Icons**: one set in `Icon(name, class)`; no emoji.
+
 ## Copy tone (Arabic)
 
 - Write the way a knowledgeable colleague would talk: short and direct. Name things by what users recognise (أمر العمل، الملاحظة), not system terms.
@@ -166,4 +179,4 @@ Arabic is the default (RTL); English switches `<html lang dir>` to LTR. Write la
 
 ## Phone navigation
 
-Below `md`, a fixed bottom tab bar (لوحة المؤشرات، مهامي، أوامر العمل، الملاحظات، المزيد) replaces the top tabs; `main` has `pb-24` so content clears it. Keep primary phone actions inside the page, not under the bar.
+Below `md`, a fixed bottom tab bar replaces the top tabs. It shows the reader's first four visible `nav` items (`phoneItems`, e.g. الرئيسية، مهامي، أوامر العمل، الملاحظات for inspectors), and «المزيد» holds the rest plus التنبيهات and «كيف يعمل النظام؟»; `main` has `pb-24` so content clears it. Keep primary phone actions inside the page, not under the bar.

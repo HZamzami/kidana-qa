@@ -39,7 +39,9 @@ work_orders (site, system = المنظومة, asset_group = مجموعة الأ�
             1──* inspections (stage during|after, attempt n, template version, lat/lng) 1──* inspection_items
             1──* findings (status open|in_progress|responded|closed, root cause, owner_user, repeat_of)
             1──* inspection_assignments (stage, assignee or pool, reason manual|sampling|reinspection)
-inspections / findings 1──* attachments (photos: lat/lng, annotated_of)
+            1──* incidents (kind near_miss|lta, stage, event/injury/body part codes, risk, days_lost,
+                            status open|investigating|closed, root cause) 1──* findings (corrective actions)
+inspections / findings / incidents 1──* attachments (photos: lat/lng, annotated_of)
 work_orders 1──* signatures (purpose inspector|contractor_rep|quality_approval, inspection_id, method,
             payload envelope, content_hash, seal, verify_code, revoked_at/reason)
 inspections 1──* signature_requests (contractor signs from the portal: pending|signed|declined|cancelled)
@@ -83,6 +85,16 @@ notifications · sampling_rules · sla_targets · saved_views · report_runs · 
   `domain/geo.go` parses coordinates (decimal, Arabic digits, Google Maps
   links, DMS) and measures distances. `app.js` mirrors the parser in
   `parseCoords` and keeps Leaflet objects outside Alpine's reactive state.
+* **Safety incidents**: `domain/incidents.go` validates the report
+  (conditional fields per kind), rates near-miss risk (`IncidentRisk`) and
+  checks closing (`ValidateIncidentClose`). Coded lists are text checked
+  against the `*Order` slices in `labels.go`, so they grow without a migration.
+  `web/incident_handlers.go` lets staff write and contractors read (scoped).
+  Reports are never sealed into signatures and never feed `NextWOStatus`. Only
+  their corrective-action findings do.
+* **Next step**: `domain.NextStep` turns a work order's state into one plain
+  sentence and one action (the gold button on the work order page). Keep it in
+  sync with `NextWOStatus` when the acceptance rules change.
 * **Printing**: `/work-orders/{id}/print` and `/work-orders/print?<list filters>`
   render A4 records (`views/print.templ`, `web/print_handlers.go`). The list and
   the filtered print share `woFilter`, so a print always matches the screen. Data

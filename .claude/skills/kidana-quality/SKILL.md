@@ -12,13 +12,15 @@ A quality system for Kidana's maintenance contractors. Every **work order** (أ�
 
 **Never write "QA"/"QC"** anywhere (UI, code, docs): the business doesn't use those words. Short labels are «أثناء التنفيذ» / «بعد التنفيذ».
 
-Each failed check becomes a **finding** (ملاحظة) with a corrective action, owner and due date. A work order is **accepted** (معتمد) automatically when its latest after-work inspection passes and no findings are open. Work orders carry a **المنظومة** and a **مجموعة الأصل** (independent admin-managed lists) and a priority of عادي / عالي / طارئ. Read `references/domain.md` before changing any rule, criterion or status.
+Each failed check becomes a **finding** (ملاحظة) with a corrective action, owner and due date. A work order is **accepted** (معتمد) automatically when its latest after-work inspection passes and no findings are open. Work orders carry a **المنظومة** and a **مجموعة الأصل** (independent admin-managed lists) and a priority of عادي / عالي / طارئ. Read `references/domain.md` before changing any rule, criterion or status. The app is used by people who are not comfortable with computers: follow "Made for non-technical users" in `references/design-system.md` (big taps, one next action, quick views, visible hints, confirmations, plain words).
 
 ## What the app does today (feature map)
 
 | Area | Route(s) | Highlights |
 |---|---|---|
 | Dashboard | `/` | KPIs, criteria per stage, by site/grade/contractor, **monthly trend**, insights, saved views. Filters: stage, type, site, `system`, `group`, contractor, result, dates. Contractors are redirected to their tasks |
+| Safety | `/incidents`, `/incidents/{id}`, `/work-orders/{id}/incidents/new` | Optional near-miss / LTA reports from either inspection's review or the work order; risk matrix, investigation, corrective actions as findings; staff write, contractors read their own; never affects scores |
+| Help | `/help` | Plain-language, role-aware guide; new users get a one-time «جديد هنا؟» banner |
 | My tasks | `/my/tasks` | Assigned inspections, responses awaiting my verification, the claimable pool; contractors see findings awaiting their response |
 | Work orders | `/work-orders`, `/work-orders/{id}` | Filters incl. priority and `sla` (breached/at risk), saved views; detail with facts, SLA pill, report date, timeline, **assignments card**, findings, **history**. Save-and-add, copy, admin delete |
 | Work order print | `/work-orders/{id}/print`, `/work-orders/print?…` | A4 record: verdict, scores, details, checklists, findings, signatures; «تضمين الصور» adds photos |

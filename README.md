@@ -34,6 +34,19 @@ optional English names.
 * **Findings** with corrective action, root cause, owner, evidence photos and
   repeat detection. **Contractor accounts** respond with a note and photo; the
   inspector verifies or sends it back.
+* **Safety reports** (optional, no-blame): **near miss** (حادث وشيك) and
+  **lost-time accident** (إصابة مضيّعة للوقت). Inspectors report them from the
+  review step of either inspection, or from the work order page. The form is
+  mostly taps and follows ISO 45001 §10.2, OSHA 1904 days-away counting and
+  ESAW coding. Near misses get a 3×3 risk rating. Corrective actions become
+  findings, and the investigation closes with a root cause. Reports never
+  change scores. Contractors can read their own. Counts and days since the
+  last LTA appear on the dashboard, scorecard, print and Excel.
+* **Made for everyone**: a «الخطوة التالية» banner on each work order, quick
+  views above lists, folded filters and card lists on phones, large tap
+  targets, confirmations before destructive taps, plain wording, and a
+  role-aware **«كيف يعمل النظام؟»** guide (`/help`) that new users are
+  pointed to once.
 * **«مهامي»**, **assignments** (manual, sampled by rules, automatic
   re-inspection after a failure) and **in-app notifications** with due-soon and
   overdue reminders.
