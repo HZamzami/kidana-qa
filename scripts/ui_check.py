@@ -251,6 +251,27 @@ with sync_playwright() as p:
         shot(pp, "phone-during-bad-file-toast", full=False)
         rate_flow(pp, ["غير مطابق", "مطابق", "مطابق جزئياً", "مطابق", "مطابق", "مطابق"], finding_on=0)
         shot(pp, "phone-during-review")
+        # Optional safety report from the review: a near miss, then back here.
+        gate = pp.locator("section[x-data=incidentGate]")
+        gate.scroll_into_view_if_needed()
+        gate.locator("button:has-text('نعم، أبلغ عن حادث')").click(); pp.wait_for_timeout(200)
+        shot(pp, "phone-incident-gate", full=False)
+        gate.locator("a:has-text('حادث وشيك')").click(); pp.wait_for_load_state("networkidle")
+        shot(pp, "phone-incident-form-near-miss")
+        pp.click("text=حفظ البلاغ"); pp.wait_for_load_state("networkidle")
+        assert pp.locator(".field-error").count() >= 3, "empty near miss is refused"
+        shot(pp, "phone-incident-form-errors")
+        chip = lambda name, val: pp.locator(f"label.chip:has(input[name={name}][value={val}])").click()
+        chip("event_type", "struck_by")
+        pp.fill("#f_description", "سقط مفتاح ربط من السقالة بجانب فني يعمل في الأسفل")
+        chip("potential_severity", "serious"); chip("likelihood", "likely")
+        chip("work_stopped", "yes"); chip("factors", "housekeeping"); chip("factors", "supervision")
+        pp.wait_for_timeout(200)
+        shot(pp, "phone-incident-form-filled")
+        pp.click("text=حفظ البلاغ"); pp.wait_for_load_state("networkidle")
+        assert "/inspections/" in pp.url, "saving a report from the review goes back to the inspection"
+        assert pp.locator("section[x-data=incidentGate] a:text-matches('INC-')").count() == 1, "the review lists the report"
+        shot(pp, "phone-during-review-with-incident")
         pp.click("text=إرسال الفحص"); pp.wait_for_load_state("networkidle")
         assert pp.locator("#sig_inspector_image-error, [id='sig_inspector_image-error']").count() or pp.locator(".field-error").count(), "submit without signing is refused"
         shot(pp, "phone-during-sign-required")
@@ -297,6 +318,40 @@ with sync_playwright() as p:
         assert "/work-orders/" in pp.url, "after pass submitted"
         page.goto(state["wo_url"]); shot(page, "work-order-timeline")
     s_after_pass()
+
+    @step("safety: LTA from the work order, corrective action, close, list")
+    def s_incidents():
+        page.goto(state["wo_url"])
+        page.click("main a:has-text('الإبلاغ عن حادث')"); page.wait_for_load_state("networkidle")
+        page.locator("label.chip:has(input[name=kind][value=lta])").click(); page.wait_for_timeout(200)
+        chip = lambda name, val: page.locator(f"label.chip:has(input[name={name}][value={val}])").click()
+        chip("event_type", "cut")
+        page.fill("#f_description", "جرح في اليد أثناء فك غطاء معدني حاد")
+        page.fill("#f_person_name", "مازن الحربي")
+        chip("employer", "contractor"); chip("injury_type", "cut"); chip("body_part", "hand"); chip("treatment", "clinic")
+        chip("work_stopped", "yes"); chip("factors", "ppe")
+        shot(page, "incident-form-lta")
+        page.click("text=حفظ البلاغ"); page.wait_for_load_state("networkidle")
+        assert "/incidents/" in page.url, "LTA saved"
+        state["lta_url"] = page.url
+        shot(page, "incident-lta-detail")
+        page.click("text=＋ إضافة إجراء تصحيحي")
+        page.fill("#f_action_description", "الفني لم يلبس قفازات مقاومة للقطع")
+        page.fill("#f_corrective_action", "توفير قفازات وتوعية الفريق قبل البدء")
+        page.click("text=إضافة الإجراء"); page.wait_for_load_state("networkidle")
+        page.select_option("#f_status", "closed")
+        page.click("aside button:has-text('حفظ')"); page.wait_for_load_state("networkidle")
+        assert page.locator(".field-error").count() >= 1, "closing needs a root cause and days lost"
+        shot(page, "incident-close-errors")
+        page.select_option("#f_root_cause_category", "people")
+        page.fill("#f_days_lost", "3")
+        page.click("aside button:has-text('حفظ')"); page.wait_for_load_state("networkidle")
+        shot(page, "incident-closed")
+        pp.goto(state["lta_url"]); shot(pp, "phone-incident-detail")
+        page.goto(BASE + "/incidents"); shot(page, "incidents-list")
+        pp.goto(BASE + "/incidents"); shot(pp, "phone-incidents-list")
+        page.goto(state["wo_url"]); shot(page, "work-order-with-incidents")
+    s_incidents()
 
     @step("inspection read-only summary")
     def s_summary():
