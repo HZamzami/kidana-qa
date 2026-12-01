@@ -1,8 +1,8 @@
 -- name: CreateAttachment :one
 INSERT INTO attachments (inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by,
-                         purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of)
+                         purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.arg(purpose), sqlc.arg(kind), sqlc.arg(signer_name), sqlc.arg(signer_role),
-        sqlc.narg(lat), sqlc.narg(lng), sqlc.narg(accuracy), sqlc.narg(captured_at), sqlc.narg(annotated_of))
+        sqlc.narg(lat), sqlc.narg(lng), sqlc.narg(accuracy), sqlc.narg(captured_at), sqlc.narg(annotated_of), sqlc.narg(incident_id))
 RETURNING *;
 
 -- name: GetAttachment :one
@@ -21,7 +21,8 @@ DELETE FROM attachments WHERE id = $1;
 SELECT a.* FROM attachments a
 LEFT JOIN inspections i ON i.id = a.inspection_id
 LEFT JOIN findings f ON f.id = a.finding_id
-WHERE i.work_order_id = $1 OR f.work_order_id = $1;
+LEFT JOIN incidents n ON n.id = a.incident_id
+WHERE i.work_order_id = $1 OR f.work_order_id = $1 OR n.work_order_id = $1;
 
 -- Photos and signatures of several inspections, for printing.
 -- name: ListAttachmentsForInspections :many

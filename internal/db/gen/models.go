@@ -254,6 +254,125 @@ func AllFindingStatusValues() []FindingStatus {
 	}
 }
 
+type IncidentKind string
+
+const (
+	IncidentKindNearMiss IncidentKind = "near_miss"
+	IncidentKindLta      IncidentKind = "lta"
+)
+
+func (e *IncidentKind) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = IncidentKind(s)
+	case string:
+		*e = IncidentKind(s)
+	default:
+		return fmt.Errorf("unsupported scan type for IncidentKind: %T", src)
+	}
+	return nil
+}
+
+type NullIncidentKind struct {
+	IncidentKind IncidentKind
+	Valid        bool // Valid is true if IncidentKind is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullIncidentKind) Scan(value interface{}) error {
+	if value == nil {
+		ns.IncidentKind, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.IncidentKind.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullIncidentKind) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.IncidentKind), nil
+}
+
+func (e IncidentKind) Valid() bool {
+	switch e {
+	case IncidentKindNearMiss,
+		IncidentKindLta:
+		return true
+	}
+	return false
+}
+
+func AllIncidentKindValues() []IncidentKind {
+	return []IncidentKind{
+		IncidentKindNearMiss,
+		IncidentKindLta,
+	}
+}
+
+type IncidentStatus string
+
+const (
+	IncidentStatusOpen          IncidentStatus = "open"
+	IncidentStatusInvestigating IncidentStatus = "investigating"
+	IncidentStatusClosed        IncidentStatus = "closed"
+)
+
+func (e *IncidentStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = IncidentStatus(s)
+	case string:
+		*e = IncidentStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for IncidentStatus: %T", src)
+	}
+	return nil
+}
+
+type NullIncidentStatus struct {
+	IncidentStatus IncidentStatus
+	Valid          bool // Valid is true if IncidentStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullIncidentStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.IncidentStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.IncidentStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullIncidentStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.IncidentStatus), nil
+}
+
+func (e IncidentStatus) Valid() bool {
+	switch e {
+	case IncidentStatusOpen,
+		IncidentStatusInvestigating,
+		IncidentStatusClosed:
+		return true
+	}
+	return false
+}
+
+func AllIncidentStatusValues() []IncidentStatus {
+	return []IncidentStatus{
+		IncidentStatusOpen,
+		IncidentStatusInvestigating,
+		IncidentStatusClosed,
+	}
+}
+
 type InspectionStage string
 
 const (
@@ -813,6 +932,7 @@ type Attachment struct {
 	Accuracy     *float32
 	CapturedAt   *time.Time
 	AnnotatedOf  *int64
+	IncidentID   *int64
 }
 
 type AuditLog struct {
@@ -876,6 +996,44 @@ type Finding struct {
 	RespondedAt       *time.Time
 	RejectionNote     string
 	RepeatOf          *int64
+	IncidentID        *int64
+}
+
+type Incident struct {
+	ID                int64
+	Ref               string
+	WorkOrderID       int64
+	InspectionID      *int64
+	Stage             *InspectionStage
+	Kind              IncidentKind
+	OccurredAt        time.Time
+	Location          string
+	EventType         string
+	Description       string
+	PotentialSeverity string
+	Likelihood        string
+	Risk              string
+	PersonName        string
+	Employer          string
+	JobTitle          string
+	InjuryType        string
+	BodyPart          string
+	Treatment         string
+	DaysLost          *int32
+	ReturnDate        *time.Time
+	WorkStopped       bool
+	ImmediateAction   string
+	Factors           []string
+	Witnesses         string
+	Status            IncidentStatus
+	RootCauseCategory *RootCause
+	RootCause         string
+	ClosureNote       string
+	ClosedAt          *time.Time
+	ClosedBy          *int64
+	ReportedBy        *int64
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 type Inspection struct {

@@ -71,7 +71,7 @@ const createFinding = `-- name: CreateFinding :one
 INSERT INTO findings (work_order_id, inspection_id, criterion_id, severity, description,
                       corrective_action, owner, due_date, created_by, owner_user_id, repeat_of)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-RETURNING id, work_order_id, inspection_id, criterion_id, severity, description, corrective_action, owner, due_date, status, closure_note, closed_at, closed_by, created_by, created_at, updated_at, root_cause_category, root_cause, owner_user_id, response_note, responded_by, responded_at, rejection_note, repeat_of
+RETURNING id, work_order_id, inspection_id, criterion_id, severity, description, corrective_action, owner, due_date, status, closure_note, closed_at, closed_by, created_by, created_at, updated_at, root_cause_category, root_cause, owner_user_id, response_note, responded_by, responded_at, rejection_note, repeat_of, incident_id
 `
 
 type CreateFindingParams struct {
@@ -128,6 +128,7 @@ func (q *Queries) CreateFinding(ctx context.Context, arg CreateFindingParams) (F
 		&i.RespondedAt,
 		&i.RejectionNote,
 		&i.RepeatOf,
+		&i.IncidentID,
 	)
 	return i, err
 }
@@ -169,7 +170,7 @@ func (q *Queries) FindRepeatOf(ctx context.Context, arg FindRepeatOfParams) (int
 }
 
 const getFinding = `-- name: GetFinding :one
-SELECT f.id, f.work_order_id, f.inspection_id, f.criterion_id, f.severity, f.description, f.corrective_action, f.owner, f.due_date, f.status, f.closure_note, f.closed_at, f.closed_by, f.created_by, f.created_at, f.updated_at, f.root_cause_category, f.root_cause, f.owner_user_id, f.response_note, f.responded_by, f.responded_at, f.rejection_note, f.repeat_of, w.ref AS wo_ref, w.contractor_id AS wo_contractor_id,
+SELECT f.id, f.work_order_id, f.inspection_id, f.criterion_id, f.severity, f.description, f.corrective_action, f.owner, f.due_date, f.status, f.closure_note, f.closed_at, f.closed_by, f.created_by, f.created_at, f.updated_at, f.root_cause_category, f.root_cause, f.owner_user_id, f.response_note, f.responded_by, f.responded_at, f.rejection_note, f.repeat_of, f.incident_id, w.ref AS wo_ref, w.contractor_id AS wo_contractor_id,
        COALESCE(c.code, '')::text AS criterion_code, COALESCE(c.label, '')::text AS criterion_label, COALESCE(c.label_en, '')::text AS criterion_label_en,
        COALESCE(ou.name, '')::text AS owner_user_name, COALESCE(ru.name, '')::text AS responded_by_name,
        COALESCE(i.stage::text, '')::text AS inspection_stage
@@ -207,6 +208,7 @@ type GetFindingRow struct {
 	RespondedAt       *time.Time
 	RejectionNote     string
 	RepeatOf          *int64
+	IncidentID        *int64
 	WoRef             string
 	WoContractorID    *int64
 	CriterionCode     string
@@ -245,6 +247,7 @@ func (q *Queries) GetFinding(ctx context.Context, id int64) (GetFindingRow, erro
 		&i.RespondedAt,
 		&i.RejectionNote,
 		&i.RepeatOf,
+		&i.IncidentID,
 		&i.WoRef,
 		&i.WoContractorID,
 		&i.CriterionCode,
@@ -258,7 +261,7 @@ func (q *Queries) GetFinding(ctx context.Context, id int64) (GetFindingRow, erro
 }
 
 const listFindings = `-- name: ListFindings :many
-SELECT f.id, f.work_order_id, f.inspection_id, f.criterion_id, f.severity, f.description, f.corrective_action, f.owner, f.due_date, f.status, f.closure_note, f.closed_at, f.closed_by, f.created_by, f.created_at, f.updated_at, f.root_cause_category, f.root_cause, f.owner_user_id, f.response_note, f.responded_by, f.responded_at, f.rejection_note, f.repeat_of, w.ref AS wo_ref, COALESCE(ou.name, '')::text AS owner_user_name,
+SELECT f.id, f.work_order_id, f.inspection_id, f.criterion_id, f.severity, f.description, f.corrective_action, f.owner, f.due_date, f.status, f.closure_note, f.closed_at, f.closed_by, f.created_by, f.created_at, f.updated_at, f.root_cause_category, f.root_cause, f.owner_user_id, f.response_note, f.responded_by, f.responded_at, f.rejection_note, f.repeat_of, f.incident_id, w.ref AS wo_ref, COALESCE(ou.name, '')::text AS owner_user_name,
        COALESCE(i.stage::text, '')::text AS inspection_stage, s.name AS site_name, s.name_en AS site_name_en, COALESCE(ct.name, '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en,
        COALESCE(c.code, '')::text AS criterion_code, COALESCE(c.label, '')::text AS criterion_label, COALESCE(c.label_en, '')::text AS criterion_label_en
 FROM findings f
@@ -327,6 +330,7 @@ type ListFindingsRow struct {
 	RespondedAt       *time.Time
 	RejectionNote     string
 	RepeatOf          *int64
+	IncidentID        *int64
 	WoRef             string
 	OwnerUserName     string
 	InspectionStage   string
@@ -386,6 +390,7 @@ func (q *Queries) ListFindings(ctx context.Context, arg ListFindingsParams) ([]L
 			&i.RespondedAt,
 			&i.RejectionNote,
 			&i.RepeatOf,
+			&i.IncidentID,
 			&i.WoRef,
 			&i.OwnerUserName,
 			&i.InspectionStage,
@@ -408,7 +413,7 @@ func (q *Queries) ListFindings(ctx context.Context, arg ListFindingsParams) ([]L
 }
 
 const listFindingsByInspection = `-- name: ListFindingsByInspection :many
-SELECT f.id, f.work_order_id, f.inspection_id, f.criterion_id, f.severity, f.description, f.corrective_action, f.owner, f.due_date, f.status, f.closure_note, f.closed_at, f.closed_by, f.created_by, f.created_at, f.updated_at, f.root_cause_category, f.root_cause, f.owner_user_id, f.response_note, f.responded_by, f.responded_at, f.rejection_note, f.repeat_of, COALESCE(c.code, '')::text AS criterion_code, COALESCE(c.label, '')::text AS criterion_label, COALESCE(c.label_en, '')::text AS criterion_label_en
+SELECT f.id, f.work_order_id, f.inspection_id, f.criterion_id, f.severity, f.description, f.corrective_action, f.owner, f.due_date, f.status, f.closure_note, f.closed_at, f.closed_by, f.created_by, f.created_at, f.updated_at, f.root_cause_category, f.root_cause, f.owner_user_id, f.response_note, f.responded_by, f.responded_at, f.rejection_note, f.repeat_of, f.incident_id, COALESCE(c.code, '')::text AS criterion_code, COALESCE(c.label, '')::text AS criterion_label, COALESCE(c.label_en, '')::text AS criterion_label_en
 FROM findings f
 LEFT JOIN template_criteria c ON c.id = f.criterion_id
 WHERE f.inspection_id = $1
@@ -440,6 +445,7 @@ type ListFindingsByInspectionRow struct {
 	RespondedAt       *time.Time
 	RejectionNote     string
 	RepeatOf          *int64
+	IncidentID        *int64
 	CriterionCode     string
 	CriterionLabel    string
 	CriterionLabelEn  string
@@ -479,6 +485,7 @@ func (q *Queries) ListFindingsByInspection(ctx context.Context, inspectionID *in
 			&i.RespondedAt,
 			&i.RejectionNote,
 			&i.RepeatOf,
+			&i.IncidentID,
 			&i.CriterionCode,
 			&i.CriterionLabel,
 			&i.CriterionLabelEn,
@@ -494,7 +501,7 @@ func (q *Queries) ListFindingsByInspection(ctx context.Context, inspectionID *in
 }
 
 const listFindingsByWorkOrder = `-- name: ListFindingsByWorkOrder :many
-SELECT f.id, f.work_order_id, f.inspection_id, f.criterion_id, f.severity, f.description, f.corrective_action, f.owner, f.due_date, f.status, f.closure_note, f.closed_at, f.closed_by, f.created_by, f.created_at, f.updated_at, f.root_cause_category, f.root_cause, f.owner_user_id, f.response_note, f.responded_by, f.responded_at, f.rejection_note, f.repeat_of, COALESCE(c.code, '')::text AS criterion_code, COALESCE(c.label, '')::text AS criterion_label, COALESCE(c.label_en, '')::text AS criterion_label_en,
+SELECT f.id, f.work_order_id, f.inspection_id, f.criterion_id, f.severity, f.description, f.corrective_action, f.owner, f.due_date, f.status, f.closure_note, f.closed_at, f.closed_by, f.created_by, f.created_at, f.updated_at, f.root_cause_category, f.root_cause, f.owner_user_id, f.response_note, f.responded_by, f.responded_at, f.rejection_note, f.repeat_of, f.incident_id, COALESCE(c.code, '')::text AS criterion_code, COALESCE(c.label, '')::text AS criterion_label, COALESCE(c.label_en, '')::text AS criterion_label_en,
        COALESCE(i.stage::text, '')::text AS inspection_stage, COALESCE(i.attempt, 0)::int AS inspection_attempt
 FROM findings f
 LEFT JOIN template_criteria c ON c.id = f.criterion_id
@@ -528,6 +535,7 @@ type ListFindingsByWorkOrderRow struct {
 	RespondedAt       *time.Time
 	RejectionNote     string
 	RepeatOf          *int64
+	IncidentID        *int64
 	CriterionCode     string
 	CriterionLabel    string
 	CriterionLabelEn  string
@@ -569,6 +577,7 @@ func (q *Queries) ListFindingsByWorkOrder(ctx context.Context, workOrderID int64
 			&i.RespondedAt,
 			&i.RejectionNote,
 			&i.RepeatOf,
+			&i.IncidentID,
 			&i.CriterionCode,
 			&i.CriterionLabel,
 			&i.CriterionLabelEn,
@@ -760,7 +769,7 @@ UPDATE findings SET description = $2, corrective_action = $3, owner = $4, due_da
                     root_cause_category = $9, root_cause = $10,
                     updated_at = now()
 WHERE id = $1
-RETURNING id, work_order_id, inspection_id, criterion_id, severity, description, corrective_action, owner, due_date, status, closure_note, closed_at, closed_by, created_by, created_at, updated_at, root_cause_category, root_cause, owner_user_id, response_note, responded_by, responded_at, rejection_note, repeat_of
+RETURNING id, work_order_id, inspection_id, criterion_id, severity, description, corrective_action, owner, due_date, status, closure_note, closed_at, closed_by, created_by, created_at, updated_at, root_cause_category, root_cause, owner_user_id, response_note, responded_by, responded_at, rejection_note, repeat_of, incident_id
 `
 
 type UpdateFindingParams struct {
@@ -815,6 +824,7 @@ func (q *Queries) UpdateFinding(ctx context.Context, arg UpdateFindingParams) (F
 		&i.RespondedAt,
 		&i.RejectionNote,
 		&i.RepeatOf,
+		&i.IncidentID,
 	)
 	return i, err
 }
