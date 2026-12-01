@@ -1,7 +1,7 @@
 // Kidana Quality service worker: makes the app installable and keeps the
 // pages an inspector opened usable without a connection. Saves made offline
 // are queued by app.js (IndexedDB) and sent when the connection returns.
-const VERSION = "kq-v2";
+const VERSION = "kq-v3";
 const SHELL = [
   "/offline",
   "/static/css/app.css",
@@ -34,12 +34,22 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
 
-  // Static files: cache first (they are versioned with ?v=), refresh in the background.
+  // Static files are versioned with ?v=: serve the exact version from the
+  // cache, otherwise fetch it. An older version is used only when offline, so
+  // a deploy never shows yesterday's script or stylesheet.
   if (url.pathname.startsWith("/static/")) {
     e.respondWith(caches.open(VERSION).then(async (c) => {
-      const hit = await c.match(req, { ignoreSearch: true });
-      const net = fetch(req).then((res) => { if (res.ok) c.put(req, res.clone()); return res; }).catch(() => hit);
-      return hit || net;
+      const exact = await c.match(req);
+      if (exact) return exact;
+      try {
+        const res = await fetch(req);
+        if (res.ok) c.put(req, res.clone());
+        return res;
+      } catch (err) {
+        const old = await c.match(req, { ignoreSearch: true });
+        if (old) return old;
+        throw err;
+      }
     }));
     return;
   }
