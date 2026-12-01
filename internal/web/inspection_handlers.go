@@ -126,6 +126,10 @@ func (s *Server) loadInspection(ctx context.Context, id int64) (views.Inspection
 	if err != nil {
 		return d, err
 	}
+	incidents, err := s.q.ListIncidentsByInspection(ctx, &id)
+	if err != nil {
+		return d, err
+	}
 
 	type crit struct {
 		ID       int64  `json:"id"`
@@ -144,7 +148,7 @@ func (s *Server) loadInspection(ctx context.Context, id int64) (views.Inspection
 	cj, _ := json.Marshal(crits)
 
 	d = views.InspectionData{
-		I: in, WO: wo, Items: items, Findings: findings, Photos: photos,
+		I: in, WO: wo, Items: items, Findings: findings, Photos: photos, Incidents: incidents,
 		Result:       evaluateItems(items),
 		Editable:     in.Status == gen.InspectionStatusDraft && appctx.CanEdit(ctx),
 		CriteriaJSON: string(cj),
@@ -682,6 +686,12 @@ func (s *Server) attachmentVisible(ctx context.Context, a gen.Attachment) bool {
 			return false
 		}
 		woID = f.WorkOrderID
+	case a.IncidentID != nil:
+		n, err := s.q.GetIncident(ctx, *a.IncidentID)
+		if err != nil {
+			return false
+		}
+		woID = n.WorkOrderID
 	default:
 		return false
 	}

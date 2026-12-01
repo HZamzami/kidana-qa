@@ -202,6 +202,14 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 	for _, f := range fs {
 		findingsBy[f.WorkOrderID] = append(findingsBy[f.WorkOrderID], f)
 	}
+	incs, err := s.q.ListIncidentsForWorkOrders(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	incidentsBy := map[int64][]gen.Incident{}
+	for _, n := range incs {
+		incidentsBy[n.WorkOrderID] = append(incidentsBy[n.WorkOrderID], n)
+	}
 
 	cards := make([]views.WOPrintCard, len(rows))
 	for i, wo := range rows {
@@ -210,6 +218,7 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 			During:   latest[key{wo.ID, gen.InspectionStageDuring}],
 			After:    latest[key{wo.ID, gen.InspectionStageAfter}],
 			Findings: findingsBy[wo.ID], FindingPhotos: findingPhotos,
+			Incidents: incidentsBy[wo.ID],
 		}
 		open := 0
 		for _, f := range c.Findings {

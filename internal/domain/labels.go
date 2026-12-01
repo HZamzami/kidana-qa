@@ -67,7 +67,7 @@ var AuditEntityLabels = map[string]string{ //nolint:gosec // labels, not credent
 	"attachment": "صورة", "asset": "أصل", "user": "مستخدم", "sampling_rule": "قاعدة عينة",
 	"checklist_template": "قائمة فحص", "import": "استيراد", "sites": "موقع", "systems": "منظومة",
 	"asset-groups": "مجموعة أصل", "contractors": "مقاول", "sla": "زمن الحل", "api_token": "مفتاح API",
-	"signature": "توقيع", "signature_request": "طلب توقيع",
+	"signature": "توقيع", "signature_request": "طلب توقيع", "incident": "بلاغ حادث",
 }
 
 // AuditActionLabels describe what happened in a change-history entry.
@@ -128,4 +128,131 @@ var SignRequestLabels = map[string]string{
 	"signed":    "وقّع المقاول",
 	"declined":  "رفض المقاول التوقيع",
 	"cancelled": "أُلغي الطلب",
+}
+
+// ---------------------------------------------------------------- safety incidents
+
+var IncidentKindOrder = []string{"near_miss", "lta"}
+
+var IncidentKindLabels = map[string]string{
+	"near_miss": "حادث وشيك",
+	"lta":       "إصابة مضيّعة للوقت",
+}
+
+// IncidentKindHints explain each kind in plain words on the report form.
+var IncidentKindHints = map[string]string{
+	"near_miss": "لم يُصب أحد، لكن كان يمكن أن يحدث",
+	"lta":       "أُصيب شخص وغاب عن العمل وردية واحدة أو أكثر",
+}
+
+var IncidentStatusOrder = []string{"open", "investigating", "closed"}
+
+var IncidentStatusLabels = map[string]string{
+	"open":          "جديد",
+	"investigating": "قيد التحقيق",
+	"closed":        "مغلق",
+}
+
+// IncidentEventOrder: what happened (ESAW "deviation" / OSHA event, simplified).
+var IncidentEventOrder = []string{"slip_trip", "fall_height", "struck_by", "caught", "electric", "burn",
+	"chemical", "manual_handling", "cut", "vehicle", "fire", "heat", "other"}
+
+var IncidentEventLabels = map[string]string{
+	"slip_trip":       "انزلاق أو تعثّر",
+	"fall_height":     "سقوط من ارتفاع",
+	"struck_by":       "اصطدام أو سقوط جسم",
+	"caught":          "انحشار بين أجزاء",
+	"electric":        "صعق كهربائي",
+	"burn":            "حرق أو سطح ساخن",
+	"chemical":        "تعرّض لمواد كيميائية",
+	"manual_handling": "رفع أو حمل يدوي",
+	"cut":             "جرح من أداة",
+	"vehicle":         "مركبة أو معدة متحركة",
+	"fire":            "حريق",
+	"heat":            "إجهاد حراري",
+	"other":           "أخرى",
+}
+
+var PotentialSeverityOrder = []string{"minor", "serious", "major"}
+
+var PotentialSeverityLabels = map[string]string{
+	"minor":   "إصابة بسيطة",
+	"serious": "إصابة خطيرة",
+	"major":   "وفاة أو ضرر كبير",
+}
+
+var LikelihoodOrder = []string{"unlikely", "possible", "likely"}
+
+var LikelihoodLabels = map[string]string{
+	"unlikely": "مستبعد",
+	"possible": "ممكن",
+	"likely":   "مرجّح",
+}
+
+var RiskOrder = []string{"low", "medium", "high"}
+
+var RiskLabels = map[string]string{
+	"low":    "خطورة منخفضة",
+	"medium": "خطورة متوسطة",
+	"high":   "خطورة عالية",
+}
+
+var EmployerOrder = []string{"contractor", "kidana", "other"}
+
+var EmployerLabels = map[string]string{
+	"contractor": "المقاول",
+	"kidana":     "كدانة",
+	"other":      "جهة أخرى",
+}
+
+// InjuryOrder: nature of the injury (ESAW, simplified).
+var InjuryOrder = []string{"cut", "fracture", "sprain", "burn", "bruise", "electric", "eye", "heat", "other"}
+
+var InjuryLabels = map[string]string{
+	"cut":      "جرح",
+	"fracture": "كسر",
+	"sprain":   "التواء أو شد عضلي",
+	"burn":     "حرق",
+	"bruise":   "رضّ أو كدمة",
+	"electric": "صعقة كهربائية",
+	"eye":      "إصابة في العين",
+	"heat":     "إجهاد حراري",
+	"other":    "أخرى",
+}
+
+var BodyPartOrder = []string{"head", "eye", "hand", "arm", "back", "torso", "leg", "multiple"}
+
+var BodyPartLabels = map[string]string{
+	"head":     "الرأس",
+	"eye":      "العين",
+	"hand":     "اليد أو الأصابع",
+	"arm":      "الذراع",
+	"back":     "الظهر",
+	"torso":    "الصدر أو البطن",
+	"leg":      "الساق أو القدم",
+	"multiple": "أكثر من موضع",
+}
+
+var TreatmentOrder = []string{"first_aid", "clinic", "hospital"}
+
+var TreatmentLabels = map[string]string{
+	"first_aid": "إسعاف أولي في الموقع",
+	"clinic":    "عيادة",
+	"hospital":  "مستشفى",
+}
+
+// IncidentFactorOrder: contributing factors (unsafe acts and conditions).
+var IncidentFactorOrder = []string{"ppe", "permit", "procedure", "housekeeping", "equipment", "training",
+	"supervision", "environment", "other"}
+
+var IncidentFactorLabels = map[string]string{
+	"ppe":          "عدم لبس معدات الوقاية",
+	"permit":       "لا يوجد تصريح أو عزل للطاقة",
+	"procedure":    "عدم اتباع الإجراء",
+	"housekeeping": "سوء ترتيب الموقع",
+	"equipment":    "أداة أو معدة معيبة",
+	"training":     "نقص التدريب",
+	"supervision":  "ضعف الإشراف",
+	"environment":  "الطقس أو الحرارة أو الإضاءة",
+	"other":        "أخرى",
 }

@@ -127,6 +127,7 @@ type ReportInput struct {
 	Rows       []InspectionExport
 	Criteria   []CriterionColumn // rating columns on the inspections sheet
 	Findings   []FindingExport
+	Incidents  []IncidentExport  // safety reports (near miss / LTA)
 	Checklists []ChecklistExport // active checklists for the criteria sheet
 	Logo       []byte            // PNG shown on the summary sheet (optional)
 	Lang       i18n.Lang         // language of headings and labels
@@ -146,6 +147,9 @@ func Report(in ReportInput) (*excelize.File, error) {
 		return nil, err
 	}
 	if err := findingsSheet(in.Lang, f, st, in.Findings); err != nil {
+		return nil, err
+	}
+	if err := incidentsSheet(in.Lang, f, st, in.Incidents); err != nil {
 		return nil, err
 	}
 	if err := criteriaSheet(in.Lang, f, st, in.Checklists); err != nil {
@@ -197,6 +201,8 @@ func summarySheet(l i18n.Lang, f *excelize.File, st styles, scope string, S doma
 		{i18n.T(l, "غير مطابق"), S.FailCount}, {i18n.T(l, "إخفاق في بند حرج"), S.CriticalFails},
 		{i18n.T(l, "ملاحظات مفتوحة"), S.Findings.Open}, {i18n.T(l, "ملاحظات متأخرة الإغلاق"), S.Findings.Overdue},
 		{i18n.T(l, "الالتزام بالموعد %"), round1(S.OnTimeRate)}, {i18n.T(l, "متوسط التأخير (يوم)"), round1(S.AvgDelay)},
+		{i18n.T(l, "إصابات مضيّعة للوقت"), S.Safety.LTA}, {i18n.T(l, "أيام الغياب"), S.Safety.DaysLost},
+		{i18n.T(l, "حوادث وشيكة"), S.Safety.NearMiss},
 	}
 	for _, k := range kpis {
 		setRow(f, sh, r, k[:1], st.text)
@@ -359,6 +365,66 @@ func findingsSheet(l i18n.Lang, f *excelize.File, st styles, items []FindingExpo
 			case 7, 8, 14:
 				style = st.wrap
 			case 10, 12, 13:
+				style = st.date
+			}
+			_ = f.SetCellStyle(sh, a, a, style)
+		}
+	}
+	return f.AutoFilter(sh, "A1:"+axis(len(headers), max(len(items)+1, 2)), nil)
+}
+
+// IncidentExport is one safety report row.
+type IncidentExport struct {
+	Ref, WoRef, Site, Contractor, Kind, Status, Event, Description, Risk string
+	PersonName, Injury, BodyPart, Treatment, RootCause, Factors          string
+	OccurredAt                                                           time.Time
+	DaysLost                                                             *int32
+	WorkStopped                                                          bool
+}
+
+func incidentsSheet(l i18n.Lang, f *excelize.File, st styles, items []IncidentExport) error {
+	sh := i18n.T(l, "السلامة")
+	if _, err := f.NewSheet(sh); err != nil {
+		return err
+	}
+	rtl := l != i18n.EN
+	_ = f.SetSheetView(sh, 0, &excelize.ViewOptions{RightToLeft: &rtl})
+	headers := []string{i18n.T(l, "البلاغ"), i18n.T(l, "النوع"), i18n.T(l, "التاريخ"), i18n.T(l, "التاريخ (هجري)"), i18n.T(l, "أمر العمل"),
+		i18n.T(l, "الموقع"), i18n.T(l, "المقاول"), i18n.T(l, "نوع الحدث"), i18n.T(l, "الوصف"), i18n.T(l, "التقييم"),
+		i18n.T(l, "المصاب"), i18n.T(l, "نوع الإصابة"), i18n.T(l, "موضع الإصابة"), i18n.T(l, "العلاج"), i18n.T(l, "أيام الغياب"),
+		i18n.T(l, "أُوقف العمل"), i18n.T(l, "العوامل المساهمة"), i18n.T(l, "السبب الجذري"), i18n.T(l, "الحالة")}
+	setRow(f, sh, 1, toAny(headers), st.head)
+	_ = f.SetColWidth(sh, "A", "S", 15)
+	_ = f.SetColWidth(sh, "I", "I", 40)
+	_ = f.SetColWidth(sh, "Q", "Q", 30)
+	lbl := func(m map[string]string, k string) string {
+		if k == "" {
+			return ""
+		}
+		return i18n.T(l, domain.Label(m, k))
+	}
+	for i, it := range items {
+		var days any = ""
+		if it.DaysLost != nil {
+			days = int(*it.DaysLost)
+		}
+		stopped := i18n.T(l, "لا")
+		if it.WorkStopped {
+			stopped = i18n.T(l, "نعم")
+		}
+		occ := it.OccurredAt.In(dates.Riyadh)
+		vals := []any{it.Ref, lbl(domain.IncidentKindLabels, it.Kind), dayOf(occ), dates.HijriIn(l, occ), it.WoRef, it.Site, it.Contractor,
+			lbl(domain.IncidentEventLabels, it.Event), it.Description, lbl(domain.RiskLabels, it.Risk), it.PersonName,
+			lbl(domain.InjuryLabels, it.Injury), lbl(domain.BodyPartLabels, it.BodyPart), lbl(domain.TreatmentLabels, it.Treatment),
+			days, stopped, it.Factors, lbl(domain.RootCauseLabels, it.RootCause), lbl(domain.IncidentStatusLabels, it.Status)}
+		for ci, v := range vals {
+			a := axis(ci+1, i+2)
+			_ = f.SetCellValue(sh, a, v)
+			style := st.text
+			switch ci {
+			case 8, 16:
+				style = st.wrap
+			case 2:
 				style = st.date
 			}
 			_ = f.SetCellStyle(sh, a, a, style)

@@ -181,6 +181,7 @@ templ scorecardBody(d ScorecardData) {
 		@kpi(t(ctx, "إغلاق الملاحظات في الموعد"), pct(d.Row.OnTime), avgCloseText(ctx, d.Row.AvgClose), "")
 		@kpi(t(ctx, "ملاحظات مفتوحة"), itoa(d.Row.Open), tf(ctx, "متأخرة %d · من أصل %d", d.Row.Overdue, d.Row.Findings), tern(d.Row.Overdue > 0, "fail", ""))
 	</div>
+	@safetyStrip(d.Summary.Safety, path("/incidents?contractor=%d&from=%s&to=%s", d.Row.ID, d.From.Format("2006-01-02"), d.To.Format("2006-01-02")))
 	<section class="mt-4 card p-4 print-avoid-break">
 		<h2 class="font-semibold mb-3">{ t(ctx, "الاتجاه الشهري") }</h2>
 		@TrendChart(d.Trend)

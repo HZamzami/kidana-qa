@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
 
@@ -126,6 +127,17 @@ func (s *Server) loadReport(ctx context.Context, sc reportScope) (reportData, er
 	d.Summary = domain.Summarize(inRows, itRows, domain.FindingStats{
 		Open: int(fs.OpenCount), Overdue: int(fs.OverdueCount), OpenCritical: int(fs.OpenCritical),
 	})
+	is, err := s.q.IncidentStats(ctx, gen.IncidentStatsParams{
+		FromDate: sc.Params.DateFrom, ToDate: sc.Params.DateTo,
+		SiteID: sc.Params.SiteID, SystemID: sc.Params.SystemID, AssetGroupID: sc.Params.AssetGroupID, ContractorID: sc.Params.ContractorID, Type: sc.Params.Type,
+	})
+	if err != nil {
+		return d, err
+	}
+	d.Summary.Safety = domain.SafetySummary{
+		LTA: int(is.LtaCount), NearMiss: int(is.NearMissCount), OpenHighRisk: int(is.OpenHighRisk),
+		DaysLost: int(is.DaysLost), DaysSinceLTA: domain.DaysSince(is.LastLta, time.Now()),
+	}
 	return d, nil
 }
 

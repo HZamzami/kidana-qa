@@ -1,0 +1,783 @@
+package views
+
+import (
+	"context"
+	"encoding/json"
+	"net/url"
+	"slices"
+
+	"github.com/HZamzami/kidana-quality/internal/appctx"
+	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
+)
+
+// Safety incident reports: near miss and lost-time accident (LTA).
+
+type IncidentFormValues struct {
+	Kind, OccurredAt, Location, EventType, Description string
+	PotentialSeverity, Likelihood                      string
+	PersonName, Employer, JobTitle, InjuryType         string
+	BodyPart, Treatment, DaysLost, ReturnDate          string
+	WorkStopped, ImmediateAction, Witnesses            string
+	Factors                                            []string
+}
+
+type IncidentFormData struct {
+	IncidentID   int64 // 0 for a new report
+	Ref          string
+	WorkOrderID  int64
+	WoRef        string
+	SiteName     string
+	SiteNameEn   string
+	InspectionID int64
+	Stage        string
+	V            IncidentFormValues
+	Errors       map[string]string
+}
+
+func (d IncidentFormData) isNew() bool { return d.IncidentID == 0 }
+
+type IncidentInvestigationValues struct {
+	Status, RootCauseCategory, RootCause, DaysLost, ReturnDate, ClosureNote string
+}
+
+type IncidentActionValues struct {
+	Description, Action, Owner, DueDate string
+}
+
+type IncidentShowData struct {
+	N         gen.GetIncidentRow
+	Photos    []gen.Attachment
+	Actions   []gen.Finding
+	Inv       IncidentInvestigationValues
+	Act       IncidentActionValues
+	Errors    map[string]string
+	CanDelete bool
+}
+
+type IncidentsListData struct {
+	Rows        []gen.ListIncidentsRow
+	Query       url.Values
+	Sites       []Option
+	Contractors []Option
+}
+
+func labelOptions(order []string, labels map[string]string) []Option {
+	out := make([]Option, 0, len(order))
+	for _, k := range order {
+		out = append(out, Option{k, labels[k]})
+	}
+	return out
+}
+
+func riskLabelsJSON(ctx context.Context) string {
+	m := map[string]string{}
+	for _, k := range domain.RiskOrder {
+		m[k] = t(ctx, domain.RiskLabels[k])
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+// ---------------------------------------------------------------- pills
+
+templ IncidentKindPill(kind string) {
+	if kind == domain.IncidentLTA {
+		<span class="pill bg-fail-10 text-fail">{ t(ctx, domain.Label(domain.IncidentKindLabels, kind)) }</span>
+	} else {
+		<span class="pill bg-gold-20 text-ink">{ t(ctx, domain.Label(domain.IncidentKindLabels, kind)) }</span>
+	}
+}
+
+templ IncidentStatusPill(status string) {
+	switch status {
+		case "closed":
+			<span class="pill bg-green-10 text-green">{ t(ctx, domain.Label(domain.IncidentStatusLabels, status)) }</span>
+		case "investigating":
+			<span class="pill bg-sky-30 text-ink">{ t(ctx, domain.Label(domain.IncidentStatusLabels, status)) }</span>
+		default:
+			<span class="pill bg-ink-5 text-ink-80">{ t(ctx, domain.Label(domain.IncidentStatusLabels, status)) }</span>
+	}
+}
+
+templ RiskPill(risk string) {
+	switch risk {
+		case "high":
+			<span class="pill border border-fail text-fail">{ t(ctx, domain.RiskLabels[risk]) }</span>
+		case "medium":
+			<span class="pill bg-gold-20 text-ink">{ t(ctx, domain.RiskLabels[risk]) }</span>
+		case "low":
+			<span class="pill bg-ink-5 text-ink-80">{ t(ctx, domain.RiskLabels[risk]) }</span>
+	}
+}
+
+// ---------------------------------------------------------------- choice chips
+
+// chipGroup is a one-tap single choice (radio inputs shown as chips).
+templ chipGroup(name, label string, opts []Option, value string, required bool, errs map[string]string, cols string, attrs templ.Attributes) {
+	<fieldset>
+		<legend class="label">
+			{ label }
+			if required {
+				<span class="text-gold">*</span>
+			}
+		</legend>
+		<div
+			class={ "chip-group grid gap-2", cols }
+			if _, bad := errs[name]; bad {
+				aria-invalid="true"
+				aria-describedby={ name + "-error" }
+			}
+		>
+			for _, o := range opts {
+				<label class="chip">
+					<input type="radio" name={ name } value={ o.Value } checked?={ o.Value == value } { attrs... }/>
+					<span>{ t(ctx, o.Label) }</span>
+				</label>
+			}
+		</div>
+		@FieldError(errs, name)
+	</fieldset>
+}
+
+// chipChecks is a multiple choice (checkbox chips).
+templ chipChecks(name, label string, opts []Option, values []string, errs map[string]string, cols string) {
+	<fieldset>
+		<legend class="label">{ label }</legend>
+		<div class={ "chip-group grid gap-2", cols }>
+			for _, o := range opts {
+				<label class="chip">
+					<input type="checkbox" name={ name } value={ o.Value } checked?={ slices.Contains(values, o.Value) }/>
+					<span>{ t(ctx, o.Label) }</span>
+				</label>
+			}
+		</div>
+		@FieldError(errs, name)
+	</fieldset>
+}
+
+templ formErrorSummary(errs map[string]string) {
+	if len(errs) > 0 {
+		<div role="alert" class="mb-4 rounded-lg border border-fail-20 bg-fail-10 px-4 py-3 text-sm text-fail">
+			{ tf(ctx, "يرجى تصحيح الحقول المعلّمة (%d).", len(errs)) }
+		</div>
+	}
+}
+
+templ incidentSection(n, title, hint string) {
+	<section class="card p-4 sm:p-5 space-y-4">
+		<div class="flex items-start gap-3">
+			<span class="num grid place-items-center size-7 shrink-0 rounded-full bg-ink text-white text-sm font-semibold">{ n }</span>
+			<div>
+				<h2 class="text-lg font-semibold leading-snug">{ title }</h2>
+				if hint != "" {
+					<p class="text-sm text-ink-80">{ hint }</p>
+				}
+			</div>
+		</div>
+		{ children... }
+	</section>
+}
+
+// ---------------------------------------------------------------- report form
+
+templ IncidentForm(d IncidentFormData) {
+	@App(t(ctx, "الإبلاغ عن حادث")) {
+		<div class="mx-auto max-w-2xl">
+			<div class="mb-4 text-sm">
+				<a href={ u("/work-orders/%d", d.WorkOrderID) } class="text-ink-80 hover:text-ink">{ t(ctx, "أمر العمل") } <span class="num">{ d.WoRef }</span></a>
+				if !d.isNew() {
+					<span class="text-ink-30 mx-1">/</span>
+					<a href={ u("/incidents/%d", d.IncidentID) } class="text-ink-80 hover:text-ink num">{ d.Ref }</a>
+				}
+			</div>
+			<div class="card p-4 sm:p-5 mb-3 border-t-4 border-t-gold">
+				if d.isNew() {
+					<h1 class="text-xl font-semibold">{ t(ctx, "الإبلاغ عن حادث") }</h1>
+				} else {
+					<h1 class="text-xl font-semibold">{ t(ctx, "تعديل البلاغ") } <span class="num">{ d.Ref }</span></h1>
+				}
+				<p class="mt-1 text-sm text-ink-80 flex flex-wrap items-center gap-2">
+					<span class="num">{ d.WoRef }</span>
+					<span>· { nm(ctx, d.SiteName, d.SiteNameEn) }</span>
+					if d.Stage != "" {
+						@StagePill(d.Stage)
+					}
+				</p>
+				<p class="mt-3 text-sm text-ink-80">{ t(ctx, "البلاغ اختياري ولا يغيّر نتيجة أي فحص. الهدف التعلّم ومنع التكرار، لا اللوم. الحقول المعلّمة بـ * مطلوبة.") }</p>
+			</div>
+			@formErrorSummary(d.Errors)
+			<form
+				method="post"
+				if d.isNew() {
+					action={ u("/work-orders/%d/incidents/new", d.WorkOrderID) }
+					enctype="multipart/form-data"
+				} else {
+					action={ u("/incidents/%d", d.IncidentID) }
+				}
+				novalidate
+				data-guard
+				class="space-y-3"
+				x-data="incidentForm"
+				data-kind={ d.V.Kind }
+				data-severity={ d.V.PotentialSeverity }
+				data-likelihood={ d.V.Likelihood }
+				data-risk-labels={ riskLabelsJSON(ctx) }
+			>
+				if d.InspectionID != 0 {
+					<input type="hidden" name="inspection_id" value={ idStr(d.InspectionID) }/>
+				}
+				@incidentSection("1", t(ctx, "ما نوع البلاغ؟"), "") {
+					<fieldset>
+						<legend class="sr-only">{ t(ctx, "نوع البلاغ") }</legend>
+						<div
+							class="chip-group grid gap-2 sm:grid-cols-2"
+							if _, bad := d.Errors["kind"]; bad {
+								aria-invalid="true"
+							}
+						>
+							for _, k := range domain.IncidentKindOrder {
+								<label class="chip tile">
+									<input type="radio" name="kind" value={ k } checked?={ d.V.Kind == k } x-on:change="pickKind"/>
+									<span>
+										<span class="text-base font-semibold text-ink">{ t(ctx, domain.IncidentKindLabels[k]) }</span>
+										<span class="text-sm font-normal text-ink-80">{ t(ctx, domain.IncidentKindHints[k]) }</span>
+									</span>
+								</label>
+							}
+						</div>
+						@FieldError(d.Errors, "kind")
+					</fieldset>
+					<div class="grid gap-4 sm:grid-cols-2">
+						@TextField("occurred_at", t(ctx, "متى حدث؟"), d.V.OccurredAt, true, d.Errors, templ.Attributes{"type": "datetime-local"})
+						@TextField("location", t(ctx, "أين بالتحديد؟"), d.V.Location, false, d.Errors, templ.Attributes{"maxlength": "200", "placeholder": t(ctx, "مثال: سطح المبنى 3، غرفة المضخات")})
+					</div>
+				}
+				<p class="card p-4 text-sm text-ink-80" x-show="!chosen">{ t(ctx, "اختر نوع البلاغ لتظهر بقية الأسئلة.") }</p>
+				<div class="space-y-3" x-show="chosen" x-cloak>
+					@incidentSection("2", t(ctx, "ماذا حدث؟"), t(ctx, "اختر أقرب وصف، ثم اكتب ما حدث بجملة أو جملتين.")) {
+						@chipGroup("event_type", t(ctx, "نوع الحدث"), labelOptions(domain.IncidentEventOrder, domain.IncidentEventLabels), d.V.EventType, true, d.Errors, "grid-cols-2 sm:grid-cols-3", nil)
+						<div>
+							<label class="label" for="f_description">{ t(ctx, "وصف ما حدث") } <span class="text-gold">*</span></label>
+							<textarea
+								class="input"
+								id="f_description"
+								name="description"
+								rows="3"
+								maxlength="2000"
+								placeholder={ t(ctx, "مثال: سقط مفتاح ربط من السقالة بجانب فني يعمل في الأسفل") }
+								if _, bad := d.Errors["description"]; bad {
+									aria-invalid="true"
+									aria-describedby="description-error"
+								}
+							>{ d.V.Description }</textarea>
+							@FieldError(d.Errors, "description")
+						</div>
+						if d.isNew() {
+							<div>
+								<label class="label" for="inc_photos">{ t(ctx, "صور (اختياري)") }</label>
+								<input class="input py-1.5" type="file" id="inc_photos" name="photos" accept="image/*" multiple capture="environment"/>
+								<p class="mt-1 text-xs text-ink-60">{ t(ctx, "صوّر المكان والسبب إن أمكن، بدون وجوه الأشخاص.") }</p>
+							</div>
+						}
+					}
+					<div x-show="isNearMiss">
+						@incidentSection("3", t(ctx, "ما مدى خطورته؟"), t(ctx, "فكّر فيما كان يمكن أن يحدث لو لم يحالفنا الحظ.")) {
+							@chipGroup("potential_severity", t(ctx, "أسوأ نتيجة كان يمكن أن تحدث"), labelOptions(domain.PotentialSeverityOrder, domain.PotentialSeverityLabels), d.V.PotentialSeverity, true, d.Errors, "grid-cols-1 sm:grid-cols-3", templ.Attributes{"x-on:change": "pickSeverity"})
+							@chipGroup("likelihood", t(ctx, "احتمال أن يتكرر"), labelOptions(domain.LikelihoodOrder, domain.LikelihoodLabels), d.V.Likelihood, true, d.Errors, "grid-cols-3", templ.Attributes{"x-on:change": "pickLikelihood"})
+							<p class="text-sm" x-show="riskText">
+								{ t(ctx, "التقييم:") }
+								<span class="pill border border-fail text-fail" x-show="riskHigh" x-text="riskText"></span>
+								<span class="pill bg-gold-20 text-ink" x-show="riskMedium" x-text="riskText"></span>
+								<span class="pill bg-ink-5 text-ink-80" x-show="riskLow" x-text="riskText"></span>
+							</p>
+						}
+					</div>
+					<div x-show="isLTA">
+						@incidentSection("3", t(ctx, "المصاب والإصابة"), t(ctx, "ما تعرفه الآن يكفي. يمكن إكمال أيام الغياب لاحقاً.")) {
+							<div class="grid gap-4 sm:grid-cols-2">
+								@TextField("person_name", t(ctx, "اسم المصاب"), d.V.PersonName, true, d.Errors, templ.Attributes{"maxlength": "120", "autocomplete": "off"})
+								@TextField("job_title", t(ctx, "المهنة"), d.V.JobTitle, false, d.Errors, templ.Attributes{"maxlength": "80", "placeholder": t(ctx, "مثال: فني كهرباء")})
+							</div>
+							@chipGroup("employer", t(ctx, "يعمل لدى"), labelOptions(domain.EmployerOrder, domain.EmployerLabels), d.V.Employer, true, d.Errors, "grid-cols-3", nil)
+							@chipGroup("injury_type", t(ctx, "نوع الإصابة"), labelOptions(domain.InjuryOrder, domain.InjuryLabels), d.V.InjuryType, true, d.Errors, "grid-cols-2 sm:grid-cols-3", nil)
+							@chipGroup("body_part", t(ctx, "موضع الإصابة"), labelOptions(domain.BodyPartOrder, domain.BodyPartLabels), d.V.BodyPart, true, d.Errors, "grid-cols-2 sm:grid-cols-4", nil)
+							@chipGroup("treatment", t(ctx, "العلاج"), labelOptions(domain.TreatmentOrder, domain.TreatmentLabels), d.V.Treatment, true, d.Errors, "grid-cols-1 sm:grid-cols-3", nil)
+							<div class="grid gap-4 sm:grid-cols-2">
+								<div>
+									@TextField("days_lost", t(ctx, "أيام الغياب عن العمل"), d.V.DaysLost, false, d.Errors, templ.Attributes{"type": "text", "inputmode": "numeric", "maxlength": "3"})
+									<p class="mt-1 text-xs text-ink-60">{ t(ctx, "أيام تقويمية بعد يوم الإصابة، بحد أقصى 180. اتركه فارغاً إن لم يُعرف بعد.") }</p>
+								</div>
+								@TextField("return_date", t(ctx, "تاريخ العودة للعمل"), d.V.ReturnDate, false, d.Errors, templ.Attributes{"type": "date"})
+							</div>
+						}
+					</div>
+					@incidentSection("4", t(ctx, "ماذا فعلتم؟ ولماذا حدث؟"), "") {
+						@chipGroup("work_stopped", t(ctx, "هل أُوقف العمل؟"), []Option{{"yes", "نعم، أُوقف"}, {"no", "لا، استمر"}}, d.V.WorkStopped, true, d.Errors, "grid-cols-2", nil)
+						@TextArea("immediate_action", t(ctx, "الإجراء الفوري (اختياري)"), d.V.ImmediateAction, 2, d.Errors)
+						@chipChecks("factors", t(ctx, "ما الذي ساهم في حدوثه؟ (اختر كل ما ينطبق)"), labelOptions(domain.IncidentFactorOrder, domain.IncidentFactorLabels), d.V.Factors, d.Errors, "grid-cols-1 sm:grid-cols-2")
+						@TextField("witnesses", t(ctx, "الشهود (اختياري)"), d.V.Witnesses, false, d.Errors, templ.Attributes{"maxlength": "300"})
+					}
+				</div>
+				<div class="grid gap-2 sm:grid-cols-[1fr_auto] pt-1">
+					<button type="submit" class="btn btn-gold btn-lg">{ t(ctx, "حفظ البلاغ") }</button>
+					if d.InspectionID != 0 {
+						<a href={ u("/inspections/%d", d.InspectionID) } class="btn btn-ghost btn-lg">{ t(ctx, "إلغاء والعودة للفحص") }</a>
+					} else if d.isNew() {
+						<a href={ u("/work-orders/%d", d.WorkOrderID) } class="btn btn-ghost btn-lg">{ t(ctx, "إلغاء") }</a>
+					} else {
+						<a href={ u("/incidents/%d", d.IncidentID) } class="btn btn-ghost btn-lg">{ t(ctx, "إلغاء") }</a>
+					}
+				</div>
+			</form>
+		</div>
+	}
+}
+
+// ---------------------------------------------------------------- detail
+
+func incidentLabelList(ctx context.Context, keys []string, labels map[string]string) string {
+	out := ""
+	for i, k := range keys {
+		if i > 0 {
+			out += "، "
+		}
+		out += t(ctx, domain.Label(labels, k))
+	}
+	return out
+}
+
+func yesNo(ctx context.Context, b bool) string {
+	if b {
+		return t(ctx, "نعم")
+	}
+	return t(ctx, "لا")
+}
+
+templ IncidentShow(d IncidentShowData) {
+	@App(t(ctx, "بلاغ ") + d.N.Ref) {
+		<div class="mb-4 text-sm">
+			if !appctx.IsContractor(ctx) {
+				<a href="/incidents" class="text-ink-80 hover:text-ink">{ t(ctx, "السلامة") }</a>
+				<span class="text-ink-30 mx-1">/</span>
+			}
+			<a href={ u("/work-orders/%d", d.N.WorkOrderID) } class="text-ink-80 hover:text-ink num">{ d.N.WoRef }</a>
+		</div>
+		<div class="grid gap-5 lg:grid-cols-3">
+			<section class="lg:col-span-2 space-y-5">
+				<div class="card p-5">
+					<div class="flex flex-wrap items-center gap-2 mb-4">
+						<h1 class="text-lg font-semibold num">{ d.N.Ref }</h1>
+						@IncidentKindPill(string(d.N.Kind))
+						@IncidentStatusPill(string(d.N.Status))
+						@RiskPill(d.N.Risk)
+						if appctx.CanEdit(ctx) && d.N.Status != gen.IncidentStatusClosed {
+							<a href={ u("/incidents/%d/edit", d.N.ID) } class="btn btn-outline ms-auto">{ t(ctx, "تعديل البلاغ") }</a>
+						}
+					</div>
+					<dl class="grid gap-4 grid-cols-2 md:grid-cols-3 text-sm">
+						@Fact(t(ctx, "وقت الحادث")) {
+							<span class="num">{ dateTime(d.N.OccurredAt) }</span>
+						}
+						@Fact(t(ctx, "الموقع")) {
+							{ nm(ctx, d.N.SiteName, d.N.SiteNameEn) }
+							if d.N.Location != "" {
+								<span class="block text-ink-80 font-normal">{ d.N.Location }</span>
+							}
+						}
+						@Fact(t(ctx, "نوع الحدث")) {
+							{ t(ctx, domain.Label(domain.IncidentEventLabels, d.N.EventType)) }
+						}
+						@Fact(t(ctx, "المقاول")) {
+							{ orDash(nm(ctx, d.N.ContractorName, d.N.ContractorNameEn)) }
+						}
+						@Fact(t(ctx, "أُبلغ عنه من")) {
+							if d.N.Stage != nil {
+								@StagePill(string(*d.N.Stage))
+							} else {
+								{ t(ctx, "صفحة أمر العمل") }
+							}
+						}
+						@Fact(t(ctx, "سجّله")) {
+							{ orDash(d.N.ReportedByName) }
+						}
+						<div class="col-span-2 md:col-span-3">
+							@Fact(t(ctx, "ماذا حدث")) {
+								<span class="font-normal whitespace-pre-line">{ d.N.Description }</span>
+							}
+						</div>
+					</dl>
+				</div>
+				if d.N.Kind == gen.IncidentKindLta {
+					<div class="card p-5">
+						<h2 class="font-semibold mb-3">{ t(ctx, "المصاب والإصابة") }</h2>
+						<dl class="grid gap-4 grid-cols-2 md:grid-cols-3 text-sm">
+							@Fact(t(ctx, "اسم المصاب")) {
+								{ d.N.PersonName }
+								if d.N.JobTitle != "" {
+									<span class="block text-ink-80 font-normal">{ d.N.JobTitle }</span>
+								}
+							}
+							@Fact(t(ctx, "يعمل لدى")) {
+								{ t(ctx, domain.Label(domain.EmployerLabels, d.N.Employer)) }
+							}
+							@Fact(t(ctx, "نوع الإصابة")) {
+								{ t(ctx, domain.Label(domain.InjuryLabels, d.N.InjuryType)) }
+							}
+							@Fact(t(ctx, "موضع الإصابة")) {
+								{ t(ctx, domain.Label(domain.BodyPartLabels, d.N.BodyPart)) }
+							}
+							@Fact(t(ctx, "العلاج")) {
+								{ t(ctx, domain.Label(domain.TreatmentLabels, d.N.Treatment)) }
+							}
+							@Fact(t(ctx, "أيام الغياب")) {
+								if d.N.DaysLost != nil {
+									{ count(ctx, int(*d.N.DaysLost), domain.NounDay) }
+								} else {
+									<span class="text-ink-60 font-normal">{ t(ctx, "لم تُحدّد بعد") }</span>
+								}
+							}
+							if d.N.ReturnDate != nil {
+								@Fact(t(ctx, "العودة للعمل")) {
+									@DateText(d.N.ReturnDate)
+								}
+							}
+						</dl>
+					</div>
+				} else {
+					<div class="card p-5">
+						<h2 class="font-semibold mb-3">{ t(ctx, "تقييم الخطورة") }</h2>
+						<dl class="grid gap-4 grid-cols-2 md:grid-cols-3 text-sm">
+							@Fact(t(ctx, "أسوأ نتيجة محتملة")) {
+								{ t(ctx, domain.Label(domain.PotentialSeverityLabels, d.N.PotentialSeverity)) }
+							}
+							@Fact(t(ctx, "احتمال التكرار")) {
+								{ t(ctx, domain.Label(domain.LikelihoodLabels, d.N.Likelihood)) }
+							}
+							@Fact(t(ctx, "التقييم")) {
+								@RiskPill(d.N.Risk)
+							}
+						</dl>
+					</div>
+				}
+				<div class="card p-5">
+					<h2 class="font-semibold mb-3">{ t(ctx, "الاستجابة والأسباب") }</h2>
+					<dl class="grid gap-4 sm:grid-cols-2 text-sm">
+						@Fact(t(ctx, "أُوقف العمل")) {
+							{ yesNo(ctx, d.N.WorkStopped) }
+						}
+						@Fact(t(ctx, "الشهود")) {
+							{ orDash(d.N.Witnesses) }
+						}
+						<div class="sm:col-span-2">
+							@Fact(t(ctx, "الإجراء الفوري")) {
+								{ orDash(d.N.ImmediateAction) }
+							}
+						</div>
+						<div class="sm:col-span-2">
+							@Fact(t(ctx, "العوامل المساهمة")) {
+								{ orDash(incidentLabelList(ctx, d.N.Factors, domain.IncidentFactorLabels)) }
+							}
+						</div>
+					</dl>
+				</div>
+				@incidentPhotos(d)
+				@incidentActions(d)
+			</section>
+			<aside class="space-y-5">
+				@incidentInvestigation(d)
+				if d.CanDelete {
+					<div class="card p-5" x-data="confirmAction">
+						<button type="button" class="btn btn-ghost text-fail px-2" x-on:click="ask" x-show="!asking">{ t(ctx, "حذف البلاغ") }</button>
+						<form method="post" action={ u("/incidents/%d/delete", d.N.ID) } x-show="asking" x-cloak class="space-y-2">
+							<p class="text-sm">{ t(ctx, "حذف نهائي؟ استخدم الحذف فقط للبلاغات المسجلة بالخطأ.") }</p>
+							<div class="flex gap-2">
+								<button type="submit" class="btn btn-danger">{ t(ctx, "حذف") }</button>
+								<button type="button" class="btn btn-ghost" x-on:click="cancel">{ t(ctx, "تراجع") }</button>
+							</div>
+						</form>
+					</div>
+				}
+			</aside>
+		</div>
+		<p class="mt-4 text-xs text-ink-60">
+			{ t(ctx, "سُجّل ") + dateTime(d.N.CreatedAt) }
+			if d.N.InspectionID != nil {
+				· <a class="underline" href={ u("/inspections/%d", *d.N.InspectionID) }>{ t(ctx, "عرض الفحص") }</a>
+			}
+		</p>
+	}
+}
+
+templ incidentPhotos(d IncidentShowData) {
+	<div class="card p-5">
+		<h2 class="font-semibold mb-3">{ t(ctx, "الصور") }</h2>
+		if len(d.Photos) == 0 {
+			<p class="text-sm text-ink-60">{ t(ctx, "لا توجد صور.") }</p>
+		} else {
+			<div class="flex flex-wrap gap-3">
+				for _, p := range d.Photos {
+					<a href={ u("/attachments/%d", p.ID) } target="_blank" rel="noopener">
+						<img src={ path("/attachments/%d", p.ID) } alt={ p.Filename } loading="lazy" class="size-24 rounded-lg object-cover border border-ink-10"/>
+					</a>
+				}
+			</div>
+		}
+		if appctx.CanEdit(ctx) && d.N.Status != gen.IncidentStatusClosed {
+			<form method="post" action={ u("/incidents/%d/photos", d.N.ID) } enctype="multipart/form-data" class="mt-4 flex flex-wrap items-end gap-2">
+				<div>
+					<label class="label" for="inc_more_photos">{ t(ctx, "إضافة صور") }</label>
+					<input class="input py-1.5" type="file" id="inc_more_photos" name="photos" accept="image/*" multiple capture="environment"/>
+				</div>
+				<button type="submit" class="btn btn-outline">{ t(ctx, "رفع") }</button>
+			</form>
+		}
+		@FieldError(d.Errors, "photos")
+	</div>
+}
+
+templ incidentActions(d IncidentShowData) {
+	<div class="card p-5" id="actions">
+		<h2 class="font-semibold">{ t(ctx, "الإجراءات التصحيحية") }</h2>
+		<p class="text-sm text-ink-80 mt-1">{ t(ctx, "كل إجراء يُسجَّل كملاحظة على أمر العمل ويُتابع حتى الإغلاق مثل باقي الملاحظات.") }</p>
+		if len(d.Actions) > 0 {
+			<ul class="mt-3 divide-y divide-ink-10 rounded-lg border border-ink-10">
+				for _, f := range d.Actions {
+					<li class="flex flex-wrap items-center gap-2 px-3 py-2.5">
+						@FindingStatusPill(string(f.Status), f.DueDate != nil && f.Status != gen.FindingStatusClosed && isoDate(f.DueDate) < today())
+						<a class="min-w-0 flex-1 underline decoration-gold-50 underline-offset-4 hover:decoration-gold" href={ u("/findings/%d/edit", f.ID) }>{ f.CorrectiveAction }</a>
+						if f.DueDate != nil {
+							<span class="text-xs num text-ink-80">{ dmy(*f.DueDate) }</span>
+						}
+					</li>
+				}
+			</ul>
+		}
+		if appctx.CanEdit(ctx) && d.N.Status != gen.IncidentStatusClosed {
+			<div x-data="disclosure" data-open={ tern(hasAny(d.Errors, "action_description", "corrective_action", "due_date", "owner"), "true", "false") } class="mt-3">
+				<button type="button" class="btn btn-outline" x-on:click="toggle" x-show="!open">{ t(ctx, "＋ إضافة إجراء تصحيحي") }</button>
+				<form method="post" action={ u("/incidents/%d/actions", d.N.ID) } class="space-y-3 rounded-lg border border-ink-10 p-4" x-show="open" x-cloak novalidate>
+					@TextArea("action_description", t(ctx, "ما المشكلة التي يجب معالجتها؟"), d.Act.Description, 2, d.Errors)
+					@TextArea("corrective_action", t(ctx, "الإجراء التصحيحي المطلوب"), d.Act.Action, 2, d.Errors)
+					<div class="grid gap-4 sm:grid-cols-2">
+						@TextField("owner", t(ctx, "مسؤول المعالجة"), d.Act.Owner, false, d.Errors, templ.Attributes{"maxlength": "80"})
+						@TextField("due_date", t(ctx, "تاريخ الإغلاق المستهدف"), d.Act.DueDate, false, d.Errors, templ.Attributes{"type": "date"})
+					</div>
+					<div class="flex gap-2">
+						<button type="submit" class="btn btn-primary">{ t(ctx, "إضافة الإجراء") }</button>
+						<button type="button" class="btn btn-ghost" x-on:click="close">{ t(ctx, "إلغاء") }</button>
+					</div>
+				</form>
+			</div>
+		}
+	</div>
+}
+
+func hasAny(m map[string]string, keys ...string) bool {
+	for _, k := range keys {
+		if _, ok := m[k]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+templ incidentInvestigation(d IncidentShowData) {
+	<section class="card p-5 border-t-4 border-t-sky">
+		<h2 class="font-semibold">{ t(ctx, "التحقيق والإغلاق") }</h2>
+		if appctx.CanEdit(ctx) {
+			<p class="text-xs text-ink-80 mt-1 mb-3">{ t(ctx, "حدّد السبب الجذري، ثم أغلق البلاغ عند تنفيذ الإجراءات التصحيحية.") }</p>
+			<form method="post" action={ u("/incidents/%d/status", d.N.ID) } class="space-y-3" novalidate>
+				@SelectField("status", t(ctx, "الحالة"), d.Inv.Status, labelOptions(domain.IncidentStatusOrder, domain.IncidentStatusLabels), "", true, d.Errors)
+				@SelectField("root_cause_category", t(ctx, "السبب الجذري"), d.Inv.RootCauseCategory, rootCauseOptions(), "—", false, d.Errors)
+				@TextArea("root_cause", t(ctx, "تحليل السبب الجذري"), d.Inv.RootCause, 3, d.Errors)
+				if d.N.Kind == gen.IncidentKindLta {
+					@TextField("days_lost", t(ctx, "أيام الغياب عن العمل"), d.Inv.DaysLost, false, d.Errors, templ.Attributes{"type": "text", "inputmode": "numeric", "maxlength": "3"})
+					@TextField("return_date", t(ctx, "تاريخ العودة للعمل"), d.Inv.ReturnDate, false, d.Errors, templ.Attributes{"type": "date"})
+				}
+				@TextArea("closure_note", t(ctx, "الدروس المستفادة / ملاحظة الإغلاق"), d.Inv.ClosureNote, 2, d.Errors)
+				<button type="submit" class="btn btn-gold w-full">{ t(ctx, "حفظ") }</button>
+			</form>
+		} else {
+			<dl class="mt-3 space-y-3 text-sm">
+				@Fact(t(ctx, "السبب الجذري")) {
+					if d.N.RootCauseCategory != nil {
+						{ t(ctx, domain.Label(domain.RootCauseLabels, string(*d.N.RootCauseCategory))) }
+					} else {
+						—
+					}
+					if d.N.RootCause != "" {
+						<span class="block text-ink-80 font-normal">{ d.N.RootCause }</span>
+					}
+				}
+				if d.N.ClosedAt != nil {
+					@Fact(t(ctx, "أُغلق")) {
+						<span class="num">{ dateTime(*d.N.ClosedAt) }</span> — { orDash(d.N.ClosureNote) }
+					}
+				}
+			</dl>
+		}
+	</section>
+}
+
+// ---------------------------------------------------------------- work order card and inspection gate
+
+// IncidentsCard lists a work order's incident reports with a report button.
+templ IncidentsCard(woID int64, rows []gen.Incident) {
+	<div class="card p-5">
+		<div class="flex items-center gap-2">
+			<h2 class="font-semibold">{ t(ctx, "السلامة") }</h2>
+			if len(rows) > 0 {
+				<span class="text-ink-60 text-sm num">{ itoa(len(rows)) }</span>
+			}
+			if appctx.CanEdit(ctx) {
+				<a href={ u("/work-orders/%d/incidents/new", woID) } class="btn btn-outline ms-auto">{ t(ctx, "الإبلاغ عن حادث") }</a>
+			}
+		</div>
+		if len(rows) == 0 {
+			<p class="mt-2 text-sm text-ink-60">{ t(ctx, "لا توجد بلاغات حوادث. أبلغ عن أي حادث وشيك أو إصابة، فالبلاغ يساعد على منع التكرار.") }</p>
+		} else {
+			<ul class="mt-3 space-y-2">
+				for _, n := range rows {
+					<li>
+						<a href={ u("/incidents/%d", n.ID) } class="block rounded-lg border border-ink-10 p-3 hover:bg-gold-10">
+							<span class="flex flex-wrap items-center gap-2">
+								@IncidentKindPill(string(n.Kind))
+								@IncidentStatusPill(string(n.Status))
+								<span class="text-xs text-ink-60 num ms-auto">{ dateTime(n.OccurredAt) }</span>
+							</span>
+							<span class="mt-1 block text-sm">{ t(ctx, domain.Label(domain.IncidentEventLabels, n.EventType)) } — { clipText(n.Description, 90) }</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}
+
+// IncidentGate asks "did anything happen?" in the inspection review. It is
+// optional and never blocks submitting.
+templ IncidentGate(woID, inspectionID int64, rows []gen.Incident) {
+	<section class="rounded-lg border border-ink-10 p-4" x-data="incidentGate">
+		<h3 class="font-semibold">{ t(ctx, "هل وقع حادث أو حادث وشيك أثناء العمل؟") }</h3>
+		<p class="text-xs text-ink-60 mt-0.5">{ t(ctx, "اختياري — لا يؤثر على النتيجة.") }</p>
+		if len(rows) > 0 {
+			<ul class="mt-3 space-y-2">
+				for _, n := range rows {
+					<li class="flex flex-wrap items-center gap-2 text-sm">
+						@IncidentKindPill(string(n.Kind))
+						<a class="underline decoration-gold-50 underline-offset-4 num" href={ u("/incidents/%d", n.ID) }>{ n.Ref }</a>
+						<span class="text-ink-80">{ t(ctx, domain.Label(domain.IncidentEventLabels, n.EventType)) }</span>
+					</li>
+				}
+			</ul>
+		}
+		<div class="mt-3 grid grid-cols-2 gap-2">
+			<button type="button" class="btn btn-outline btn-lg" x-on:click="no" x-bind:aria-pressed="!open">
+				if len(rows) > 0 {
+					{ t(ctx, "لا يوجد غيرها") }
+				} else {
+					{ t(ctx, "لا") }
+				}
+			</button>
+			<button type="button" class="btn btn-outline btn-lg" x-on:click="yes" x-bind:aria-pressed="open">{ t(ctx, "نعم، أبلغ عن حادث") }</button>
+		</div>
+		<div x-show="open" x-cloak class="mt-3">
+			<div x-show="!offline" class="grid gap-2 sm:grid-cols-2">
+				for _, k := range domain.IncidentKindOrder {
+					<a href={ templ.URL(path("/work-orders/%d/incidents/new?inspection=%d&kind=%s", woID, inspectionID, k)) } class="btn btn-primary btn-lg">{ t(ctx, domain.IncidentKindLabels[k]) }</a>
+				}
+			</div>
+			<p x-show="offline" class="text-sm text-fail">{ t(ctx, "يلزم اتصال بالإنترنت لحفظ البلاغ. أكمل الفحص الآن، وأبلغ لاحقاً من صفحة أمر العمل.") }</p>
+		</div>
+	</section>
+}
+
+// ---------------------------------------------------------------- list
+
+templ IncidentsPage(d IncidentsListData) {
+	@App(t(ctx, "السلامة")) {
+		@PageHeader(t(ctx, "السلامة: الحوادث الوشيكة والإصابات"), t(ctx, "بلاغات اختيارية بلا لوم، للتعلّم ومنع التكرار. لا تغيّر نتائج الفحوصات.")) {
+			<a href="/incidents" class="btn btn-ghost">{ t(ctx, "إعادة ضبط الفلاتر") }</a>
+		}
+		<form
+			class="card p-3 mb-4 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 items-end gap-3"
+			method="get"
+			action="/incidents"
+			hx-get="/incidents"
+			hx-trigger="change, input from:#flt_iq delay:350ms"
+			hx-target="#incidents-results"
+			hx-select="#incidents-results"
+			hx-swap="outerHTML"
+			hx-push-url="true"
+		>
+			<div class="col-span-2 min-w-0">
+				<label class="label" for="flt_iq">{ t(ctx, "بحث") }</label>
+				<input class="input h-9" type="search" id="flt_iq" name="q" value={ d.Query.Get("q") } placeholder={ t(ctx, "رقم البلاغ، رقم أمر العمل، الوصف…") }/>
+			</div>
+			@FilterSelect("kind", t(ctx, "النوع"), d.Query.Get("kind"), labelOptions(domain.IncidentKindOrder, domain.IncidentKindLabels))
+			@FilterSelect("status", t(ctx, "الحالة"), d.Query.Get("status"), append([]Option{{"open", "غير المغلقة"}}, labelOptions(domain.IncidentStatusOrder, domain.IncidentStatusLabels)...))
+			@FilterSelect("site", t(ctx, "الموقع"), d.Query.Get("site"), d.Sites)
+			if !appctx.IsContractor(ctx) {
+				@FilterSelect("contractor", t(ctx, "المقاول"), d.Query.Get("contractor"), d.Contractors)
+			}
+			<div class="min-w-0">
+				<label class="label" for="flt_ifrom">{ t(ctx, "من") }</label>
+				<input class="input h-9" type="date" id="flt_ifrom" name="from" value={ d.Query.Get("from") }/>
+			</div>
+			<div class="min-w-0">
+				<label class="label" for="flt_ito">{ t(ctx, "إلى") }</label>
+				<input class="input h-9" type="date" id="flt_ito" name="to" value={ d.Query.Get("to") }/>
+			</div>
+			<noscript><button class="btn btn-primary">{ t(ctx, "تطبيق") }</button></noscript>
+		</form>
+		<div id="incidents-results" class="card overflow-hidden">
+			if len(d.Rows) == 0 {
+				@EmptyState(t(ctx, "لا توجد بلاغات ضمن هذا العرض"), t(ctx, "يُبلَّغ عن الحادث من صفحة أمر العمل أو من مراجعة الفحص."))
+			} else {
+				<div class="px-3 py-2.5 border-b border-ink-10 text-xs text-ink-80">{ count(ctx, len(d.Rows), domain.NounIncident) }</div>
+				<div class="overflow-x-auto">
+					<table class="table">
+						<thead>
+							<tr>
+								<th>{ t(ctx, "البلاغ") }</th>
+								<th>{ t(ctx, "النوع") }</th>
+								<th>{ t(ctx, "وقت الحادث") }</th>
+								<th>{ t(ctx, "أمر العمل") }</th>
+								<th>{ t(ctx, "الموقع") }</th>
+								if !appctx.IsContractor(ctx) {
+									<th>{ t(ctx, "المقاول") }</th>
+								}
+								<th>{ t(ctx, "ماذا حدث") }</th>
+								<th>{ t(ctx, "الحالة") }</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, n := range d.Rows {
+								<tr>
+									<td><a class="num font-medium underline decoration-gold-50 underline-offset-4 hover:decoration-gold" href={ u("/incidents/%d", n.ID) }>{ n.Ref }</a></td>
+									<td>
+										<span class="flex flex-wrap gap-1">
+											@IncidentKindPill(string(n.Kind))
+											@RiskPill(n.Risk)
+										</span>
+									</td>
+									<td class="num whitespace-nowrap">{ dateTime(n.OccurredAt) }</td>
+									<td><a class="num underline decoration-gold-50 underline-offset-4" href={ u("/work-orders/%d", n.WorkOrderID) }>{ n.WoRef }</a></td>
+									<td>{ nm(ctx, n.SiteName, n.SiteNameEn) }</td>
+									if !appctx.IsContractor(ctx) {
+										<td>{ orDash(nm(ctx, n.ContractorName, n.ContractorNameEn)) }</td>
+									}
+									<td class="min-w-48">{ t(ctx, domain.Label(domain.IncidentEventLabels, n.EventType)) }</td>
+									<td>
+										@IncidentStatusPill(string(n.Status))
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	}
+}

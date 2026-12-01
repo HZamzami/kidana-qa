@@ -286,6 +286,7 @@ type WOShowData struct {
 	Sign        SignForm        // quality-approval form values and errors
 	CanApprove  bool            // admin, accepted, not yet approved
 	HasSavedSig bool
+	Incidents   []gen.Incident // safety reports (near miss / LTA)
 }
 
 // pin is the work order's own pin, else its asset's; fromAsset tells which.
@@ -488,6 +489,7 @@ templ WorkOrderShow(d WOShowData) {
 					</div>
 					@FindingsCards(d.Findings, d.Today)
 				</div>
+				@IncidentsCard(d.WO.ID, d.Incidents)
 				if !appctx.IsContractor(ctx) {
 					<details class="card p-4">
 						<summary class="font-semibold text-sm cursor-pointer">{ t(ctx, "السجل") } <span class="text-ink-60 font-normal num">{ itoa(len(d.History)) }</span></summary>

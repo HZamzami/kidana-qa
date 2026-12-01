@@ -214,6 +214,34 @@
   @apply border-ink-60 bg-ink-5 text-ink;
 }
 
+/* Choice chips: radio or checkbox inputs shown as large tap targets (incident
+   form and other one-tap choices). Checked = gold outline on a gold tint. */
+.chip {
+  position: relative;
+}
+.chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.chip > span {
+  @apply flex items-center justify-center gap-1.5 rounded-xl border-2 border-ink-10 bg-white px-3 py-2 text-sm font-medium
+    text-ink-80 text-center transition-colors cursor-pointer select-none min-h-11 h-full;
+}
+.chip input:focus-visible + span {
+  @apply outline-2 outline-offset-2 outline-sky;
+}
+.chip input:checked + span {
+  @apply border-gold bg-gold-10 text-ink;
+}
+.chip-group[aria-invalid="true"] .chip > span {
+  @apply border-fail-20;
+}
+/* Big two-way choice tile with a title and a plain-language hint. */
+.tile > span {
+  @apply flex-col items-start justify-start text-start gap-1 p-4 min-h-20;
+}
+
 /* Work order print record: on screen each work order is an A4 sheet; in print
    each one starts a new page. Type is set in pt so the PDF matches paper. */
 .print-root {
@@ -346,4 +374,9 @@
   .sheet-landscape {
     min-height: 0;
   }
+}
+
+/* Two-way answer buttons (e.g. "did anything happen?"): the chosen one is gold. */
+.btn[aria-pressed="true"] {
+  @apply border-gold bg-gold-10 text-ink;
 }

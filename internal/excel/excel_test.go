@@ -96,13 +96,14 @@ func TestReportBuilds(t *testing.T) {
 		Rows:       []InspectionExport{{Ref: "WO-1", Stage: "after", Score: 90, Passed: true, Ratings: map[string]domain.Rating{"A1": "C"}}},
 		Criteria:   []CriterionColumn{{"A1", "جودة"}},
 		Findings:   []FindingExport{{ID: 1, Ref: "WO-1", DueDate: &due, CreatedAt: due}},
+		Incidents:  []IncidentExport{{Ref: "INC-2026-0001", Kind: "lta", Event: "cut", OccurredAt: due}},
 		Checklists: []ChecklistExport{{Stage: "after", Name: "فحص", Version: 1, Criteria: []CriterionExport{{Code: "A1", Label: "جودة", Weight: 100}}}},
 		Logo:       png1x1,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := f.GetSheetList(); len(got) != 4 || got[3] != "المعايير" {
+	if got := f.GetSheetList(); len(got) != 5 || got[3] != "السلامة" || got[4] != "المعايير" {
 		t.Fatalf("sheets = %v", got)
 	}
 	if pics, err := f.GetPictures("ملخص", "A1"); err != nil || len(pics) != 1 {

@@ -20,6 +20,7 @@ type InspectionData struct {
 	Editable     bool   // draft and the user may edit
 	CriteriaJSON string // for the Alpine live score
 	Today        string
+	Incidents    []gen.Incident // safety reports filed from this inspection
 
 	// Sign-off
 	Signatures  []gen.Signature                   // all of this inspection's, newest first
@@ -459,6 +460,9 @@ templ ReviewBody(d InspectionData) {
 				<p class="text-xs text-ink-60 mt-1">{ t(ctx, "إضافة إلى ") + count(ctx, n, domain.NounFinding) + t(ctx, " على البنود.") }</p>
 			}
 		</div>
+		<div class="mt-4">
+			@IncidentGate(d.WO.ID, d.I.ID, d.Incidents)
+		</div>
 		if len(d.Errors) > 0 {
 			<div role="alert" class="mt-4 rounded-lg bg-fail-10 border border-fail-20 text-fail text-sm px-3 py-2">
 				<strong>{ t(ctx, "لا يمكن الإرسال بعد:") }</strong>
@@ -607,6 +611,21 @@ templ inspectionSummary(d InspectionData) {
 		<section class="card p-4 mt-4">
 			<h2 class="font-semibold mb-2">{ t(ctx, "صور عامة") }</h2>
 			@PhotoStrip(d.I.ID, nil, d.generalPhotos(), false)
+		</section>
+	}
+	if len(d.Incidents) > 0 {
+		<section class="card p-4 mt-4">
+			<h2 class="font-semibold mb-2">{ t(ctx, "بلاغات السلامة") }</h2>
+			<ul class="space-y-2">
+				for _, n := range d.Incidents {
+					<li class="flex flex-wrap items-center gap-2 text-sm">
+						@IncidentKindPill(string(n.Kind))
+						@IncidentStatusPill(string(n.Status))
+						<a class="underline decoration-gold-50 underline-offset-4 num" href={ u("/incidents/%d", n.ID) }>{ n.Ref }</a>
+						<span class="text-ink-80">{ t(ctx, domain.Label(domain.IncidentEventLabels, n.EventType)) }</span>
+					</li>
+				}
+			</ul>
 		</section>
 	}
 	<section class="mt-4">

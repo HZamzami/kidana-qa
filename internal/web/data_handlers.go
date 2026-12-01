@@ -182,6 +182,31 @@ func (s *Server) exportExcel(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	incs, err := s.q.ListIncidents(ctx, gen.ListIncidentsParams{})
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	lang := appctx.Lang(ctx)
+	incidents := make([]excel.IncidentExport, 0, len(incs))
+	for _, n := range incs {
+		e := excel.IncidentExport{
+			Ref: n.Ref, WoRef: n.WoRef, Site: i18n.Pick(lang, n.SiteName, n.SiteNameEn), Contractor: i18n.Pick(lang, n.ContractorName, n.ContractorNameEn),
+			Kind: string(n.Kind), Status: string(n.Status), Event: n.EventType, Description: n.Description, Risk: n.Risk,
+			PersonName: n.PersonName, Injury: n.InjuryType, BodyPart: n.BodyPart, Treatment: n.Treatment,
+			OccurredAt: n.OccurredAt, DaysLost: n.DaysLost, WorkStopped: n.WorkStopped,
+		}
+		if n.RootCauseCategory != nil {
+			e.RootCause = string(*n.RootCauseCategory)
+		}
+		for i, k := range n.Factors {
+			if i > 0 {
+				e.Factors += "، "
+			}
+			e.Factors += i18n.T(lang, domain.Label(domain.IncidentFactorLabels, k))
+		}
+		incidents = append(incidents, e)
+	}
 	checklists, err := s.activeChecklists(ctx)
 	if err != nil {
 		s.serverError(w, r, err)
@@ -190,7 +215,7 @@ func (s *Server) exportExcel(w http.ResponseWriter, r *http.Request) {
 	logo, _ := webassets.Static.ReadFile("static/img/kidana-logo.png")
 	book, err := excel.Report(excel.ReportInput{
 		Scope: s.describeScope(ctx, sc), Summary: rep.Summary, Insights: domain.InsightsIn(appctx.Lang(ctx), rep.Summary),
-		Rows: rows, Criteria: crits, Findings: findings, Checklists: checklists, Logo: logo, Lang: appctx.Lang(ctx),
+		Rows: rows, Criteria: crits, Findings: findings, Incidents: incidents, Checklists: checklists, Logo: logo, Lang: appctx.Lang(ctx),
 	})
 	if err != nil {
 		s.serverError(w, r, err)

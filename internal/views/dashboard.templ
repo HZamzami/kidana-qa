@@ -72,6 +72,7 @@ templ Dashboard(d DashboardData) {
 		</form>
 		<div id="dash">
 			@dashKPIs(d.S)
+			@safetyStrip(d.S.Safety, "/incidents")
 			<div class="mt-5 grid gap-4 lg:grid-cols-2">
 				if d.F.Stage != "after" {
 					@criteriaCard(domain.StageDuring, d.S.CriteriaFor(domain.StageDuring), d.F.Stage == "during")
@@ -129,6 +130,29 @@ templ dashKPIs(S domain.Summary) {
 		@kpi(t(ctx, "ملاحظات مفتوحة"), itoa(S.Findings.Open), fmt.Sprintf(t(ctx, "متأخرة %d · حرجة %d"), S.Findings.Overdue, S.Findings.OpenCritical), tern(S.Findings.Overdue > 0, "fail", ""))
 		@kpi(t(ctx, "الالتزام بالموعد"), domain.Pct(S.OnTimeRate), t(ctx, "متوسط التأخير ")+avgDelay(S.AvgDelay)+t(ctx, " يوم"), "")
 	</div>
+}
+
+// safetyStrip summarises incident reports under the KPIs. Reports are
+// optional and never part of a score, so they sit apart from the KPI tiles.
+templ safetyStrip(sf domain.SafetySummary, href string) {
+	<a href={ templ.URL(href) } class="card mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 hover:bg-gold-10">
+		<span class="flex items-center gap-2 font-semibold">
+			<span class={ "size-2 rounded-full", templ.KV("bg-fail", sf.LTA > 0 || sf.OpenHighRisk > 0), templ.KV("bg-green", sf.LTA == 0 && sf.OpenHighRisk == 0) }></span>
+			{ t(ctx, "السلامة") }
+		</span>
+		<span class="text-sm">{ t(ctx, "إصابات مضيّعة للوقت: ") }<span class={ "num font-semibold", templ.KV("text-fail", sf.LTA > 0) }>{ itoa(sf.LTA) }</span></span>
+		<span class="text-sm">{ t(ctx, "حوادث وشيكة: ") }<span class="num font-semibold">{ itoa(sf.NearMiss) }</span></span>
+		if sf.OpenHighRisk > 0 {
+			<span class="text-sm text-fail">{ t(ctx, "عالية الخطورة مفتوحة: ") }<span class="num font-semibold">{ itoa(sf.OpenHighRisk) }</span></span>
+		}
+		<span class="text-sm text-ink-80 ms-auto">
+			if sf.DaysSinceLTA < 0 {
+				{ t(ctx, "لا توجد إصابات مسجلة") }
+			} else {
+				{ t(ctx, "منذ آخر إصابة: ") + count(ctx, sf.DaysSinceLTA, domain.NounDay) }
+			}
+		</span>
+	</a>
 }
 
 templ kpi(label, value, sub, tone string) {

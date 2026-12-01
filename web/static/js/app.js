@@ -642,6 +642,49 @@ document.addEventListener("alpine:init", () => {
     ask() { this.asking = true; },
     cancel() { this.asking = false; },
   }));
+
+  // ------------------------------------------------------------------ safety incidents
+  // Report form: shows the near-miss or LTA section for the chosen kind and
+  // previews the near-miss risk (same 3×3 matrix as domain.IncidentRisk).
+  // data-risk-labels holds {low, medium, high} in the page language.
+  Alpine.data("incidentForm", () => ({
+    kind: "", severity: "", likelihood: "", labels: {},
+    init() {
+      const d = this.$el.dataset;
+      this.kind = d.kind || ""; this.severity = d.severity || ""; this.likelihood = d.likelihood || "";
+      try { this.labels = JSON.parse(d.riskLabels || "{}"); } catch { this.labels = {}; }
+    },
+    pickKind(e) { this.kind = e.target.value; },
+    pickSeverity(e) { this.severity = e.target.value; },
+    pickLikelihood(e) { this.likelihood = e.target.value; },
+    get chosen() { return this.kind !== ""; },
+    get isNearMiss() { return this.kind === "near_miss"; },
+    get isLTA() { return this.kind === "lta"; },
+    get risk() {
+      const s = ["minor", "serious", "major"].indexOf(this.severity) + 1;
+      const l = ["unlikely", "possible", "likely"].indexOf(this.likelihood) + 1;
+      if (!s || !l) return "";
+      const n = s * l;
+      return n >= 6 ? "high" : n >= 3 ? "medium" : "low";
+    },
+    get riskText() { return this.labels[this.risk] || ""; },
+    get riskHigh() { return this.risk === "high"; },
+    get riskMedium() { return this.risk === "medium"; },
+    get riskLow() { return this.risk === "low"; },
+  }));
+
+  // "Did anything happen?" in the inspection review: the report form needs a
+  // connection, so offline the link is replaced by a short explanation.
+  Alpine.data("incidentGate", () => ({
+    online: navigator.onLine, open: false,
+    init() {
+      const sync = () => { this.online = navigator.onLine; };
+      window.addEventListener("online", sync); window.addEventListener("offline", sync);
+    },
+    yes() { this.open = true; },
+    no() { this.open = false; },
+    get offline() { return !this.online; },
+  }));
 });
 
 // Arabic-Indic and Persian digits → 0-9 (numbers typed on an Arabic keyboard).
