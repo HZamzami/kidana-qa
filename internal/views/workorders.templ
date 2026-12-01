@@ -1,6 +1,7 @@
 package views
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 
@@ -423,7 +424,51 @@ func (d WOShowData) nextStep() domain.Step {
 			in.Approved = true
 		}
 	}
+	for _, a := range d.Assignments {
+		if a.Stage == gen.InspectionStageDuring && a.Status == gen.AssignmentStatusOpen {
+			in.DuringAssigned, in.DuringAssignee = true, a.AssigneeName
+		}
+	}
 	return domain.NextStep(in)
+}
+
+// stepFor rewords the next step for people who can't take it: a contractor
+// is told what they must do (answer findings) or that nothing is needed from
+// them; a viewer sees who the step is waiting for.
+func (d WOShowData) stepFor(ctx context.Context) domain.Step {
+	st := d.nextStep()
+	if appctx.CanEdit(ctx) || st.Action == "" || st.Action == "approve" {
+		return st
+	}
+	if appctx.IsContractor(ctx) && d.firstOpenFinding() != 0 {
+		st.Title, st.Hint, st.HintArg, st.Action, st.Tone = "ردّ على الملاحظات المفتوحة", "اذكر ما تم وأرفق صورة بعد المعالجة، ثم يتحقق المدقق.", "", "respond", "warn"
+		return st
+	}
+	switch st.Action {
+	case "verify":
+		st.Title = "بانتظار تحقق المدقق من الرد"
+	default:
+		st.Title = "بانتظار فحص المدقق"
+	}
+	st.Hint, st.HintArg, st.Action = "لا يلزمك أي إجراء الآن.", "", ""
+	return st
+}
+
+// firstOpenFinding is the first finding the contractor still has to answer.
+func (d WOShowData) firstOpenFinding() int64 {
+	for _, f := range d.Findings {
+		if f.Status == gen.FindingStatusOpen || f.Status == gen.FindingStatusInProgress {
+			return f.ID
+		}
+	}
+	return 0
+}
+
+func stepHint(ctx context.Context, st domain.Step) string {
+	if st.HintArg != "" {
+		return tf(ctx, st.Hint, st.HintArg)
+	}
+	return t(ctx, st.Hint)
 }
 
 // firstResponded is the first finding waiting for the inspector's check.
@@ -441,7 +486,7 @@ var progressSteps = []string{"أُنشئ", "أثناء التنفيذ", "بعد 
 // nextStepCard is the «الخطوة التالية» banner with a 4-step progress line and
 // the one gold action for whoever can take it.
 templ nextStepCard(d WOShowData) {
-	{{ st := d.nextStep() }}
+	{{ st := d.stepFor(ctx) }}
 	<section
 		class={ "card p-4 sm:p-5 border-s-4",
 			templ.KV("border-s-green", st.Tone == "good"),
@@ -455,10 +500,10 @@ templ nextStepCard(d WOShowData) {
 				<li class={ "flex items-center gap-1 min-w-0", templ.KV("flex-1", i < len(progressSteps)-1) }>
 					<span
 						class={ "grid place-items-center size-5 shrink-0 rounded-full border-2",
-							templ.KV("bg-green border-green text-white", i <= st.Progress),
-							templ.KV("border-ink-30 bg-white", i > st.Progress) }
+							templ.KV("bg-green border-green text-white", st.Done[i]),
+							templ.KV("border-ink-30 bg-white", !st.Done[i]) }
 					>
-						if i <= st.Progress {
+						if st.Done[i] {
 							@Icon("check", "size-3")
 						}
 					</span>
@@ -478,7 +523,7 @@ templ nextStepCard(d WOShowData) {
 						<span class="text-ink-80 font-normal text-base">({ count(ctx, st.Count, domain.NounFinding) })</span>
 					}
 				</p>
-				<p class="text-sm text-ink-80">{ t(ctx, st.Hint) }</p>
+				<p class="text-sm text-ink-80">{ stepHint(ctx, st) }</p>
 			</div>
 			if appctx.CanEdit(ctx) {
 				switch st.Action {
@@ -491,9 +536,17 @@ templ nextStepCard(d WOShowData) {
 							<input type="hidden" name="stage" value="after"/>
 							<button type="submit" class="btn btn-gold btn-lg">{ t(ctx, "بدء فحص بعد التنفيذ") }</button>
 						</form>
+					case "start_during":
+						<form method="post" action={ u("/work-orders/%d/inspections", d.WO.ID) }>
+							<input type="hidden" name="stage" value="during"/>
+							<button type="submit" class="btn btn-gold btn-lg">{ t(ctx, "بدء فحص أثناء التنفيذ") }</button>
+						</form>
 					case "verify":
 						<a href={ u("/findings/%d/edit", d.firstResponded()) } class="btn btn-gold btn-lg">{ t(ctx, "تحقق الآن") }</a>
 				}
+			}
+			if st.Action == "respond" {
+				<a href={ u("/findings/%d/edit", d.firstOpenFinding()) } class="btn btn-gold btn-lg">{ t(ctx, "الرد على الملاحظة") }</a>
 			}
 			if st.Action == "approve" && d.CanApprove {
 				<a href="#approval" class="btn btn-gold btn-lg">{ t(ctx, "اعتماد أمر العمل") }</a>
@@ -607,16 +660,19 @@ templ WorkOrderShow(d WOShowData) {
 					<span class="text-xs text-ink-60">{ t(ctx, "أثناء التنفيذ ← بعد التنفيذ") }</span>
 				</div>
 				if appctx.CanEdit(ctx) && d.WO.Status != gen.WoStatusCancelled {
-					<div class="grid gap-3 sm:grid-cols-2 mb-4">
-						@startCard(d, "during", t(ctx, "فحص أثناء التنفيذ"), t(ctx, "مرافقة المقاول أثناء العمل: السلامة، الإجراء، المواد، كفاءة الفني."))
-						@startCard(d, "after", t(ctx, "فحص بعد التنفيذ"), t(ctx, "التحقق من النتيجة: جودة العمل، القراءات، التوثيق، النظافة، الإغلاق."))
+					<div x-data="disclosure" data-open={ tern(d.WO.Status == gen.WoStatusAccepted && d.hasDraft("during") == 0 && d.hasDraft("after") == 0, "false", "true") }>
+						<button type="button" class="btn btn-ghost btn-sm mb-3" x-on:click="toggle" x-show="!open">{ t(ctx, "＋ فحص إضافي") }</button>
+						<div class="grid gap-3 sm:grid-cols-2 mb-4" x-show="open">
+							@startCard(d, "during", t(ctx, "فحص أثناء التنفيذ"), t(ctx, "مرافقة المقاول أثناء العمل: السلامة، الإجراء، المواد، كفاءة الفني."))
+							@startCard(d, "after", t(ctx, "فحص بعد التنفيذ"), t(ctx, "التحقق من النتيجة: جودة العمل، القراءات، التوثيق، النظافة، الإغلاق."))
+						</div>
 					</div>
 				}
-				if len(d.Inspections) == 0 {
+				if len(d.Inspections) == 0 && !(appctx.CanEdit(ctx) && d.WO.Status != gen.WoStatusCancelled) {
 					<div class="card">
-						@EmptyState(t(ctx, "لم يُسجَّل أي فحص بعد"), t(ctx, "ابدأ بفحص أثناء التنفيذ إن كان العمل جارياً، أو بفحص بعد التنفيذ إن انتهى."))
+						@EmptyState(t(ctx, "لم يُسجَّل أي فحص بعد"), "")
 					</div>
-				} else {
+				} else if len(d.Inspections) > 0 {
 					<ol class="relative border-s-2 border-ink-10 ms-3 space-y-3">
 						for _, in := range d.Inspections {
 							<li class="ps-5 relative">

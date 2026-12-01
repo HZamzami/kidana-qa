@@ -20,11 +20,20 @@ func TestNextStep(t *testing.T) {
 		{"accepted, needs approval", StepInput{Status: WOAccepted, HasAfter: true, LatestAfterPassed: true}, "approve", "good", 3},
 		{"approved", StepInput{Status: WOAccepted, HasAfter: true, LatestAfterPassed: true, Approved: true}, "", "good", 3},
 		{"cancelled", StepInput{Status: WOCancelled, DraftAfter: true}, "", "neutral", 0},
+		{"assigned during", StepInput{Status: WOOpen, DuringAssigned: true, DuringAssignee: "عبدالله"}, "start_during", "neutral", 0},
+		{"accepted but a draft is left", StepInput{Status: WOAccepted, HasAfter: true, LatestAfterPassed: true, DraftDuring: true}, "continue_during", "warn", 2},
 	}
 	for _, tt := range tests {
 		got := NextStep(tt.in)
 		if got.Action != tt.action || got.Tone != tt.tone || got.Progress != tt.progress || got.Title == "" {
 			t.Errorf("%s: got action=%q tone=%q progress=%d", tt.name, got.Action, got.Tone, got.Progress)
 		}
+	}
+}
+
+func TestNextStepDone(t *testing.T) {
+	got := NextStep(StepInput{Status: WOAccepted, HasAfter: true, LatestAfterPassed: true}).Done
+	if got != [4]bool{true, false, true, true} {
+		t.Errorf("skipped during-work must not show as done: %v", got)
 	}
 }
