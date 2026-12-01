@@ -467,7 +467,7 @@ templ MoreFilters(active int, cols string) {
 				{ t(ctx, "فلاتر إضافية") }
 			}
 		</button>
-		<div class={ "mt-3 md:mt-0 gap-3 items-end", cols } x-bind:class="cls">
+		<div class={ "mt-3 md:mt-0 gap-3 items-end hidden md:grid data-[open=true]:grid", cols } x-bind:data-open="open">
 			{ children... }
 		</div>
 	</div>

@@ -2497,7 +2497,7 @@ func MoreFilters(active int, cols string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var122 = []any{"mt-3 md:mt-0 gap-3 items-end", cols}
+			var templ_7745c5c3_Var122 = []any{"mt-3 md:mt-0 gap-3 items-end hidden md:grid data-[open=true]:grid", cols}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var122...)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
@@ -2511,7 +2511,7 @@ func MoreFilters(active int, cols string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 186, "\" x-bind:class=\"cls\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 186, "\" x-bind:data-open=\"open\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
