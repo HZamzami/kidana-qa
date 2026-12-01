@@ -149,6 +149,15 @@ document.addEventListener("alpine:init", () => {
     close() { this.open = false; },
   }));
 
+  // Filter panel: folded on phones (unless filters are in use), always open
+  // from md up. cls is bound as a class list.
+  Alpine.data("filterPanel", () => ({
+    open: false,
+    init() { this.open = this.$el.dataset.open === "true"; },
+    toggle() { this.open = !this.open; },
+    get cls() { return this.open ? "grid" : "hidden md:grid"; },
+  }));
+
   // Work order print page: opens the print dialog once fonts and images are
   // ready (data-auto="1"), and backs the toolbar's print button.
   Alpine.data("printPage", () => ({

@@ -22,12 +22,12 @@ type FindingsListData struct {
 
 func (d FindingsListData) query() string { return d.Query.Encode() }
 
-var findingScopeOptions = []Option{
-	{"open", "المفتوحة"},
-	{"responded", "بانتظار التحقق"},
-	{"overdue", "المتأخرة عن الإغلاق"},
-	{"closed", "المغلقة"},
-	{"all", "الكل"},
+var findingTabs = []QuickTab{
+	{"المفتوحة", map[string]string{}},
+	{"بانتظار التحقق", map[string]string{"scope": "responded"}},
+	{"المتأخرة", map[string]string{"scope": "overdue"}},
+	{"المغلقة", map[string]string{"scope": "closed"}},
+	{"الكل", map[string]string{"scope": "all"}},
 }
 
 var severityOptions = []Option{{"normal", "عادية"}, {"critical", "حرجة"}}
@@ -38,8 +38,9 @@ templ FindingsPage(d FindingsListData) {
 			<a href="/findings" class="btn btn-ghost">{ t(ctx, "إعادة ضبط الفلاتر") }</a>
 		}
 		@SavedViewsBar(d.Views)
+		@QuickTabs("/findings", d.Query, findingTabs)
 		<form
-			class="card p-3 mb-4 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-10 items-end gap-3"
+			class="card p-3 mb-4 grid grid-cols-1 items-end gap-3"
 			method="get"
 			action="/findings"
 			hx-get="/findings"
@@ -49,28 +50,22 @@ templ FindingsPage(d FindingsListData) {
 			hx-swap="outerHTML"
 			hx-push-url="true"
 		>
-			<!-- 10 cells: search spans two -->
-			<div class="col-span-2 min-w-0">
-				<label class="label" for="flt_fq">{ t(ctx, "بحث") }</label>
-				<input class="input h-9" type="search" id="flt_fq" name="q" value={ d.Query.Get("q") } placeholder={ t(ctx, "رقم أمر العمل، الوصف، المسؤول…") }/>
-			</div>
+			<input type="hidden" name="scope" value={ d.Query.Get("scope") }/>
 			<div class="min-w-0">
-				<label class="label" for="flt_scope">{ t(ctx, "العرض") }</label>
-				<select class="input h-9" id="flt_scope" name="scope">
-					for _, o := range findingScopeOptions {
-						<option value={ o.Value } selected?={ o.Value == tern(d.Query.Get("scope") == "", "open", d.Query.Get("scope")) }>{ t(ctx, o.Label) }</option>
-					}
-				</select>
+				<label class="label" for="flt_fq">{ t(ctx, "بحث") }</label>
+				<input class="input" type="search" id="flt_fq" name="q" value={ d.Query.Get("q") } placeholder={ t(ctx, "اكتب رقم أمر العمل أو كلمة من الوصف…") }/>
 			</div>
-			@FilterSelect("severity", t(ctx, "الأهمية"), d.Query.Get("severity"), severityOptions)
-			@FilterSelect("stage", t(ctx, "المرحلة"), d.Query.Get("stage"), StageOptions)
-			@FilterSelect("site", t(ctx, "الموقع"), d.Query.Get("site"), d.Sites)
-			@FilterSelect("system", t(ctx, "المنظومة"), d.Query.Get("system"), d.Systems)
-			@FilterSelect("group", t(ctx, "مجموعة الأصل"), d.Query.Get("group"), d.AssetGroups)
-			if !appctx.IsContractor(ctx) {
-				@FilterSelect("contractor", t(ctx, "المقاول"), d.Query.Get("contractor"), d.Contractors)
+			@MoreFilters(activeFilters(d.Query, "severity", "stage", "site", "system", "group", "contractor", "repeat"), "grid-cols-2 md:grid-cols-4 xl:grid-cols-7") {
+				@FilterSelect("severity", t(ctx, "الأهمية"), d.Query.Get("severity"), severityOptions)
+				@FilterSelect("stage", t(ctx, "المرحلة"), d.Query.Get("stage"), StageOptions)
+				@FilterSelect("site", t(ctx, "الموقع"), d.Query.Get("site"), d.Sites)
+				@FilterSelect("system", t(ctx, "المنظومة"), d.Query.Get("system"), d.Systems)
+				@FilterSelect("group", t(ctx, "مجموعة الأصل"), d.Query.Get("group"), d.AssetGroups)
+				if !appctx.IsContractor(ctx) {
+					@FilterSelect("contractor", t(ctx, "المقاول"), d.Query.Get("contractor"), d.Contractors)
+				}
+				@FilterSelect("repeat", t(ctx, "المتكررة"), d.Query.Get("repeat"), []Option{{"1", "المتكررة فقط"}})
 			}
-			@FilterSelect("repeat", t(ctx, "المتكررة"), d.Query.Get("repeat"), []Option{{"1", "المتكررة فقط"}})
 			<noscript><button class="btn btn-primary">{ t(ctx, "تطبيق") }</button></noscript>
 		</form>
 		<div id="findings-results" class="card overflow-hidden" x-data="bulkSelect">
@@ -105,7 +100,27 @@ templ FindingsPage(d FindingsListData) {
 						<button type="submit" class="btn btn-primary h-9">{ t(ctx, "تطبيق على المحدد") }</button>
 					</form>
 				}
-				<div class="overflow-x-auto">
+				<ul class="md:hidden divide-y divide-ink-10">
+					for _, f := range d.Rows {
+						<li>
+							<a href={ u("/findings/%d/edit", f.ID) } class="block px-4 py-3 active:bg-gold-10">
+								<span class="flex flex-wrap items-center gap-2">
+									@FindingStatusPill(string(f.Status), f.Status != gen.FindingStatusClosed && f.DueDate != nil && isoDate(f.DueDate) < d.Today)
+									@SeverityPill(string(f.Severity))
+									<span class="num text-sm font-medium ms-auto">{ f.WoRef }</span>
+								</span>
+								<span class="mt-1 block">{ f.Description }</span>
+								<span class="mt-1 block text-xs text-ink-80">
+									{ nm(ctx, f.SiteName, f.SiteNameEn) }
+									if f.DueDate != nil {
+										{ " · " + t(ctx, "الإغلاق المستهدف: ") }<span class="num">{ dmy(*f.DueDate) }</span>
+									}
+								</span>
+							</a>
+						</li>
+					}
+				</ul>
+				<div class="hidden md:block overflow-x-auto">
 					<table class="table">
 						<thead>
 							<tr>
@@ -235,10 +250,14 @@ templ FindingEdit(d FindingEditData) {
 					if d.F.RepeatOf != nil {
 						<p class="-mt-2 mb-4 rounded-lg bg-fail-10 px-3 py-2 text-sm text-fail">{ t(ctx, "متكررة: نفس البند لم يطابق على نفس الأصل خلال 90 يوماً. يُنصح بتحليل السبب الجذري.") }</p>
 					}
+					@findingFacts(d)
 					if domain.FindingAllowed(string(d.F.Status), domain.FindingEdit, appctx.CanEdit(ctx), false) {
-						@findingEditForm(d)
-					} else {
-						@findingFacts(d)
+						<div class="mt-4 border-t border-ink-10 pt-4" x-data="disclosure" data-open={ tern(hasAny(d.Errors, "description", "corrective_action", "owner", "owner_user_id", "due_date", "severity", "status", "root_cause_category", "root_cause"), "true", "false") }>
+							<button type="button" class="btn btn-outline" x-on:click="toggle" x-show="!open">{ t(ctx, "تعديل البيانات") }</button>
+							<div x-show="open" x-cloak>
+								@findingEditForm(d)
+							</div>
+						</div>
 					}
 				</div>
 				if d.F.ResponseNote != "" {

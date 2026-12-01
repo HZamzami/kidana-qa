@@ -1,6 +1,7 @@
 package views
 
 import (
+	"net/url"
 	"time"
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
@@ -379,4 +380,95 @@ templ ErrorSummary(errs map[string]string) {
 			</ul>
 		</div>
 	}
+}
+
+// ---------------------------------------------------------------- list helpers
+
+// QuickTab is one ready-made view of a list (e.g. «المتأخرة»): the query
+// values it sets. Keys of every tab are cleared first, so tabs never mix.
+type QuickTab struct {
+	Label string
+	Set   map[string]string
+}
+
+func tabKeys(tabs []QuickTab) map[string]bool {
+	keys := map[string]bool{}
+	for _, tb := range tabs {
+		for k := range tb.Set {
+			keys[k] = true
+		}
+	}
+	return keys
+}
+
+func tabURL(base string, q url.Values, tabs []QuickTab, tb QuickTab) string {
+	v := url.Values{}
+	keys := tabKeys(tabs)
+	for k, vals := range q {
+		if !keys[k] && k != "page" {
+			v[k] = vals
+		}
+	}
+	for k, val := range tb.Set {
+		v.Set(k, val)
+	}
+	if enc := v.Encode(); enc != "" {
+		return base + "?" + enc
+	}
+	return base
+}
+
+func tabActive(q url.Values, tabs []QuickTab, tb QuickTab) bool {
+	for k := range tabKeys(tabs) {
+		if q.Get(k) != tb.Set[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// QuickTabs is a row of ready-made views above a list: one tap instead of
+// working the filters. It scrolls sideways on phones.
+templ QuickTabs(base string, q url.Values, tabs []QuickTab) {
+	<nav class="mb-3 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label={ t(ctx, "عروض جاهزة") }>
+		for _, tb := range tabs {
+			<a
+				href={ templ.URL(tabURL(base, q, tabs, tb)) }
+				class={ "whitespace-nowrap rounded-full border px-4 py-2 text-sm min-h-10 inline-flex items-center",
+					templ.KV("border-gold bg-gold-10 text-ink font-semibold", tabActive(q, tabs, tb)),
+					templ.KV("border-ink-10 bg-white text-ink-80 hover:border-ink-30", !tabActive(q, tabs, tb)) }
+				if tabActive(q, tabs, tb) {
+					aria-current="page"
+				}
+			>{ t(ctx, tb.Label) }</a>
+		}
+	</nav>
+}
+
+// activeFilters counts the set query values among keys (for «فلاتر إضافية (n)»).
+func activeFilters(q url.Values, keys ...string) int {
+	n := 0
+	for _, k := range keys {
+		if q.Get(k) != "" {
+			n++
+		}
+	}
+	return n
+}
+
+// MoreFilters folds the less-used filters away on phones behind one button
+// that says how many are in use; on wider screens they always show.
+templ MoreFilters(active int, cols string) {
+	<div class="col-span-full" x-data="filterPanel" data-open={ tern(active > 0, "true", "false") }>
+		<button type="button" class="btn btn-outline w-full md:hidden" x-on:click="toggle" x-bind:aria-expanded="open">
+			if active > 0 {
+				{ tf(ctx, "فلاتر إضافية (%d)", active) }
+			} else {
+				{ t(ctx, "فلاتر إضافية") }
+			}
+		</button>
+		<div class={ "mt-3 md:mt-0 gap-3 items-end", cols } x-bind:class="cls">
+			{ children... }
+		</div>
+	</div>
 }

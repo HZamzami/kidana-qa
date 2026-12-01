@@ -28,6 +28,14 @@ type WOListData struct {
 
 func (d WOListData) val(k string) string { return d.Query.Get(k) }
 
+var woTabs = []QuickTab{
+	{"الكل", map[string]string{}},
+	{"بانتظار البدء", map[string]string{"status": "open"}},
+	{"قيد التنفيذ", map[string]string{"status": "in_progress"}},
+	{"متأخرة", map[string]string{"sla": "breached"}},
+	{"معتمدة", map[string]string{"status": "accepted"}},
+}
+
 var slaOptions = []Option{{"breached", "تجاوز الموعد"}, {"at_risk", "يستحق قريباً"}}
 
 // printURL prints every work order matching the current filters (not just this page).
@@ -54,8 +62,9 @@ templ WorkOrdersPage(d WOListData) {
 			}
 		}
 		@SavedViewsBar(d.Views)
+		@QuickTabs("/work-orders", d.Query, woTabs)
 		<form
-			class="card p-3 mb-4 grid grid-cols-2 md:grid-cols-5 xl:grid-cols-10 items-end gap-3"
+			class="card p-3 mb-4 grid grid-cols-1 items-end gap-3"
 			method="get"
 			action="/work-orders"
 			hx-get="/work-orders"
@@ -65,19 +74,20 @@ templ WorkOrdersPage(d WOListData) {
 			hx-swap="outerHTML"
 			hx-push-url="true"
 		>
-			<div class="col-span-2 min-w-0">
+			<div class="min-w-0">
 				<label class="label" for="flt_q">{ t(ctx, "بحث") }</label>
-				<input class="input h-9" type="search" id="flt_q" name="q" value={ d.val("q") } placeholder={ t(ctx, "رقم أمر العمل، الأصل، الموقع التفصيلي، الفني…") }/>
+				<input class="input" type="search" id="flt_q" name="q" value={ d.val("q") } placeholder={ t(ctx, "اكتب رقم أمر العمل أو الأصل أو اسم الفني…") }/>
 			</div>
-			<!-- 10 cells: search spans two; even on phone, tablet (5) and wide (10) -->
-			@FilterSelect("type", t(ctx, "النوع"), d.val("type"), TypeOptions)
-			@FilterSelect("status", t(ctx, "الحالة"), d.val("status"), d.Statuses)
-			@FilterSelect("priority", t(ctx, "الأولوية"), d.val("priority"), d.Priorities)
-			@FilterSelect("sla", t(ctx, "مدة المعالجة"), d.val("sla"), slaOptions)
-			@FilterSelect("site", t(ctx, "الموقع"), d.val("site"), d.Sites)
-			@FilterSelect("system", t(ctx, "المنظومة"), d.val("system"), d.Systems)
-			@FilterSelect("group", t(ctx, "مجموعة الأصل"), d.val("group"), d.AssetGroups)
-			@FilterSelect("contractor", t(ctx, "المقاول"), d.val("contractor"), d.Contractors)
+			@MoreFilters(activeFilters(d.Query, "type", "status", "priority", "sla", "site", "system", "group", "contractor"), "grid-cols-2 md:grid-cols-4 xl:grid-cols-8") {
+				@FilterSelect("type", t(ctx, "النوع"), d.val("type"), TypeOptions)
+				@FilterSelect("status", t(ctx, "الحالة"), d.val("status"), d.Statuses)
+				@FilterSelect("priority", t(ctx, "الأولوية"), d.val("priority"), d.Priorities)
+				@FilterSelect("sla", t(ctx, "الموعد"), d.val("sla"), slaOptions)
+				@FilterSelect("site", t(ctx, "الموقع"), d.val("site"), d.Sites)
+				@FilterSelect("system", t(ctx, "المنظومة"), d.val("system"), d.Systems)
+				@FilterSelect("group", t(ctx, "مجموعة الأصل"), d.val("group"), d.AssetGroups)
+				@FilterSelect("contractor", t(ctx, "المقاول"), d.val("contractor"), d.Contractors)
+			}
 			<noscript><button class="btn btn-primary">{ t(ctx, "تطبيق") }</button></noscript>
 		</form>
 		@WorkOrdersResults(d)
@@ -102,7 +112,39 @@ templ WorkOrdersResults(d WOListData) {
 					{ t(ctx, "طباعة النتائج PDF (") + itoa(int(d.Total)) + ")" }
 				</a>
 			</div>
-			<div class="overflow-x-auto">
+			<ul class="md:hidden divide-y divide-ink-10">
+				for _, w := range d.Rows {
+					<li>
+						<a href={ u("/work-orders/%d", w.ID) } class="block px-4 py-3 active:bg-gold-10">
+							<span class="flex flex-wrap items-center gap-2">
+								<span class="num font-semibold">{ w.Ref }</span>
+								if w.Priority != gen.WoPriorityNormal {
+									@PriorityPill(string(w.Priority))
+								}
+								<span class="ms-auto">
+									@WOStatusPill(string(w.Status))
+								</span>
+							</span>
+							<span class="mt-1 block text-sm text-ink-80">
+								{ nm(ctx, w.SiteName, w.SiteNameEn) } · { nm(ctx, w.AssetGroupName, w.AssetGroupNameEn) }
+								if w.ContractorName != "" {
+									{ " · " + nm(ctx, w.ContractorName, w.ContractorNameEn) }
+								}
+							</span>
+							<span class="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+								@SLAPill(slaState(w.PlannedDate, w.ActualDate, string(w.Status)))
+								if w.OpenFindings > 0 {
+									<span class="pill bg-fail-10 text-fail">{ count(ctx, int(w.OpenFindings), domain.NounFinding) }</span>
+								}
+								if w.DraftInspections > 0 {
+									<span class="pill bg-sky-15 text-ink-80">{ t(ctx, "مسودة") }</span>
+								}
+							</span>
+						</a>
+					</li>
+				}
+			</ul>
+			<div class="hidden md:block overflow-x-auto">
 				<table class="table">
 					<thead>
 						<tr>
@@ -231,38 +273,43 @@ templ WorkOrderForm(d WOFormData) {
 			if len(d.Errors) > 0 {
 				@ErrorSummary(d.Errors)
 			}
-			<fieldset class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-				<legend class="sr-only">{ t(ctx, "بيانات العمل") }</legend>
+			@woFormSection("1", t(ctx, "بيانات الأمر"), t(ctx, "انسخ الرقم كما يظهر في نظام الصيانة.")) {
 				@SelectField("type", t(ctx, "النوع"), d.V.Type, TypeOptions, "", true, d.Errors)
 				@TextField("ref", t(ctx, "رقم أمر العمل / الصيانة"), d.V.Ref, true, d.Errors, templ.Attributes{"maxlength": "60", "dir": "auto"})
 				@SelectField("priority", t(ctx, "الأولوية"), d.V.Priority, d.Priorities, "", true, d.Errors)
-				@SelectField("site_id", t(ctx, "الموقع"), d.V.SiteID, d.Sites, t(ctx, "اختر الموقع"), true, d.Errors)
-				@TextField("location", t(ctx, "الموقع التفصيلي"), d.V.Location, false, d.Errors, templ.Attributes{"maxlength": "120", "placeholder": t(ctx, "المبنى / الدور / الغرفة")})
-				@SelectField("system_id", t(ctx, "المنظومة"), d.V.SystemID, d.Systems, t(ctx, "اختر المنظومة"), true, d.Errors)
-				@SelectField("asset_group_id", t(ctx, "مجموعة الأصل"), d.V.AssetGroupID, d.AssetGroups, t(ctx, "اختر مجموعة الأصل"), true, d.Errors)
-				@TextField("asset", t(ctx, "الأصل / المعدة"), d.V.Asset, false, d.Errors, templ.Attributes{"maxlength": "120", "placeholder": t(ctx, "رمز أو اسم الأصل")})
-				@SelectField("contractor_id", t(ctx, "المقاول / الجهة المنفذة"), d.V.ContractorID, d.Contractors, "—", false, d.Errors)
-				@TextField("technician", t(ctx, "الفني"), d.V.Technician, false, d.Errors, templ.Attributes{"maxlength": "80"})
-				@TextField("reported_on", t(ctx, "تاريخ البلاغ"), tern(d.V.ReportedOn == "", today(), d.V.ReportedOn), false, d.Errors, templ.Attributes{"type": "date"})
-				@TextField("planned_date", t(ctx, "التاريخ المجدول / موعد الاستحقاق"), d.V.PlannedDate, false, d.Errors, templ.Attributes{"type": "date", "data-hint": t(ctx, "اتركه فارغاً ليُحسب تلقائياً من الأولوية.")})
-				@TextField("actual_date", t(ctx, "تاريخ التنفيذ الفعلي"), d.V.ActualDate, false, d.Errors, templ.Attributes{"type": "date"})
 				if d.ID != 0 {
 					@SelectField("status", t(ctx, "الحالة"), d.V.Status, d.Statuses, "", true, d.Errors)
 				}
 				<div class="sm:col-span-2 lg:col-span-3">
 					@TextArea("description", t(ctx, "وصف العمل"), d.V.Description, 3, d.Errors)
 				</div>
-			</fieldset>
+			}
+			@woFormSection("2", t(ctx, "المكان والأصل"), "") {
+				@SelectField("site_id", t(ctx, "الموقع"), d.V.SiteID, d.Sites, t(ctx, "اختر الموقع"), true, d.Errors)
+				@TextField("location", t(ctx, "الموقع التفصيلي"), d.V.Location, false, d.Errors, templ.Attributes{"maxlength": "120", "placeholder": t(ctx, "المبنى / الدور / الغرفة")})
+				@TextField("asset", t(ctx, "الأصل / المعدة"), d.V.Asset, false, d.Errors, templ.Attributes{"maxlength": "120", "placeholder": t(ctx, "رمز أو اسم الأصل")})
+				@SelectField("system_id", t(ctx, "المنظومة"), d.V.SystemID, d.Systems, t(ctx, "اختر المنظومة"), true, d.Errors)
+				@SelectField("asset_group_id", t(ctx, "مجموعة الأصل"), d.V.AssetGroupID, d.AssetGroups, t(ctx, "اختر مجموعة الأصل"), true, d.Errors)
+			}
+			@woFormSection("3", t(ctx, "من ينفّذ؟"), t(ctx, "اختياري.")) {
+				@SelectField("contractor_id", t(ctx, "المقاول / الجهة المنفذة"), d.V.ContractorID, d.Contractors, "—", false, d.Errors)
+				@TextField("technician", t(ctx, "الفني"), d.V.Technician, false, d.Errors, templ.Attributes{"maxlength": "80"})
+			}
+			@woFormSection("4", t(ctx, "التواريخ"), "") {
+				@TextField("reported_on", t(ctx, "تاريخ البلاغ"), tern(d.V.ReportedOn == "", today(), d.V.ReportedOn), false, d.Errors, templ.Attributes{"type": "date", "data-hint": t(ctx, "اليوم، إن لم تغيّره.")})
+				@TextField("planned_date", t(ctx, "التاريخ المجدول / موعد الاستحقاق"), d.V.PlannedDate, false, d.Errors, templ.Attributes{"type": "date", "data-hint": t(ctx, "اتركه فارغاً ليُحسب تلقائياً من الأولوية.")})
+				@TextField("actual_date", t(ctx, "تاريخ التنفيذ الفعلي"), d.V.ActualDate, false, d.Errors, templ.Attributes{"type": "date", "data-hint": t(ctx, "عند انتهاء العمل.")})
+			}
 			<fieldset class="mt-6 border-t border-ink-10 pt-5">
-				<legend class="font-semibold">{ t(ctx, "الموقع على الخريطة") } <span class="text-xs font-normal text-ink-60">{ t(ctx, "(اختياري)") }</span></legend>
+				<legend class="font-semibold">{ t(ctx, "5. الموقع على الخريطة") } <span class="text-xs font-normal text-ink-60">{ t(ctx, "(اختياري)") }</span></legend>
 				<p class="text-xs text-ink-80 mt-1 mb-3">{ t(ctx, "إن تُرك فارغاً يُستخدم موقع الأصل من سجل الأصول.") }</p>
 				@LocationPicker(PickerOpts{ID: "wo", Lat: d.V.Lat, Lng: d.V.Lng, Errors: d.Errors, Fallback: d.Fallback, Sites: d.SiteCenters, SiteFor: "f_site_id"})
 			</fieldset>
 			if d.ID != 0 {
 				<p class="mt-3 text-xs text-ink-60">{ t(ctx, "«معتمد» يُحدَّد تلقائياً عندما ينجح آخر فحص بعد التنفيذ ولا توجد ملاحظات مفتوحة.") }</p>
 			}
-			<div class="mt-6 flex gap-2">
-				<button type="submit" class="btn btn-primary">{ t(ctx, "حفظ") }</button>
+			<div class="mt-6 flex flex-wrap gap-2">
+				<button type="submit" class="btn btn-gold btn-lg">{ t(ctx, "حفظ") }</button>
 				if d.ID == 0 {
 					<button type="submit" name="next" value="new" class="btn btn-outline">{ t(ctx, "حفظ وإضافة آخر") }</button>
 				}
@@ -270,6 +317,19 @@ templ WorkOrderForm(d WOFormData) {
 			</div>
 		</form>
 	}
+}
+
+// woFormSection is one titled group of the work order form.
+templ woFormSection(n, title, hint string) {
+	<fieldset class="mt-6 first-of-type:mt-0 border-t border-ink-10 pt-5 first-of-type:border-0 first-of-type:pt-0">
+		<legend class="font-semibold">{ n }. { title }</legend>
+		if hint != "" {
+			<p class="text-xs text-ink-80 mt-1">{ hint }</p>
+		}
+		<div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+			{ children... }
+		</div>
+	</fieldset>
 }
 
 // ---------------------------------------------------------------- detail
@@ -333,6 +393,115 @@ func (d WOShowData) hasDraft(stage string) int64 {
 	return 0
 }
 
+// nextStep works out what has to happen next on this work order.
+func (d WOShowData) nextStep() domain.Step {
+	in := domain.StepInput{Status: domain.WOStatus(d.WO.Status)}
+	var latestAfter int32
+	for _, i := range d.Inspections {
+		switch {
+		case i.Status == gen.InspectionStatusDraft && i.Stage == gen.InspectionStageDuring:
+			in.DraftDuring = true
+		case i.Status == gen.InspectionStatusDraft:
+			in.DraftAfter = true
+		case i.Stage == gen.InspectionStageDuring:
+			in.HasDuring = true
+		case i.Attempt >= latestAfter:
+			in.HasAfter, latestAfter = true, i.Attempt
+			in.LatestAfterPassed = i.Passed != nil && *i.Passed
+		}
+	}
+	for _, f := range d.Findings {
+		if f.Status != gen.FindingStatusClosed {
+			in.OpenFindings++
+		}
+		if f.Status == gen.FindingStatusResponded {
+			in.Responded++
+		}
+	}
+	for _, s := range d.Signatures {
+		if s.Purpose == domain.SignQualityApproval && s.RevokedAt == nil {
+			in.Approved = true
+		}
+	}
+	return domain.NextStep(in)
+}
+
+// firstResponded is the first finding waiting for the inspector's check.
+func (d WOShowData) firstResponded() int64 {
+	for _, f := range d.Findings {
+		if f.Status == gen.FindingStatusResponded {
+			return f.ID
+		}
+	}
+	return 0
+}
+
+var progressSteps = []string{"أُنشئ", "أثناء التنفيذ", "بعد التنفيذ", "معتمد"}
+
+// nextStepCard is the «الخطوة التالية» banner with a 4-step progress line and
+// the one gold action for whoever can take it.
+templ nextStepCard(d WOShowData) {
+	{{ st := d.nextStep() }}
+	<section
+		class={ "card p-4 sm:p-5 border-s-4",
+			templ.KV("border-s-green", st.Tone == "good"),
+			templ.KV("border-s-gold", st.Tone == "warn"),
+			templ.KV("border-s-fail", st.Tone == "bad"),
+			templ.KV("border-s-ink-30", st.Tone == "neutral") }
+		aria-label={ t(ctx, "الخطوة التالية") }
+	>
+		<ol class="flex items-center gap-1 text-[11px] sm:text-xs text-ink-60" aria-label={ t(ctx, "مراحل أمر العمل") }>
+			for i, label := range progressSteps {
+				<li class={ "flex items-center gap-1 min-w-0", templ.KV("flex-1", i < len(progressSteps)-1) }>
+					<span
+						class={ "grid place-items-center size-5 shrink-0 rounded-full border-2",
+							templ.KV("bg-green border-green text-white", i <= st.Progress),
+							templ.KV("border-ink-30 bg-white", i > st.Progress) }
+					>
+						if i <= st.Progress {
+							@Icon("check", "size-3")
+						}
+					</span>
+					<span class={ "truncate", templ.KV("text-ink font-medium", i == st.Progress+1), templ.KV("hidden sm:inline", i != st.Progress+1) }>{ t(ctx, label) }</span>
+					if i < len(progressSteps)-1 {
+						<span class="h-0.5 flex-1 rounded bg-ink-10 min-w-2"></span>
+					}
+				</li>
+			}
+		</ol>
+		<div class="mt-3 flex flex-wrap items-center gap-3">
+			<div class="min-w-0 flex-1">
+				<p class="text-xs text-ink-60">{ t(ctx, "الخطوة التالية") }</p>
+				<p class="text-lg font-semibold leading-snug">
+					{ t(ctx, st.Title) }
+					if st.Count > 0 {
+						<span class="text-ink-80 font-normal text-base">({ count(ctx, st.Count, domain.NounFinding) })</span>
+					}
+				</p>
+				<p class="text-sm text-ink-80">{ t(ctx, st.Hint) }</p>
+			</div>
+			if appctx.CanEdit(ctx) {
+				switch st.Action {
+					case "continue_during":
+						<a href={ u("/inspections/%d", d.hasDraft("during")) } class="btn btn-gold btn-lg">{ t(ctx, "متابعة الفحص") }</a>
+					case "continue_after":
+						<a href={ u("/inspections/%d", d.hasDraft("after")) } class="btn btn-gold btn-lg">{ t(ctx, "متابعة الفحص") }</a>
+					case "start_after":
+						<form method="post" action={ u("/work-orders/%d/inspections", d.WO.ID) }>
+							<input type="hidden" name="stage" value="after"/>
+							<button type="submit" class="btn btn-gold btn-lg">{ t(ctx, "بدء فحص بعد التنفيذ") }</button>
+						</form>
+					case "verify":
+						<a href={ u("/findings/%d/edit", d.firstResponded()) } class="btn btn-gold btn-lg">{ t(ctx, "تحقق الآن") }</a>
+				}
+			}
+			if st.Action == "approve" && d.CanApprove {
+				<a href="#approval" class="btn btn-gold btn-lg">{ t(ctx, "اعتماد أمر العمل") }</a>
+			}
+		</div>
+	</section>
+}
+
 templ WorkOrderShow(d WOShowData) {
 	@App(t(ctx, "أمر العمل ") + d.WO.Ref) {
 		<div class="mb-4 text-sm">
@@ -340,7 +509,8 @@ templ WorkOrderShow(d WOShowData) {
 			<span class="text-ink-30 mx-1">/</span>
 			<span class="num">{ d.WO.Ref }</span>
 		</div>
-		<section class="card p-5">
+		@nextStepCard(d)
+		<section class="card p-5 mt-4">
 			<div class="flex flex-wrap items-start gap-3">
 				<div class="min-w-0">
 					<div class="flex flex-wrap items-center gap-2">
@@ -572,11 +742,11 @@ templ startCard(d WOShowData, stage, title, hint string) {
 		</div>
 		<p class="text-xs text-ink-80 mt-1 mb-3">{ hint }</p>
 		if draft := d.hasDraft(stage); draft != 0 {
-			<a href={ u("/inspections/%d", draft) } class="btn btn-gold w-full">{ t(ctx, "متابعة المسودة") }</a>
+			<a href={ u("/inspections/%d", draft) } class="btn btn-outline w-full">{ t(ctx, "متابعة المسودة") }</a>
 		} else {
 			<form method="post" action={ u("/work-orders/%d/inspections", d.WO.ID) }>
 				<input type="hidden" name="stage" value={ stage }/>
-				<button type="submit" class={ "btn w-full", templ.KV("btn-primary", stage == "during"), templ.KV("btn-gold", stage == "after") }>
+				<button type="submit" class="btn btn-outline w-full">
 					{ tern(stage == "during", t(ctx, "بدء فحص أثناء التنفيذ"), t(ctx, "بدء فحص بعد التنفيذ")) }
 				</button>
 			</form>

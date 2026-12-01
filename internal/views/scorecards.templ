@@ -55,7 +55,18 @@ templ periodForm(action string, from, to time.Time) {
 
 templ ContractorsPage(d ContractorsData) {
 	@App(t(ctx, "أداء المقاولين")) {
-		@PageHeader(t(ctx, "أداء المقاولين"), tf(ctx, "ترتيب بالتقييم العام: بعد التنفيذ %d%%، أثناء التنفيذ %d%%، مدة المعالجة %d%%، إغلاق الملاحظات في موعدها %d%%.", d.Weights.After, d.Weights.During, d.Weights.SLA, d.Weights.Findings))
+		@PageHeader(t(ctx, "أداء المقاولين"), t(ctx, "المقاولون مرتبون من الأفضل إلى الأضعف حسب «التقييم العام». اضغط على اسم المقاول لرؤية التفاصيل."))
+		<details class="card mb-4 p-4 text-sm">
+			<summary class="cursor-pointer font-medium">{ t(ctx, "كيف يُحسب «التقييم العام»؟") }</summary>
+			<p class="mt-2 text-ink-80">{ t(ctx, "هو متوسط مرجّح لأربعة أشياء يقيسها النظام تلقائياً:") }</p>
+			<ul class="mt-1 list-disc ps-5 text-ink-80 space-y-0.5">
+				<li>{ tf(ctx, "نتيجة فحص بعد التنفيذ — وزنها %s", domain.PctVal(float64(d.Weights.After))) }</li>
+				<li>{ tf(ctx, "نتيجة فحص أثناء التنفيذ — وزنها %s", domain.PctVal(float64(d.Weights.During))) }</li>
+				<li>{ tf(ctx, "إنجاز أوامر العمل في موعدها — وزنه %s", domain.PctVal(float64(d.Weights.SLA))) }</li>
+				<li>{ tf(ctx, "إغلاق الملاحظات في موعدها — وزنه %s", domain.PctVal(float64(d.Weights.Findings))) }</li>
+			</ul>
+			<p class="mt-2 text-ink-60">{ t(ctx, "إن لم يتوفر أحدها يُحسب التقييم من الباقي. يغيّر مدير النظام الأوزان من الإعدادات.") }</p>
+		</details>
 		@periodForm("/contractors", d.From, d.To)
 		<div class="card overflow-hidden">
 			if len(d.Rows) == 0 {

@@ -410,9 +410,19 @@ templ FindingBox(inspectionID int64, criterionID *int64, critical bool, findings
 }
 
 // ReviewBody is the final step: server-computed result, notes, general findings and submit.
+templ reviewStepTitle(n, title, hint string) {
+	<div class="flex items-start gap-3">
+		<span class="num grid place-items-center size-8 shrink-0 rounded-full bg-ink text-white font-semibold">{ n }</span>
+		<div>
+			<h2 class="text-lg font-semibold leading-snug">{ title }</h2>
+			<p class="text-sm text-ink-80">{ hint }</p>
+		</div>
+	</div>
+}
+
 templ ReviewBody(d InspectionData) {
 	<div class="card p-4 sm:p-5">
-		<h2 class="text-lg font-semibold">{ t(ctx, "المراجعة والإرسال") }</h2>
+		@reviewStepTitle("1", t(ctx, "راجع الفحص"), t(ctx, "تأكد من التقييمات، وأضف تعليقاً أو صورة أو ملاحظة إن لزم."))
 		<div class="mt-4 flex flex-wrap items-center gap-3">
 			<div
 				class={ "rounded-xl px-4 py-2 text-center",
@@ -488,9 +498,11 @@ templ ReviewBody(d InspectionData) {
 				</ul>
 			</div>
 		}
-		<form method="post" action={ u("/inspections/%d/submit", d.I.ID) } class="mt-5" x-data="offlineGuard" novalidate>
-			<h3 class="font-semibold">{ t(ctx, "التوقيع والاعتماد") }</h3>
-			<p class="text-sm text-ink-80 mt-0.5 mb-3">{ t(ctx, "يوقّع المدقق على نتيجة الفحص، ويوقّع ممثل المقاول بالاطلاع. يُختم التوقيع مع محتوى الفحص، فأي تعديل لاحق يظهر عند التحقق.") }</p>
+	</div>
+	<div class="card p-4 sm:p-5 mt-3" id="sign">
+		@reviewStepTitle("2", t(ctx, "وقّع وأرسل"), t(ctx, "بعد التوقيع اضغط زر الإرسال الذهبي في الأسفل."))
+		<form method="post" action={ u("/inspections/%d/submit", d.I.ID) } class="mt-4" x-data="offlineGuard" novalidate>
+			<p class="text-sm text-ink-80 mb-3">{ t(ctx, "يوقّع المدقق على نتيجة الفحص، ويوقّع ممثل المقاول بالاطلاع. يُختم التوقيع مع محتوى الفحص، فأي تعديل لاحق يظهر عند التحقق.") }</p>
 			<div class="grid gap-3 lg:grid-cols-2">
 				@SignField(SignFieldOpts{
 					Prefix: "sig_inspector", Purpose: domain.SignInspector, Label: t(ctx, "توقيع المدقق"),

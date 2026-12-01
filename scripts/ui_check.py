@@ -226,7 +226,7 @@ with sync_playwright() as p:
         page.click("main button:has-text('حفظ وإضافة آخر')"); page.wait_for_load_state("networkidle")
         shot(page, "work-order-save-and-add-next")
         page.goto(BASE + f"/work-orders?q=COPY-{TAG}")
-        page.locator(f"a:has-text('COPY-{TAG}')").click(); page.wait_for_load_state("networkidle")
+        page.locator(f"a:has-text('COPY-{TAG}')").locator("visible=true").first.click(); page.wait_for_load_state("networkidle")
         page.click("text=حذف أمر العمل"); page.wait_for_timeout(300)
         shot(page, "work-order-delete-confirm", full=False)
         page.click("main button:has-text('نعم، احذف')"); page.wait_for_load_state("networkidle")
@@ -285,7 +285,7 @@ with sync_playwright() as p:
     @step("submit refused without finding (after fail)")
     def s_after_fail():
         page.goto(state["wo_url"])
-        page.click("text=بدء فحص بعد التنفيذ"); page.wait_for_load_state("networkidle")
+        page.locator("button:has-text('بدء فحص بعد التنفيذ')").first.click(); page.wait_for_load_state("networkidle")
         state["after1_url"] = page.url
         pp.goto(state["after1_url"]); pp.wait_for_load_state("networkidle")
         count = pp.locator("nav[aria-label='البنود'] button").count() - 1
@@ -308,7 +308,7 @@ with sync_playwright() as p:
     @step("after re-inspection passes (attempt 2)")
     def s_after_pass():
         page.goto(state["wo_url"])
-        page.click("text=بدء فحص بعد التنفيذ"); page.wait_for_load_state("networkidle")
+        page.locator("button:has-text('بدء فحص بعد التنفيذ')").first.click(); page.wait_for_load_state("networkidle")
         pp.goto(page.url); pp.wait_for_load_state("networkidle")
         count = pp.locator("nav[aria-label='البنود'] button").count() - 1
         rate_flow(pp, ["مطابق"] * (count - 1) + ["لا ينطبق"])
@@ -365,7 +365,8 @@ with sync_playwright() as p:
         pp.goto(BASE + "/findings"); shot(pp, "phone-findings")
         page.locator("a:has-text('تحديث')").first.click(); page.wait_for_load_state("networkidle")
         shot(page, "finding-edit")
-        page.fill("#f_description", ""); page.locator("form[action$='/close'] ~ *").count()
+        page.click("button:has-text('تعديل البيانات')"); page.wait_for_timeout(200)
+        page.fill("#f_description", "")
         page.locator("main form button:has-text('حفظ التعديلات')").click(); page.wait_for_load_state("networkidle")
         shot(page, "finding-edit-errors", full=False)
         page.fill("#f_description", "الفني فتح اللوحة دون تطبيق العزل والإقفال (LOTO)")

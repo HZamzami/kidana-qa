@@ -247,15 +247,22 @@ templ UsersPage(d UsersData) {
 										if usr.TotpEnabled {
 											<span class="pill bg-green-10 text-green" >{ t(ctx, "تحقق بخطوتين") }</span>
 										}
-										<form method="post" action={ u("/admin/users/%d/reset-link", usr.ID) }>
-											<button type="submit" class="btn btn-ghost btn-sm">{ t(ctx, "رابط إعادة تعيين") }</button>
-										</form>
-										<form method="post" action={ u("/admin/users/%d/password", usr.ID) }>
-											<button type="submit" class="btn btn-ghost btn-sm">{ t(ctx, "كلمة مرور مؤقتة جديدة") }</button>
-										</form>
-										if usr.TotpEnabled {
-											@ConfirmPost(u("/admin/users/%d/2fa-reset", usr.ID), t(ctx, "إيقاف التحقق بخطوتين"), t(ctx, "إيقاف التحقق بخطوتين لهذا المستخدم؟"), "btn btn-ghost btn-sm text-fail")
-										}
+										<div class="relative" x-data="disclosure" x-on:click.outside="close" x-on:keydown.escape="close">
+											<button type="button" class="btn btn-ghost btn-sm" x-on:click="toggle" aria-haspopup="true" x-bind:aria-expanded="open">{ t(ctx, "إدارة الحساب") } ▾</button>
+											<div x-show="open" x-cloak class="absolute end-0 z-20 mt-1 w-64 card shadow-lg p-1 space-y-1">
+												<form method="post" action={ u("/admin/users/%d/reset-link", usr.ID) }>
+													<button type="submit" class="w-full text-start rounded-md px-3 py-2.5 hover:bg-ink-5">{ t(ctx, "رابط إعادة تعيين كلمة المرور") }</button>
+												</form>
+												<form method="post" action={ u("/admin/users/%d/password", usr.ID) }>
+													<button type="submit" class="w-full text-start rounded-md px-3 py-2.5 hover:bg-ink-5">{ t(ctx, "كلمة مرور مؤقتة جديدة") }</button>
+												</form>
+												if usr.TotpEnabled {
+													<div class="px-2 py-1">
+														@ConfirmPost(u("/admin/users/%d/2fa-reset", usr.ID), t(ctx, "إيقاف التحقق بخطوتين"), t(ctx, "إيقاف التحقق بخطوتين لهذا المستخدم؟"), "btn btn-ghost btn-sm text-fail")
+													</div>
+												}
+											</div>
+										</div>
 									</div>
 								</td>
 							</tr>

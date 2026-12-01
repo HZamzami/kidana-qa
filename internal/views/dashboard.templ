@@ -12,6 +12,17 @@ type DashFilters struct {
 	Stage, Type, Site, System, AssetGroup, Contractor, From, To, Result string
 }
 
+// active counts the filters in use.
+func (f DashFilters) active() int {
+	n := 0
+	for _, v := range []string{f.Stage, f.Type, f.Site, f.System, f.AssetGroup, f.Contractor, f.From, f.To, f.Result} {
+		if v != "" {
+			n++
+		}
+	}
+	return n
+}
+
 type DashboardData struct {
 	S           domain.Summary
 	Insights    []domain.Insight
@@ -40,7 +51,7 @@ templ Dashboard(d DashboardData) {
 		}
 		@SavedViewsBar(d.Views)
 		<form
-			class="card p-3 mb-5 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-9 items-end gap-3 no-print"
+			class="card p-3 mb-5 grid grid-cols-1 items-end gap-3 no-print"
 			method="get"
 			action="/"
 			hx-get="/"
@@ -50,27 +61,29 @@ templ Dashboard(d DashboardData) {
 			hx-swap="outerHTML"
 			hx-push-url="true"
 		>
-			<!-- 9 cells: pairs on phone (contractor spans), 3×3 on tablet, one row wide; dates stay together -->
-			@FilterSelect("stage", t(ctx, "المرحلة"), d.F.Stage, StageOptions)
-			@FilterSelect("type", t(ctx, "النوع"), d.F.Type, TypeOptions)
-			@FilterSelect("site", t(ctx, "الموقع"), d.F.Site, d.Sites)
-			@FilterSelect("result", t(ctx, "النتيجة"), d.F.Result, ResultOptions)
-			@FilterSelect("system", t(ctx, "المنظومة"), d.F.System, d.Systems)
-			@FilterSelect("group", t(ctx, "مجموعة الأصل"), d.F.AssetGroup, d.AssetGroups)
-			<div class="col-span-2 md:col-span-1 min-w-0">
-				@FilterSelect("contractor", t(ctx, "المقاول"), d.F.Contractor, d.Contractors)
-			</div>
-			<div class="min-w-0">
-				<label class="label" for="flt_from">{ t(ctx, "من تاريخ") }</label>
-				<input class="input h-9 w-full" type="date" id="flt_from" name="from" value={ d.F.From }/>
-			</div>
-			<div class="min-w-0">
-				<label class="label" for="flt_to">{ t(ctx, "إلى تاريخ") }</label>
-				<input class="input h-9 w-full" type="date" id="flt_to" name="to" value={ d.F.To }/>
-			</div>
+			@MoreFilters(d.F.active(), "grid-cols-2 md:grid-cols-3 xl:grid-cols-9") {
+				@FilterSelect("stage", t(ctx, "المرحلة"), d.F.Stage, StageOptions)
+				@FilterSelect("type", t(ctx, "النوع"), d.F.Type, TypeOptions)
+				@FilterSelect("site", t(ctx, "الموقع"), d.F.Site, d.Sites)
+				@FilterSelect("result", t(ctx, "النتيجة"), d.F.Result, ResultOptions)
+				@FilterSelect("system", t(ctx, "المنظومة"), d.F.System, d.Systems)
+				@FilterSelect("group", t(ctx, "مجموعة الأصل"), d.F.AssetGroup, d.AssetGroups)
+				<div class="col-span-2 md:col-span-1 min-w-0">
+					@FilterSelect("contractor", t(ctx, "المقاول"), d.F.Contractor, d.Contractors)
+				</div>
+				<div class="min-w-0">
+					<label class="label" for="flt_from">{ t(ctx, "من تاريخ") }</label>
+					<input class="input h-9 w-full" type="date" id="flt_from" name="from" value={ d.F.From }/>
+				</div>
+				<div class="min-w-0">
+					<label class="label" for="flt_to">{ t(ctx, "إلى تاريخ") }</label>
+					<input class="input h-9 w-full" type="date" id="flt_to" name="to" value={ d.F.To }/>
+				</div>
+			}
 			<noscript><button class="btn btn-primary">{ t(ctx, "تطبيق") }</button></noscript>
 		</form>
 		<div id="dash">
+			@attentionCard(d.Insights)
 			@dashKPIs(d.S)
 			@safetyStrip(d.S.Safety, "/incidents")
 			<div class="mt-5 grid gap-4 lg:grid-cols-2">
@@ -102,7 +115,7 @@ templ Dashboard(d DashboardData) {
 				</div>
 				@TrendChart(d.Trend)
 			</section>
-			<div class="mt-4">
+			<div class="mt-4" id="insights">
 				<section class="card p-4">
 					<h2 class="font-semibold mb-3">{ t(ctx, "أبرز الملاحظات والتوصيات") }</h2>
 					<ul class="grid gap-2 lg:grid-cols-2">
@@ -119,6 +132,35 @@ templ Dashboard(d DashboardData) {
 			</div>
 		</div>
 	}
+}
+
+// attentionCard puts the urgent insights (risks) first, in plain words, so
+// the dashboard starts with what needs doing rather than with numbers.
+templ attentionCard(ins []domain.Insight) {
+	{{ risks := riskInsights(ins, 3) }}
+	if len(risks) > 0 {
+		<section class="card mb-3 p-4 border-s-4 border-s-fail">
+			<div class="flex flex-wrap items-center gap-2">
+				<h2 class="font-semibold">{ t(ctx, "ما يحتاج انتباهك") }</h2>
+				<a href="#insights" class="ms-auto text-sm underline underline-offset-4 decoration-gold-50">{ t(ctx, "كل الملاحظات والتوصيات") }</a>
+			</div>
+			<ul class="mt-2 space-y-1.5 text-sm">
+				for _, in := range risks {
+					<li class="flex gap-2"><span class="mt-2 size-1.5 shrink-0 rounded-full bg-fail"></span>{ in.Text }</li>
+				}
+			</ul>
+		</section>
+	}
+}
+
+func riskInsights(ins []domain.Insight, max int) []domain.Insight {
+	var out []domain.Insight
+	for _, in := range ins {
+		if in.Tone == "risk" && len(out) < max {
+			out = append(out, in)
+		}
+	}
+	return out
 }
 
 templ dashKPIs(S domain.Summary) {
