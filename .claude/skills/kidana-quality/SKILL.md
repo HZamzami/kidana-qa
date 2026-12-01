@@ -1,6 +1,6 @@
 ---
 name: kidana-quality
-description: How to build in the Kidana Quality maintenance-quality app (Go + templ + HTMX + Alpine CSP + Tailwind v4 + Postgres, Arabic RTL, Kidana brand). Use for ANY work in this repo — new pages or screens, UI components, styling/theming, dashboard KPIs or charts, inspection/checklist/criteria changes, work-order or finding features, Excel import/export, migrations and queries, tests — and whenever someone asks what the app is, how its during/after inspection model works, how printing, translation, the contractor portal, offline mode or the API work, or how to make something "look like the rest of the app".
+description: How to build in the Kidana Quality maintenance-quality app (Go + templ + HTMX + Alpine CSP + Tailwind v4 + Postgres, Arabic RTL, Kidana brand). Use for ANY work in this repo — new pages or screens, UI components, styling/theming, dashboard KPIs or charts, inspection/checklist/criteria changes, work-order or finding features, Excel import/export, migrations and queries, tests — and whenever someone asks what the app is, how its during/after inspection model works, how printing, translation, assignments or offline mode work, or how to make something "look like the rest of the app".
 ---
 
 # Kidana Quality
@@ -18,24 +18,23 @@ Each failed check becomes a **finding** (ملاحظة) with a corrective action,
 
 | Area | Route(s) | Highlights |
 |---|---|---|
-| Dashboard | `/` | KPIs, criteria per stage, by site/grade/contractor, **monthly trend**, insights, saved views. Filters: stage, type, site, `system`, `group`, contractor, result, dates. Contractors are redirected to their tasks |
-| Safety | `/incidents`, `/incidents/{id}`, `/work-orders/{id}/incidents/new` | Optional near-miss / LTA reports from either inspection's review or the work order; risk matrix, investigation, corrective actions as findings; staff write, contractors read their own; never affects scores |
+| Dashboard | `/` | KPIs, criteria per stage, by site/grade/contractor, **monthly trend**, insights, «ما يحتاج انتباهك». Filters: stage, type, site, `system`, `group`, contractor, result, dates |
+| Safety | `/incidents`, `/incidents/{id}`, `/work-orders/{id}/incidents/new` | Optional near-miss / LTA reports from either inspection's review or the work order; risk matrix, investigation, corrective actions as findings; inspectors write, viewers read; never affects scores |
 | Help | `/help` | Plain-language, role-aware guide; new users get a one-time «جديد هنا؟» banner |
-| My tasks | `/my/tasks` | Assigned inspections, responses awaiting my verification, the claimable pool; contractors see findings awaiting their response |
-| Work orders | `/work-orders`, `/work-orders/{id}` | Filters incl. priority and `sla` (breached/at risk), saved views; detail with facts, SLA pill, report date, timeline, **assignments card**, findings, **history**. Save-and-add, copy, admin delete |
+| My tasks | `/my/tasks` | Inspections the supervisor assigned to me (inspectors start here after login) |
+| Work orders | `/work-orders`, `/work-orders/{id}` | Quick tabs, filters incl. priority and `sla` (breached/at risk); detail with «الخطوة التالية», facts, SLA pill, report date, timeline, **assignments card**, findings, **history**. Save-and-add, copy, admin delete |
 | Work order print | `/work-orders/{id}/print`, `/work-orders/print?…` | A4 record: verdict, scores, details, checklists, findings, signatures; «تضمين الصور» adds photos |
 | Inspections | `/inspections/{id}` | Phone stepper with autosave, photos (location/time; draw on a copy at `/attachments/{id}/annotate`), findings, signatures on review, location stamp; **works offline** (queue + service worker) |
-| Findings | `/findings`, `/findings/{id}/edit` | Filters (scope incl. «بانتظار التحقق», severity, stage, system, group, contractor, repeats), bulk changes, Excel/PDF; respond (contractor) → verify/reject (inspector); root cause, owner user, evidence photos, repeat tag |
-| Assets | `/assets`, `/assets/{id}`, `/a/{code}` | Register linked from work orders; history, repeat failures, QR image and A4 label sheets |
+| Findings | `/findings`, `/findings/{id}/edit` | Quick tabs, filters (severity, stage, system, group, contractor, repeats), Excel/PDF; the inspector closes with a note and photos; root cause, owner, evidence photos, repeat tag |
+| Assets | `/assets`, `/assets/{id}` | Register built from work orders; history and repeat failures |
 | Contractors | `/contractors`, `/contractors/{id}`, `/reports/contractor/{id}` | Ranking by composite score, scorecard with trend and weakest criteria, A4 report |
 | Search | `/search` | Work orders, assets, findings; exact ref redirects. Header search box |
 | Notifications | `/notifications` (+ bell) | In-app only; rendered in the reader's language |
 | Data & reports | `/data`, `/reports/print`, `/reports/export.xlsx` | Print report, Excel export, import template, **monthly report runs** |
-| Settings (admin) | `/admin/...` | Checklists (optionally scoped to a system/asset group), sites, systems, asset groups, contractors, users (incl. contractor accounts, reset links, 2FA reset), sampling rules, SLA targets and scorecard weights, audit log, API tokens |
+| Settings (admin) | `/admin/...` | Checklists (optionally scoped to a system/asset group), sites, systems, asset groups, contractors, users (staff only, reset links, 2FA reset), SLA targets and scorecard weights, audit log |
 | Account | `/account/security`, `/forgot`, `/reset/{token}`, `/login/2fa`, `/auth/oidc` | Optional TOTP 2FA, admin-issued reset links, OIDC sign-in |
-| API | `/api/v1/work-orders[/{ref}]` | Bearer-token JSON for CMMS sync (list changes, get, PUT upsert) |
 
-Dev data: `just seed` (or `just seed -reset`) loads ~150 realistic work orders with inspections, findings, assignments, contractor users (`contractor1@demo.kidana.local`) and notifications; never in production.
+Dev data: `just seed` (or `just seed -reset`) loads ~150 realistic work orders with inspections, findings, assignments, safety reports and notifications (inspector login `insp1@demo.kidana.local`); never in production.
 
 Everything shows dates as dd/mm/yyyy with the Umm al-Qura Hijri date alongside.
 
@@ -56,7 +55,7 @@ Clean, quiet, data-first ("Style 1": shadcn/Linear-like minimalism) with Kidana'
 - **Alpine is the CSP build.** Register components with `Alpine.data()` in `web/static/js/app.js`. Templates reference properties or methods only, with no inline JS. Don't use `hx-on`, because htmx eval is disabled.
 - **Arabic UI copy**, written in the user's language: short, direct, active ("حفظ", "إرسال الفحص", "تم إغلاق الملاحظة"). Enum labels go in `internal/domain/labels.go` and nowhere else.
 - **Every UI string is translatable.** Wrap it: `t(ctx, "…")` / `tf(ctx, "…%s", x)` in templates, `appctx.T`/`Tf` in handlers, `i18n.T(l, …)` in Excel/domain. Add the English to `internal/i18n/catalog_en.go` (`TestCatalogComplete` fails otherwise). Names with an English column render with `nm(ctx, ar, en)`. Use logical CSS (`ms/me/ps/pe/start/end`) and `backArrow(ctx)` so English (LTR) works.
-- **Contractor scoping.** Contractor users see only their own contractor's records: apply `appctx.ContractorScope` to list queries and `canSeeContractor` to detail/print/file routes (answer 404). Staff-only pages use the `staff` route guard.
+- **No contractor accounts, portal, in-app sampling or public API**, by decision: the team checks about 1% of jobs picked in IBM Maximo, and contractors work in Maximo. See `references/domain.md` before adding any of them back.
 - **Notify, don't email.** Use `s.notify(ctx, q, users, note{kind, link, dedupe, params})`; add the message template for a new kind in `views.NotificationText`.
 - **Use Kidana tokens only** (`ink`, `gold`, `green`, `sky`, plus `fail` for semantics). No raw hex values in templates except where SVG needs a literal colour.
 - **Dates**: display Gregorian as **dd/mm/yyyy** with the **Umm al-Qura Hijri** date alongside (read-only). Use `@DateText`, `@DateInline` and `@HijriText` in views and `internal/dates` in Go. Store and submit ISO only.

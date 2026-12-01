@@ -3,8 +3,8 @@
 A server-rendered Go application. HTML comes from templ components; HTMX swaps
 fragments for interactions (filters, autosave, uploads); Alpine handles purely
 local UI state (inspection stepper, live score preview, menus, signature pad,
-photo drawing, offline queue). There is no SPA. The only JSON is the small
-token-protected work order API under `/api/v1` for CMMS sync.
+photo drawing, offline queue). There is no SPA and no public API: work orders
+come in by hand or Excel, since the team only enters the jobs it checks.
 
 ```
 cmd/server/            main: config → db pool → migrations → first admin → scheduler + HTTP server
@@ -13,7 +13,7 @@ internal/
   config/              environment variables (12-factor), incl. optional OIDC
   i18n/                UI language: Arabic source strings → English catalog (gettext style)
   domain/              business rules, no I/O: scoring, acceptance, verdict, finding workflow,
-                       sampling, SLA, trends, scorecards, diffs, insights, labels
+                       SLA, next step, incidents, trends, scorecards, diffs, insights, labels
   db/
     migrations/        goose SQL migrations (embedded, run at startup)
     queries/           SQL for sqlc
@@ -37,23 +37,22 @@ web/
 work_orders (site, system = المنظومة, asset_group = مجموعة الأصل, asset_id → assets, contractor,
              priority normal|high|emergency, reported_on, planned_date = due date)
             1──* inspections (stage during|after, attempt n, template version, lat/lng) 1──* inspection_items
-            1──* findings (status open|in_progress|responded|closed, root cause, owner_user, repeat_of)
-            1──* inspection_assignments (stage, assignee or pool, reason manual|sampling|reinspection)
+            1──* findings (status open|in_progress|closed, root cause, owner, repeat_of)
+            1──* inspection_assignments (stage, named assignee, reason manual|reinspection)
             1──* incidents (kind near_miss|lta, stage, event/injury/body part codes, risk, days_lost,
                             status open|investigating|closed, root cause) 1──* findings (corrective actions)
 inspections / findings / incidents 1──* attachments (photos: lat/lng, annotated_of)
 work_orders 1──* signatures (purpose inspector|contractor_rep|quality_approval, inspection_id, method,
             payload envelope, content_hash, seal, verify_code, revoked_at/reason)
-inspections 1──* signature_requests (contractor signs from the portal: pending|signed|declined|cancelled)
-sites · assets · work_orders: lat/lng map pins (WGS84, both or neither)
+sites: lat/lng map pins (WGS84, both or neither); inspections: the inspector's GPS fix
 checklist_templates (family_id, version within family, active, optional asset group) 1──* template_criteria
             *──* systems via checklist_template_systems (scope; none = general)
-users (role admin|inspector|viewer|contractor, contractor_id, lang, totp, session_version)
-notifications · sampling_rules · sla_targets · saved_views · report_runs · settings · api_tokens · audit_log
+users (role admin|inspector|viewer; old contractor accounts stay inactive for history, lang, totp, session_version)
+notifications · sla_targets · settings · audit_log
 ```
 
-* **The during-work inspection is optional and can repeat** (sampling; several
-  visits on long jobs). **The after-work inspection can repeat** (attempt 2, 3, …
+* **The during-work inspection is optional and can repeat** (several visits on
+  long jobs). **The after-work inspection can repeat** (attempt 2, 3, …
   after a failure).
 * Sites, systems (المنظومات), asset groups (مجموعات الأصول) and contractors are
   independent admin-managed lookup tables. Excel import creates missing names.
@@ -69,21 +68,22 @@ notifications · sampling_rules · sla_targets · saved_views · report_runs · 
   then the user's choice, then Arabic). Templates wrap every string in
   `t(ctx, "…")`; `TestCatalogComplete` fails when an Arabic string in the code
   has no English entry in `internal/i18n/catalog_en.go`.
-* **Contractor scoping**: `appctx.ContractorScope` limits every list, detail,
-  print and photo to the contractor user's own contractor (others → 404).
+* **No contractor accounts**: contractors work in IBM Maximo; the team checks
+  about 1% of jobs and shares results as records and scorecards (migration
+  00016 removed the portal; 00017 removed in-app sampling).
 * **Scheduler** (`web.RunScheduler`, hourly): due-soon and overdue reminders
-  and the monthly report run; dedupe keys make reruns safe.
+  for findings; dedupe keys make reruns safe. Monthly reports are built on demand.
 * **Offline**: `sw.js` keeps visited inspection/work order/task pages; `app.js`
   queues failed inspection saves in IndexedDB and replays them in order.
 * **Signatures**: `domain/esign.go` builds the envelope and its canonical
   JSON (SHA-256 = content hash; HMAC with `SIGNING_KEY` = seal; verify code
   from the seal). `web/esign.go` checks images (PNG, size, not blank), seals and
-  verifies; `web/esign_handlers.go` has the sign-off on submit, remote signing,
+  verifies; `web/esign_handlers.go` has the sign-off on submit,
   quality approval, saved signatures and `/verify`. Reopen and
   `refreshWorkOrderStatus` withdraw signatures that no longer hold.
 * **Maps**: Leaflet (vendored in `web/static/vendor/leaflet`) with OSM tiles.
   `domain/geo.go` parses coordinates (decimal, Arabic digits, Google Maps
-  links, DMS) and measures distances. `app.js` mirrors the parser in
+  links, DMS) for site pins. `app.js` mirrors the parser in
   `parseCoords` and keeps Leaflet objects outside Alpine's reactive state.
 * **Safety incidents**: `domain/incidents.go` validates the report
   (conditional fields per kind), rates near-miss risk (`IncidentRisk`) and
@@ -117,7 +117,7 @@ notifications · sampling_rules · sla_targets · saved_views · report_runs · 
 
 * `internal/domain`, `internal/dates`, `internal/excel`, `internal/auth`, `internal/storage`: pure unit tests.
 * `just ui-check`: a Playwright walkthrough of every screen and role (`scripts/ui_check.py`).
-* `internal/web/*_test.go`: integration tests over real HTTP and Postgres (`TEST_DATABASE_URL`): auth, role guards, CSRF, the during → after → acceptance flow, language switch, 2FA and reset links, the contractor portal, field work (signatures, location, drawing), e-signatures (sealing, tampering, remote signing, approval, revocation), map pins, insights, the API and scoped checklists.
+* `internal/web/*_test.go`: integration tests over real HTTP and Postgres (`TEST_DATABASE_URL`): auth, role guards, CSRF, the during → after → acceptance flow, language switch, 2FA and reset links, assignments and re-inspections, findings closed with evidence, field work (signatures, location, drawing), e-signatures (sealing, tampering, approval, revocation), site pins and inspection GPS, safety reports, insights and scoped checklists.
 
 ## Future extensions (designed for, not built)
 

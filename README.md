@@ -32,40 +32,40 @@ optional English names.
   without a connection are kept on the phone and sent when it returns. The app
   is installable (PWA).
 * **Findings** with corrective action, root cause, owner, evidence photos and
-  repeat detection. **Contractor accounts** respond with a note and photo; the
-  inspector verifies or sends it back.
+  repeat detection. The contractor fixes them through Maximo; the inspector
+  checks the fix, attaches the photo and closes the finding.
 * **Safety reports** (optional, no-blame): **near miss** (حادث وشيك) and
   **lost-time accident** (إصابة مضيّعة للوقت). Inspectors report them from the
   review step of either inspection, or from the work order page. The form is
   mostly taps and follows ISO 45001 §10.2, OSHA 1904 days-away counting and
   ESAW coding. Near misses get a 3×3 risk rating. Corrective actions become
   findings, and the investigation closes with a root cause. Reports never
-  change scores. Contractors can read their own. Counts and days since the
+  change scores. Counts and days since the
   last LTA appear on the dashboard, scorecard, print and Excel.
 * **Made for everyone**: a «الخطوة التالية» banner on each work order, quick
   views above lists, folded filters and card lists on phones, large tap
   targets, confirmations before destructive taps, plain wording, and a
   role-aware **«كيف يعمل النظام؟»** guide (`/help`) that new users are
   pointed to once.
-* **«مهامي»**, **assignments** (manual, sampled by rules, automatic
-  re-inspection after a failure) and **in-app notifications** with due-soon and
-  overdue reminders.
+* **«مهامي»** and **assignments**: a supervisor assigns each sampled job to a
+  named inspector; a failed after-work inspection books a re-inspection
+  automatically. **In-app notifications** for assignments and due-soon and
+  overdue findings.
 * **Dashboard** with KPIs, criteria, monthly trend and insights; **contractor
   scorecards** with a weighted composite score and A4 reports; **change
-  history** per work order and an admin audit log; search and saved views.
+  history** per work order and an admin audit log; search.
 * **Electronic signatures**: the inspector signs every inspection; the
-  contractor's representative signs on site, later from the contractor portal
-  (or declines with a reason), or is recorded as absent; quality management
-  approves accepted work orders. Sign by drawing, typing the name, uploading an
-  image or a saved signature. Each signature is sealed (see below) and carries a
-  verification code and QR on the printed record.
-* **Map locations**: pin sites, assets and work orders on an OpenStreetMap map
-  or type latitude/longitude (each follows the other; Google Maps links and
-  degrees-minutes-seconds can be pasted). Inspections compare the inspector's
-  GPS fix with the pin.
-* **Asset register** with QR labels that open the asset's history.
+  contractor's representative signs on the inspector's phone on site, or is
+  recorded as absent with the reason; quality management approves accepted
+  work orders. Sign by drawing, typing the name or a saved signature. Each
+  signature is sealed (see below) and carries a verification code and QR on
+  the printed record.
+* **Location**: each inspection records the inspector's GPS fix and shows it
+  on a map with the site's pin (site pins are set in Settings).
+* **Asset register**, built automatically from work orders: each asset's
+  history and repeat failures.
 * **PDF records** per work order (singly or by filter), findings lists,
-  monthly reports, Excel export and import, and a **JSON API** for CMMS sync.
+  monthly reports, Excel export and import.
 * **Security**: optional two-step verification, admin-issued one-time reset
   links, Microsoft (OIDC) sign-in when configured.
 
@@ -122,9 +122,11 @@ VS Code or JetBrains with Go, templ, Tailwind and htmx extensions.
 | Role | Can |
 |---|---|
 | مدير النظام (admin) | Everything, plus settings: checklists, sites, المنظومات, مجموعات الأصول, contractors, users; re-open submitted inspections |
-| مدقق (inspector) | Create work orders, run during/after inspections, record, verify and close findings, assign and claim inspections, import/export |
+| مدقق (inspector) | Create work orders, run during/after inspections, record and close findings, assign inspections, import/export |
 | مشاهد (viewer) | Read-only |
-| مقاول (contractor) | Only their own contractor's work orders, inspections and findings: respond to findings with photos, see their scorecard |
+
+Contractors have **no accounts**: they work in IBM Maximo. Results reach them
+as the signed A4 work order record and the contractor scorecard report.
 
 ## Scoring
 
@@ -158,35 +160,18 @@ inspections keep the criteria and weights they were scored with.
   current dashboard filters, including pass/fail. There is also a
   print-optimised A4 report with charts and the open findings (save as PDF
   from the browser).
-* **Import**: the work-order template, for bulk loading from the CMMS. Its
-  date columns are real dd/mm/yyyy date cells, validated like the drop-downs.
+* **Import**: the work-order template, for loading a batch of the jobs picked
+  for checking in Maximo. Its date columns are real dd/mm/yyyy date cells, validated like the drop-downs.
 
 ## Settings to confirm with the business
 
 All are admin-editable; the seeded values are defaults:
 
-* **Sampling rules** (Settings → قواعد العينة): after-work inspection for 100%
-  of emergency and high work orders and 50% of normal; during-work for 100% of
-  emergency and 20% of preventive maintenance.
 * **Resolution targets** (Settings → زمن الحل والتقييم): emergency 1 day, high
   3, normal 7; critical findings 2 days, normal 7.
 * **Scorecard weights**: after-work 40, during-work 20, resolution targets 20,
   findings closed on time 20.
 * **Root cause categories** for findings (in code: `domain.RootCauseLabels`).
-
-## Work order API
-
-Admins create tokens under Settings → الربط مع الأنظمة (shown once, stored
-hashed). Then, with `Authorization: Bearer <token>`:
-
-* `PUT /api/v1/work-orders/{ref}`: create or update by number (JSON: type,
-  priority, site, system, asset_group, asset, contractor, technician,
-  description, reported_on, planned_date, actual_date, and optional `lat`/`lng`
-  in WGS84 decimal degrees; leaving them out keeps the pin already set). Names
-  are matched like the Excel import; new ones are added.
-* `GET /api/v1/work-orders/{ref}`: status, scores and open findings.
-* `GET /api/v1/work-orders?updated_since=<RFC 3339>&limit=N`: changes, oldest
-  first.
 
 ## Production
 
@@ -215,8 +200,8 @@ common baseline for simple electronic signatures (ESIGN/UETA, eIDAS SES):
 
 * **Intent and consent**: the signer ticks a statement shown in their
   language; its text and version are stored with the signature.
-* **Attribution**: inspectors, admins and contractor users sign as their own
-  account; a representative signing on the inspector's device types their name.
+* **Attribution**: inspectors and admins sign as their own account; the
+  contractor's representative signing on the inspector's device types their name.
 * **Integrity**: each signature stores an envelope (a snapshot of what was
   signed, signer, time, IP, device, GPS, and the SHA-256 of the image). Its
   SHA-256 is sealed with an HMAC using `SIGNING_KEY`, so neither the record nor
@@ -237,8 +222,8 @@ certification authority (NCDC in Saudi Arabia) and are not part of this app.
 Maps use the public OpenStreetMap tiles (attribution shown on every map). They
 suit light internal use. For heavy use, point Leaflet at your own or a
 commercial tile server (`osmTiles` in `web/static/js/app.js` and the CSP
-`img-src` in `internal/web/middleware.go`). Coordinates can always be typed
-when the map can't load.
+`img-src` in `internal/web/middleware.go`). Site coordinates can always be
+typed when the map can't load.
 
 ## Dates
 

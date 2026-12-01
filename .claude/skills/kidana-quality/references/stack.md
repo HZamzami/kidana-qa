@@ -71,6 +71,6 @@ See `docs/ARCHITECTURE.md`. Key entry points:
 - **Scheduler**: `web.RunScheduler` started from `cmd/server` (hourly reminders, monthly report run).
 - **PWA / offline**: `/sw.js` and `/manifest.webmanifest` are served from the root by `pwa_handlers.go`; bump `VERSION` in `web/static/sw.js` when the shell changes. `Permissions-Policy` allows geolocation and camera for self.
 - **Auth**: TOTP (`github.com/pquerna/otp`), OIDC (`github.com/coreos/go-oidc/v3`, `golang.org/x/oauth2`) configured by `OIDC_*` env vars; `users.session_version` signs out other sessions on password change.
-- **QR**: `github.com/boombuler/barcode`.
-- **API**: `/api/v1` on the root mux (outside sessions), `requireAPIToken` (hashed tokens in `api_tokens`).
+- **QR**: `github.com/boombuler/barcode` (the signature-verification QR on printed records).
+- **No public API**: removed by decision (migration 00019); work orders come in by hand or Excel.
 - **Seeder gotcha**: never `TRUNCATE … CASCADE` core tables — `users` references `contractors`, and a cascade empties users and checklists. `just seed -reset` deletes selectively.
