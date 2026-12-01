@@ -36,7 +36,7 @@ templ Dashboard(d DashboardData) {
 		@PageHeader(t(ctx, "لوحة المؤشرات"), t(ctx, "أداء الفحص أثناء التنفيذ وبعده")) {
 			<a class="btn btn-ghost" href="/">{ t(ctx, "إعادة ضبط الفلاتر") }</a>
 			<a class="btn btn-outline" href={ templ.URL("/reports/print?" + d.Query) } target="_blank" rel="noopener">{ t(ctx, "تقرير للطباعة") }</a>
-			<a class="btn btn-gold" href={ templ.URL("/reports/export.xlsx?" + d.Query) }>{ t(ctx, "تصدير Excel") }</a>
+			<a class="btn btn-gold" href={ templ.URL("/reports/export.xlsx?" + d.Query) }>{ t(ctx, "تنزيل ملف Excel") }</a>
 		}
 		@SavedViewsBar(d.Views)
 		<form

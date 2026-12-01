@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -157,3 +158,13 @@ func checklistName(ctx context.Context, name string) string {
 
 // today is the current Riyadh date as yyyy-mm-dd, for overdue checks.
 func today() string { return dates.Today().Format(time.DateOnly) }
+
+// sortedKeys returns m's keys in a stable order.
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

@@ -115,7 +115,7 @@ templ RiskPill(risk string) {
 
 // chipGroup is a one-tap single choice (radio inputs shown as chips).
 templ chipGroup(name, label string, opts []Option, value string, required bool, errs map[string]string, cols string, attrs templ.Attributes) {
-	<fieldset>
+	<fieldset id={ "f_" + name } class="scroll-mt-24">
 		<legend class="label">
 			{ label }
 			if required {
@@ -142,7 +142,7 @@ templ chipGroup(name, label string, opts []Option, value string, required bool, 
 
 // chipChecks is a multiple choice (checkbox chips).
 templ chipChecks(name, label string, opts []Option, values []string, errs map[string]string, cols string) {
-	<fieldset>
+	<fieldset id={ "f_" + name } class="scroll-mt-24">
 		<legend class="label">{ label }</legend>
 		<div class={ "chip-group grid gap-2", cols }>
 			for _, o := range opts {
@@ -154,14 +154,6 @@ templ chipChecks(name, label string, opts []Option, values []string, errs map[st
 		</div>
 		@FieldError(errs, name)
 	</fieldset>
-}
-
-templ formErrorSummary(errs map[string]string) {
-	if len(errs) > 0 {
-		<div role="alert" class="mb-4 rounded-lg border border-fail-20 bg-fail-10 px-4 py-3 text-sm text-fail">
-			{ tf(ctx, "يرجى تصحيح الحقول المعلّمة (%d).", len(errs)) }
-		</div>
-	}
 }
 
 templ incidentSection(n, title, hint string) {
@@ -206,7 +198,7 @@ templ IncidentForm(d IncidentFormData) {
 				</p>
 				<p class="mt-3 text-sm text-ink-80">{ t(ctx, "البلاغ اختياري ولا يغيّر نتيجة أي فحص. الهدف التعلّم ومنع التكرار، لا اللوم. الحقول المعلّمة بـ * مطلوبة.") }</p>
 			</div>
-			@formErrorSummary(d.Errors)
+			@ErrorSummary(d.Errors)
 			<form
 				method="post"
 				if d.isNew() {
@@ -228,7 +220,7 @@ templ IncidentForm(d IncidentFormData) {
 					<input type="hidden" name="inspection_id" value={ idStr(d.InspectionID) }/>
 				}
 				@incidentSection("1", t(ctx, "ما نوع البلاغ؟"), "") {
-					<fieldset>
+					<fieldset id="f_kind" class="scroll-mt-24">
 						<legend class="sr-only">{ t(ctx, "نوع البلاغ") }</legend>
 						<div
 							class="chip-group grid gap-2 sm:grid-cols-2"

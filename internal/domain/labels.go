@@ -66,7 +66,7 @@ var AuditEntityLabels = map[string]string{ //nolint:gosec // labels, not credent
 	"work_order": "أمر العمل", "inspection": "فحص", "finding": "ملاحظة", "assignment": "تكليف",
 	"attachment": "صورة", "asset": "أصل", "user": "مستخدم", "sampling_rule": "قاعدة عينة",
 	"checklist_template": "قائمة فحص", "import": "استيراد", "sites": "موقع", "systems": "منظومة",
-	"asset-groups": "مجموعة أصل", "contractors": "مقاول", "sla": "زمن الحل", "api_token": "مفتاح API",
+	"asset-groups": "مجموعة أصل", "contractors": "مقاول", "sla": "مدة المعالجة", "api_token": "مفتاح API",
 	"signature": "توقيع", "signature_request": "طلب توقيع", "incident": "بلاغ حادث",
 }
 
@@ -99,7 +99,7 @@ var AuditFieldLabels = map[string]string{ //nolint:gosec // labels, not credenti
 
 // SignPurposeLabels name who a signature is from.
 var SignPurposeLabels = map[string]string{
-	"inspector":        "توقيع المفتش",
+	"inspector":        "توقيع المدقق",
 	"contractor_rep":   "توقيع ممثل المقاول",
 	"quality_approval": "اعتماد إدارة الجودة",
 }

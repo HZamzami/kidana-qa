@@ -60,11 +60,11 @@ templ TypePill(typ string) {
 templ SLAPill(state string) {
 	switch state {
 		case "met":
-			<span class="pill bg-green-10 text-green" title={ t(ctx, "تم ضمن زمن الحل المستهدف") }>{ t(ctx, "ضمن الهدف") }</span>
+			<span class="pill bg-green-10 text-green" title={ t(ctx, "تم ضمن مدة المعالجة المستهدفة") }>{ t(ctx, "تم في الموعد") }</span>
 		case "breached":
-			<span class="pill bg-fail text-white" title={ t(ctx, "تجاوز زمن الحل المستهدف") }>{ t(ctx, "تجاوز الهدف") }</span>
+			<span class="pill bg-fail text-white" title={ t(ctx, "تجاوز مدة المعالجة المستهدفة") }>{ t(ctx, "تجاوز الموعد") }</span>
 		case "at_risk":
-			<span class="pill bg-gold-20 text-ink" title={ t(ctx, "يستحق اليوم أو غداً") }>{ t(ctx, "قريب من الهدف") }</span>
+			<span class="pill bg-gold-20 text-ink" title={ t(ctx, "يستحق اليوم أو غداً") }>{ t(ctx, "يستحق قريباً") }</span>
 	}
 }
 
@@ -189,8 +189,18 @@ templ TextField(name, label, value string, required bool, errs map[string]string
 		if isDate(attrs) {
 			@dateEchoLine(value)
 		}
+		if h := hintOf(attrs); h != "" {
+			<p class="mt-1 text-xs text-ink-60">{ h }</p>
+		}
 		@FieldError(errs, name)
 	</div>
+}
+
+// hintOf reads the optional "data-hint" attribute: help text shown under a
+// field (never a hover tooltip, which phones can't show).
+func hintOf(attrs templ.Attributes) string {
+	h, _ := attrs["data-hint"].(string)
+	return h
 }
 
 func isDate(attrs templ.Attributes) bool { return attrs["type"] == "date" }
@@ -289,4 +299,84 @@ templ dateEchoLine(iso string) {
 		<span class="num" x-text="g">{ echoG(iso) }</span>
 		<span x-show="h" class="whitespace-nowrap">— <span class="num" x-text="h">{ echoH(iso) }</span> { t(ctx, "هـ") }</span>
 	</p>
+}
+
+// ---------------------------------------------------------------- confirmation and icons
+
+// ConfirmPost is a button that asks before it posts: the first tap shows the
+// question with «نعم» and «تراجع», so nothing is lost by a slip of the finger.
+templ ConfirmPost(action templ.SafeURL, label, question, btnClass string) {
+	<span x-data="confirmAction" class="inline-flex flex-wrap items-center gap-2">
+		<button type="button" class={ btnClass } x-on:click="ask" x-show="!asking">{ label }</button>
+		<form method="post" action={ action } x-show="asking" x-cloak class="inline-flex flex-wrap items-center gap-2">
+			<span class="text-sm">{ question }</span>
+			<button type="submit" class="btn btn-danger btn-sm">{ t(ctx, "نعم") }</button>
+			<button type="button" class="btn btn-ghost btn-sm" x-on:click="cancel">{ t(ctx, "تراجع") }</button>
+		</form>
+	</span>
+}
+
+// Icon is a small inline glyph from one shared set (stroke icons, 20×20).
+templ Icon(name, class string) {
+	<svg viewBox="0 0 20 20" class={ "shrink-0", class } fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		switch name {
+			case "x":
+				<path d="M5.5 5.5l9 9M14.5 5.5l-9 9"></path>
+			case "check":
+				<path d="M4 10.5l4 4 8-9"></path>
+			case "pin":
+				<path d="M10 17.5s5.5-5 5.5-9.5a5.5 5.5 0 0 0-11 0c0 4.5 5.5 9.5 5.5 9.5z"></path>
+				<circle cx="10" cy="8" r="2"></circle>
+			case "users":
+				<circle cx="7.5" cy="7" r="2.5"></circle>
+				<path d="M2.5 16c.5-2.8 2.5-4.3 5-4.3s4.5 1.5 5 4.3"></path>
+				<path d="M13 4.7a2.5 2.5 0 0 1 0 4.6M14.5 11.9c1.6.5 2.7 1.8 3 4.1"></path>
+			case "home":
+				<path d="M3 9.5L10 3.5l7 6V16.5H12.5v-4h-5v4H3z"></path>
+			case "tasks":
+				<path d="M7.5 5.5h9M7.5 10h9M7.5 14.5h9"></path>
+				<path d="M3 5.5l1 1 1.5-2M3 10l1 1 1.5-2M3 14.5l1 1 1.5-2"></path>
+			case "orders":
+				<rect x="4" y="3" width="12" height="14.5" rx="1.5"></rect>
+				<path d="M7 7h6M7 10h6M7 13h3.5"></path>
+			case "findings":
+				<path d="M10 3l7.5 13.5h-15z"></path>
+				<path d="M10 8.5v3.5M10 14.3v.2"></path>
+			case "safety":
+				<path d="M10 2.5l6 2.5v4.5c0 3.8-2.6 6.6-6 8-3.4-1.4-6-4.2-6-8V5z"></path>
+				<path d="M7.3 10l2 2 3.6-4"></path>
+			case "assets":
+				<path d="M10 2.5l6.5 3.7v7.6L10 17.5l-6.5-3.7V6.2z"></path>
+				<path d="M3.5 6.2L10 10l6.5-3.8M10 10v7.5"></path>
+			case "contractors":
+				<path d="M3.5 16.5V9.5M8.5 16.5V5.5M13.5 16.5V11.5"></path>
+				<path d="M2.5 16.5h15"></path>
+			case "data":
+				<ellipse cx="10" cy="5" rx="6" ry="2.3"></ellipse>
+				<path d="M4 5v10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3V5M4 10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3"></path>
+			case "settings":
+				<circle cx="10" cy="10" r="2.5"></circle>
+				<path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"></path>
+			case "help":
+				<circle cx="10" cy="10" r="7.5"></circle>
+				<path d="M7.8 7.8a2.3 2.3 0 1 1 3.2 2.1c-.6.3-1 .8-1 1.5v.4M10 14.3v.2"></path>
+			case "plus":
+				<path d="M10 4.5v11M4.5 10h11"></path>
+		}
+	</svg>
+}
+
+// ErrorSummary lists what to fix at the top of a form, each item a link that
+// jumps to its field, so nobody has to hunt for the red borders.
+templ ErrorSummary(errs map[string]string) {
+	if len(errs) > 0 {
+		<div role="alert" class="mb-4 rounded-lg border border-fail-20 bg-fail-10 px-4 py-3 text-sm text-fail">
+			<p class="font-semibold">{ tf(ctx, "لم يُحفظ بعد — صحّح ما يلي (%d):", len(errs)) }</p>
+			<ul class="mt-1 list-disc ps-5 space-y-0.5">
+				for _, k := range sortedKeys(errs) {
+					<li><a class="underline underline-offset-2" href={ templ.SafeURL("#f_" + k) }>{ t(ctx, errs[k]) }</a></li>
+				}
+			</ul>
+		</div>
+	}
 }

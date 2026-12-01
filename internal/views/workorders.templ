@@ -28,7 +28,7 @@ type WOListData struct {
 
 func (d WOListData) val(k string) string { return d.Query.Get(k) }
 
-var slaOptions = []Option{{"breached", "تجاوز الهدف"}, {"at_risk", "قريب من الهدف"}}
+var slaOptions = []Option{{"breached", "تجاوز الموعد"}, {"at_risk", "يستحق قريباً"}}
 
 // printURL prints every work order matching the current filters (not just this page).
 func (d WOListData) printURL() templ.SafeURL {
@@ -73,7 +73,7 @@ templ WorkOrdersPage(d WOListData) {
 			@FilterSelect("type", t(ctx, "النوع"), d.val("type"), TypeOptions)
 			@FilterSelect("status", t(ctx, "الحالة"), d.val("status"), d.Statuses)
 			@FilterSelect("priority", t(ctx, "الأولوية"), d.val("priority"), d.Priorities)
-			@FilterSelect("sla", t(ctx, "زمن الحل"), d.val("sla"), slaOptions)
+			@FilterSelect("sla", t(ctx, "مدة المعالجة"), d.val("sla"), slaOptions)
 			@FilterSelect("site", t(ctx, "الموقع"), d.val("site"), d.Sites)
 			@FilterSelect("system", t(ctx, "المنظومة"), d.val("system"), d.Systems)
 			@FilterSelect("group", t(ctx, "مجموعة الأصل"), d.val("group"), d.AssetGroups)
@@ -92,7 +92,7 @@ templ WorkOrdersResults(d WOListData) {
 			<div class="flex flex-wrap items-center gap-3 px-3 py-2.5 border-b border-ink-10">
 				<span class="text-xs text-ink-80">{ count(ctx, int(d.Total), domain.NounWorkOrder) }</span>
 				<a
-					class="btn btn-outline ms-auto py-1.5"
+					class="btn btn-outline ms-auto"
 					href={ d.printURL() }
 					target="_blank"
 					rel="noopener"
@@ -164,7 +164,7 @@ templ WorkOrdersResults(d WOListData) {
 								</td>
 								<td class="py-1">
 									<a
-										class="btn btn-ghost px-2 py-1.5"
+										class="btn btn-ghost px-2"
 										href={ u("/work-orders/%d/print", w.ID) }
 										target="_blank"
 										rel="noopener"
@@ -183,11 +183,11 @@ templ WorkOrdersResults(d WOListData) {
 				<div class="flex items-center gap-3 px-3 py-2.5 text-xs text-ink-80 border-t border-ink-10">
 					<span class="ms-auto flex items-center gap-1">
 						if d.Page > 1 {
-							<a class="btn btn-ghost px-2 py-1" href={ templ.URL(withQuery("/work-orders", d.Query, "page", itoa(d.Page-1))) }>{ t(ctx, "السابق") }</a>
+							<a class="btn btn-ghost px-2" href={ templ.URL(withQuery("/work-orders", d.Query, "page", itoa(d.Page-1))) }>{ t(ctx, "السابق") }</a>
 						}
 						<span class="num">{ fmt.Sprintf("%d / %d", d.Page, d.Pages()) }</span>
 						if d.Page < d.Pages() {
-							<a class="btn btn-ghost px-2 py-1" href={ templ.URL(withQuery("/work-orders", d.Query, "page", itoa(d.Page+1))) }>{ t(ctx, "التالي") }</a>
+							<a class="btn btn-ghost px-2" href={ templ.URL(withQuery("/work-orders", d.Query, "page", itoa(d.Page+1))) }>{ t(ctx, "التالي") }</a>
 						}
 					</span>
 				</div>
@@ -229,7 +229,7 @@ templ WorkOrderForm(d WOFormData) {
 		}
 		<form method="post" action={ templ.SafeURL(tern(d.ID == 0, "/work-orders", path("/work-orders/%d", d.ID))) } class="card p-5 sm:p-6" novalidate data-guard>
 			if len(d.Errors) > 0 {
-				<div role="alert" class="mb-5 rounded-lg bg-fail-10 border border-fail-20 text-fail text-sm px-3 py-2">{ t(ctx, "يرجى مراجعة الحقول المعلّمة.") }</div>
+				@ErrorSummary(d.Errors)
 			}
 			<fieldset class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
 				<legend class="sr-only">{ t(ctx, "بيانات العمل") }</legend>
@@ -244,7 +244,7 @@ templ WorkOrderForm(d WOFormData) {
 				@SelectField("contractor_id", t(ctx, "المقاول / الجهة المنفذة"), d.V.ContractorID, d.Contractors, "—", false, d.Errors)
 				@TextField("technician", t(ctx, "الفني"), d.V.Technician, false, d.Errors, templ.Attributes{"maxlength": "80"})
 				@TextField("reported_on", t(ctx, "تاريخ البلاغ"), tern(d.V.ReportedOn == "", today(), d.V.ReportedOn), false, d.Errors, templ.Attributes{"type": "date"})
-				@TextField("planned_date", t(ctx, "التاريخ المجدول / استحقاق SLA"), d.V.PlannedDate, false, d.Errors, templ.Attributes{"type": "date", "title": t(ctx, "يُحسب من الأولوية إن تُرك فارغاً")})
+				@TextField("planned_date", t(ctx, "التاريخ المجدول / موعد الاستحقاق"), d.V.PlannedDate, false, d.Errors, templ.Attributes{"type": "date", "data-hint": t(ctx, "اتركه فارغاً ليُحسب تلقائياً من الأولوية.")})
 				@TextField("actual_date", t(ctx, "تاريخ التنفيذ الفعلي"), d.V.ActualDate, false, d.Errors, templ.Attributes{"type": "date"})
 				if d.ID != 0 {
 					@SelectField("status", t(ctx, "الحالة"), d.V.Status, d.Statuses, "", true, d.Errors)
@@ -384,7 +384,7 @@ templ WorkOrderShow(d WOShowData) {
 						<span class="block text-xs text-ink-80 font-normal">{ t(ctx, "الفني: ") + d.WO.Technician }</span>
 					}
 				}
-				@Fact(tern(d.WO.Type == gen.WoTypeWO, t(ctx, "استحقاق SLA"), t(ctx, "التاريخ المجدول"))) {
+				@Fact(tern(d.WO.Type == gen.WoTypeWO, t(ctx, "موعد الاستحقاق"), t(ctx, "التاريخ المجدول"))) {
 					@DateText(d.WO.PlannedDate)
 				}
 				@Fact(t(ctx, "التنفيذ الفعلي")) {
@@ -631,7 +631,7 @@ templ FindingsCards(items []gen.ListFindingsByWorkOrderRow, today string) {
 					}
 					if appctx.CanEdit(ctx) {
 						<div class="mt-3 flex gap-2">
-							<a href={ u("/findings/%d/edit", f.ID) } class="btn btn-outline py-1 text-xs">
+							<a href={ u("/findings/%d/edit", f.ID) } class="btn btn-outline btn-sm">
 								if f.Status == gen.FindingStatusResponded {
 									{ t(ctx, "تحقق من الرد") }
 								} else {

@@ -169,7 +169,7 @@ func TestInspectionChanges(t *testing.T) {
 	now.Score = 80
 	now.Notes = "تعديل"
 	got := InspectionChanges(signed, now)
-	want := []string{"النتيجة", "ملاحظات عامة", "A01", "A03"}
+	want := []string{"النتيجة", "تعليقات عامة", "A01", "A03"}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

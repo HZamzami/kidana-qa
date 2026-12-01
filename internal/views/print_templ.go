@@ -1088,7 +1088,7 @@ func printSheet(d WOPrintData, c WOPrintCard) templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = printFact(tern(c.WO.Type == gen.WoTypeWO, t(ctx, "استحقاق SLA"), t(ctx, "التاريخ المجدول"))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var57), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = printFact(tern(c.WO.Type == gen.WoTypeWO, t(ctx, "موعد الاستحقاق"), t(ctx, "التاريخ المجدول"))).Render(templ.WithChildren(ctx, templ_7745c5c3_Var57), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1768,7 +1768,7 @@ func printSheet(d WOPrintData, c WOPrintCard) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = signBox(t(ctx, "المفتش"), c.signer(), sigOf(c, "inspector"), "").Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = signBox(t(ctx, "المدقق"), c.signer(), sigOf(c, "inspector"), "").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -2363,7 +2363,7 @@ func inspectionPanel(stage domain.Stage, in *PrintInspection) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var131 string
-			templ_7745c5c3_Var131, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "المفتش: ") + in.Inspector + " · ")
+			templ_7745c5c3_Var131, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "المدقق: ") + in.Inspector + " · ")
 			if templ_7745c5c3_Err != nil {
 				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/print.templ`, Line: 468, Col: 54}
 			}
@@ -2752,7 +2752,7 @@ func inspectionPanel(stage domain.Stage, in *PrintInspection) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var155 string
-				templ_7745c5c3_Var155, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "ملاحظات المفتش:"))
+				templ_7745c5c3_Var155, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "تعليقات المدقق:"))
 				if templ_7745c5c3_Err != nil {
 					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/print.templ`, Line: 525, Col: 111}
 				}
@@ -2788,7 +2788,7 @@ func inspectionPanel(stage domain.Stage, in *PrintInspection) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var157 string
-				templ_7745c5c3_Var157, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "موقع المفتش عند الفحص:"))
+				templ_7745c5c3_Var157, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "موقع المدقق عند الفحص:"))
 				if templ_7745c5c3_Err != nil {
 					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/print.templ`, Line: 528, Col: 95}
 				}

@@ -55,7 +55,7 @@ templ periodForm(action string, from, to time.Time) {
 
 templ ContractorsPage(d ContractorsData) {
 	@App(t(ctx, "أداء المقاولين")) {
-		@PageHeader(t(ctx, "أداء المقاولين"), tf(ctx, "ترتيب بالتقييم المركب: بعد التنفيذ %d%%، أثناء التنفيذ %d%%، زمن الحل %d%%، إغلاق الملاحظات في موعدها %d%%.", d.Weights.After, d.Weights.During, d.Weights.SLA, d.Weights.Findings))
+		@PageHeader(t(ctx, "أداء المقاولين"), tf(ctx, "ترتيب بالتقييم العام: بعد التنفيذ %d%%، أثناء التنفيذ %d%%، مدة المعالجة %d%%، إغلاق الملاحظات في موعدها %d%%.", d.Weights.After, d.Weights.During, d.Weights.SLA, d.Weights.Findings))
 		@periodForm("/contractors", d.From, d.To)
 		<div class="card overflow-hidden">
 			if len(d.Rows) == 0 {
@@ -67,11 +67,11 @@ templ ContractorsPage(d ContractorsData) {
 							<tr>
 								<th class="w-10">#</th>
 								<th>{ t(ctx, "المقاول") }</th>
-								<th>{ t(ctx, "التقييم المركب") }</th>
+								<th>{ t(ctx, "التقييم العام") }</th>
 								<th>{ t(ctx, "بعد التنفيذ") }</th>
 								<th>{ t(ctx, "أثناء التنفيذ") }</th>
 								<th>{ t(ctx, "نجاح من أول مرة") }</th>
-								<th>{ t(ctx, "زمن الحل") }</th>
+								<th>{ t(ctx, "مدة المعالجة") }</th>
 								<th>{ t(ctx, "إغلاق في الموعد") }</th>
 								<th>{ t(ctx, "ملاحظات مفتوحة / متأخرة") }</th>
 							</tr>
@@ -108,7 +108,7 @@ templ ContractorsPage(d ContractorsData) {
 				</div>
 			}
 		</div>
-		<p class="mt-3 text-xs text-ink-60">{ t(ctx, "أوزان التقييم المركب قرار إداري ويمكن تعديلها من الإعدادات.") }</p>
+		<p class="mt-3 text-xs text-ink-60">{ t(ctx, "أوزان التقييم العام قرار إداري ويمكن تعديلها من الإعدادات.") }</p>
 	}
 }
 
@@ -174,10 +174,10 @@ templ ScorecardPage(d ScorecardData) {
 
 templ scorecardBody(d ScorecardData) {
 	<div class="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
-		@kpi(t(ctx, "التقييم المركب"), pct(d.Row.Composite), rankText(ctx, d.Row.Rank, d.Of), tern(d.Row.Composite >= domain.PassThreshold, "green", "fail"))
+		@kpi(t(ctx, "التقييم العام"), pct(d.Row.Composite), rankText(ctx, d.Row.Rank, d.Of), tern(d.Row.Composite >= domain.PassThreshold, "green", "fail"))
 		@kpi(t(ctx, "متوسط بعد التنفيذ"), pct(d.Row.After), tf(ctx, "نجاح من أول مرة %s", pct(d.Row.FirstPass)), "gold")
 		@kpi(t(ctx, "متوسط أثناء التنفيذ"), pct(d.Row.During), count(ctx, d.Row.Inspections, domain.NounInspection), "sky")
-		@kpi(t(ctx, "الالتزام بزمن الحل"), pct(d.Row.SLA), t(ctx, "أوامر العمل المستحقة في الفترة"), "")
+		@kpi(t(ctx, "الالتزام بمدة المعالجة"), pct(d.Row.SLA), t(ctx, "أوامر العمل المستحقة في الفترة"), "")
 		@kpi(t(ctx, "إغلاق الملاحظات في الموعد"), pct(d.Row.OnTime), avgCloseText(ctx, d.Row.AvgClose), "")
 		@kpi(t(ctx, "ملاحظات مفتوحة"), itoa(d.Row.Open), tf(ctx, "متأخرة %d · من أصل %d", d.Row.Overdue, d.Row.Findings), tern(d.Row.Overdue > 0, "fail", ""))
 	</div>

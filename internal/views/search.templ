@@ -87,16 +87,25 @@ templ SavedViewsBar(v ViewsBar) {
 			<span class={ "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs", templ.KV("border-gold bg-gold-10", sv.Query == v.Query), templ.KV("border-ink-10 bg-white", sv.Query != v.Query) }>
 				<a href={ templ.URL(v.Base + "?" + sv.Query) } class="hover:underline">{ sv.Name }</a>
 				if sv.Shared {
-					<span class="text-ink-60" title={ t(ctx, "عرض مشترك") + " · " + sv.OwnerName }>👥</span>
+					<span class="text-ink-60 inline-flex items-center gap-0.5 text-xs">
+						@Icon("users", "size-3.5")
+						{ t(ctx, "مشترك") }
+					</span>
 				}
 				if sv.UserID == v.Me {
-					<form method="post" action={ u("/views/%d/delete", sv.ID) } class="inline">
-						<button type="submit" class="text-ink-60 hover:text-fail" aria-label={ t(ctx, "حذف العرض") }>✕</button>
-					</form>
+					<span x-data="confirmAction" class="inline-flex items-center gap-1">
+						<button type="button" class="grid place-items-center size-7 rounded-full text-ink-60 hover:text-fail hover:bg-fail-10" aria-label={ t(ctx, "حذف العرض") } x-on:click="ask" x-show="!asking">
+							@Icon("x", "size-3.5")
+						</button>
+						<form method="post" action={ u("/views/%d/delete", sv.ID) } x-show="asking" x-cloak class="inline-flex items-center gap-1">
+							<button type="submit" class="btn btn-danger btn-sm">{ t(ctx, "حذف") }</button>
+							<button type="button" class="btn btn-ghost btn-sm" x-on:click="cancel">{ t(ctx, "تراجع") }</button>
+						</form>
+					</span>
 				}
 			</span>
 		}
-		<button type="button" class="btn btn-ghost py-1 text-xs" x-on:click="toggle">{ t(ctx, "＋ حفظ العرض الحالي") }</button>
+		<button type="button" class="btn btn-ghost btn-sm" x-on:click="toggle">{ t(ctx, "＋ حفظ العرض الحالي") }</button>
 		<form method="post" action="/views" class="flex flex-wrap items-center gap-2" x-show="open" x-cloak>
 			<input type="hidden" name="page" value={ v.Page }/>
 			<input type="hidden" name="query" value={ v.Query }/>
@@ -107,7 +116,7 @@ templ SavedViewsBar(v ViewsBar) {
 					{ t(ctx, "مشترك مع الجميع") }
 				</label>
 			}
-			<button type="submit" class="btn btn-primary py-1 text-xs">{ t(ctx, "حفظ") }</button>
+			<button type="submit" class="btn btn-primary btn-sm">{ t(ctx, "حفظ") }</button>
 		</form>
 	</div>
 }

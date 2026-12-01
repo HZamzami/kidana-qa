@@ -33,9 +33,9 @@ templ DataPage(out *ImportOutcome, runs []gen.ReportRun) {
 						<li class="flex flex-wrap items-center gap-2 px-4 py-2.5">
 							<span class="font-medium num">{ rn.Period.Format("01/2006") }</span>
 							<span class="ms-auto flex flex-wrap gap-2">
-								<a class="btn btn-outline py-1 text-xs" target="_blank" rel="noopener" href={ templ.URL("/reports/print?" + monthQuery(rn.Period)) }>{ t(ctx, "تقرير للطباعة") }</a>
-								<a class="btn btn-ghost py-1 text-xs" href={ templ.URL("/reports/export.xlsx?" + monthQuery(rn.Period)) }>{ t(ctx, "تصدير Excel") }</a>
-								<a class="btn btn-ghost py-1 text-xs" href={ templ.URL("/contractors?" + monthQuery(rn.Period)) }>{ t(ctx, "أداء المقاولين") }</a>
+								<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href={ templ.URL("/reports/print?" + monthQuery(rn.Period)) }>{ t(ctx, "تقرير للطباعة") }</a>
+								<a class="btn btn-ghost btn-sm" href={ templ.URL("/reports/export.xlsx?" + monthQuery(rn.Period)) }>{ t(ctx, "تنزيل ملف Excel") }</a>
+								<a class="btn btn-ghost btn-sm" href={ templ.URL("/contractors?" + monthQuery(rn.Period)) }>{ t(ctx, "أداء المقاولين") }</a>
 							</span>
 						</li>
 					}
@@ -45,7 +45,7 @@ templ DataPage(out *ImportOutcome, runs []gen.ReportRun) {
 		<div class="grid gap-4 lg:grid-cols-3">
 			<section class="card p-5">
 				<h2 class="font-semibold">{ t(ctx, "تصدير") }</h2>
-				<p class="text-sm text-ink-80 mt-1 mb-4">{ t(ctx, "لتصدير نطاق محدد استخدم الفلاتر في لوحة المؤشرات ثم «تصدير Excel» أو «تقرير للطباعة».") }</p>
+				<p class="text-sm text-ink-80 mt-1 mb-4">{ t(ctx, "لتصدير نطاق محدد استخدم الفلاتر في لوحة المؤشرات ثم «تنزيل ملف Excel» أو «تقرير للطباعة».") }</p>
 				<div class="flex flex-col gap-2">
 					<a href="/reports/export.xlsx" class="btn btn-gold">{ t(ctx, "تصدير كل البيانات (Excel)") }</a>
 					<a href="/reports/print" target="_blank" rel="noopener" class="btn btn-outline">{ t(ctx, "تقرير للطباعة / PDF") }</a>

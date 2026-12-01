@@ -180,7 +180,7 @@ func ContractorsPage(d ContractorsData) templ.Component {
 				}()
 			}
 			ctx = templ.InitializeContext(ctx)
-			templ_7745c5c3_Err = PageHeader(t(ctx, "أداء المقاولين"), tf(ctx, "ترتيب بالتقييم المركب: بعد التنفيذ %d%%، أثناء التنفيذ %d%%، زمن الحل %d%%، إغلاق الملاحظات في موعدها %d%%.", d.Weights.After, d.Weights.During, d.Weights.SLA, d.Weights.Findings)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = PageHeader(t(ctx, "أداء المقاولين"), tf(ctx, "ترتيب بالتقييم العام: بعد التنفيذ %d%%، أثناء التنفيذ %d%%، مدة المعالجة %d%%، إغلاق الملاحظات في موعدها %d%%.", d.Weights.After, d.Weights.During, d.Weights.SLA, d.Weights.Findings)).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -216,9 +216,9 @@ func ContractorsPage(d ContractorsData) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var11 string
-				templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "التقييم المركب"))
+				templ_7745c5c3_Var11, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "التقييم العام"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/scorecards.templ`, Line: 70, Col: 51}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/scorecards.templ`, Line: 70, Col: 49}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var11))
 				if templ_7745c5c3_Err != nil {
@@ -268,9 +268,9 @@ func ContractorsPage(d ContractorsData) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				var templ_7745c5c3_Var15 string
-				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "زمن الحل"))
+				templ_7745c5c3_Var15, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "مدة المعالجة"))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/scorecards.templ`, Line: 74, Col: 39}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/scorecards.templ`, Line: 74, Col: 47}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var15))
 				if templ_7745c5c3_Err != nil {
@@ -477,9 +477,9 @@ func ContractorsPage(d ContractorsData) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var28 string
-			templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "أوزان التقييم المركب قرار إداري ويمكن تعديلها من الإعدادات."))
+			templ_7745c5c3_Var28, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "أوزان التقييم العام قرار إداري ويمكن تعديلها من الإعدادات."))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/scorecards.templ`, Line: 111, Col: 159}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/scorecards.templ`, Line: 111, Col: 157}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var28))
 			if templ_7745c5c3_Err != nil {
@@ -814,7 +814,7 @@ func scorecardBody(d ScorecardData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kpi(t(ctx, "التقييم المركب"), pct(d.Row.Composite), rankText(ctx, d.Row.Rank, d.Of), tern(d.Row.Composite >= domain.PassThreshold, "green", "fail")).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = kpi(t(ctx, "التقييم العام"), pct(d.Row.Composite), rankText(ctx, d.Row.Rank, d.Of), tern(d.Row.Composite >= domain.PassThreshold, "green", "fail")).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -826,7 +826,7 @@ func scorecardBody(d ScorecardData) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = kpi(t(ctx, "الالتزام بزمن الحل"), pct(d.Row.SLA), t(ctx, "أوامر العمل المستحقة في الفترة"), "").Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = kpi(t(ctx, "الالتزام بمدة المعالجة"), pct(d.Row.SLA), t(ctx, "أوامر العمل المستحقة في الفترة"), "").Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

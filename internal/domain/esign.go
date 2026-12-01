@@ -283,10 +283,10 @@ func InspectionChanges(signed, now InspectionPayload) []string {
 	}
 	add(signed.Stage != now.Stage || signed.Attempt != now.Attempt || signed.WorkOrder != now.WorkOrder, "مرحلة الفحص")
 	add(signed.InspectedOn != now.InspectedOn, "تاريخ الفحص")
-	add(signed.InspectorID != now.InspectorID || signed.Inspector != now.Inspector, "المفتش")
+	add(signed.InspectorID != now.InspectorID || signed.Inspector != now.Inspector, "المدقق")
 	add(signed.Checklist != now.Checklist, "قائمة الفحص")
 	add(signed.Score != now.Score || signed.Passed != now.Passed || signed.CriticalFailed != now.CriticalFailed, "النتيجة")
-	add(signed.Notes != now.Notes, "ملاحظات عامة")
+	add(signed.Notes != now.Notes, "تعليقات عامة")
 	was := map[string]SealedItem{}
 	for _, it := range signed.Items {
 		was[it.Code] = it

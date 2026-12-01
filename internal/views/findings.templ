@@ -80,11 +80,11 @@ templ FindingsPage(d FindingsListData) {
 				<div class="flex flex-wrap items-center gap-2 px-3 py-2.5 border-b border-ink-10">
 					<span class="text-xs text-ink-80">{ count(ctx, len(d.Rows), domain.NounFinding) }</span>
 					<span class="ms-auto flex flex-wrap gap-2">
-						<a class="btn btn-outline py-1.5" href={ templ.URL("/findings/print?" + d.query()) } target="_blank" rel="noopener">
+						<a class="btn btn-outline" href={ templ.URL("/findings/print?" + d.query()) } target="_blank" rel="noopener">
 							@PrintIcon()
 							{ t(ctx, "طباعة PDF") }
 						</a>
-						<a class="btn btn-gold py-1.5" href={ templ.URL("/findings/export.xlsx?" + d.query()) }>{ t(ctx, "تصدير Excel") }</a>
+						<a class="btn btn-gold" href={ templ.URL("/findings/export.xlsx?" + d.query()) }>{ t(ctx, "تنزيل ملف Excel") }</a>
 					</span>
 				</div>
 				if appctx.CanEdit(ctx) {
@@ -157,7 +157,7 @@ templ FindingsPage(d FindingsListData) {
 										@DateText(f.DueDate)
 									</td>
 									<td>
-										<a href={ u("/findings/%d/edit", f.ID) } class="btn btn-outline py-1 text-xs">{ findingAction(ctx, f.Status) }</a>
+										<a href={ u("/findings/%d/edit", f.ID) } class="btn btn-outline btn-sm">{ findingAction(ctx, f.Status) }</a>
 									</td>
 								</tr>
 							}
@@ -232,6 +232,9 @@ templ FindingEdit(d FindingEditData) {
 							<span class="text-xs text-ink-60">{ d.F.CriterionCode + " · " + nm(ctx, d.F.CriterionLabel, d.F.CriterionLabelEn) }</span>
 						}
 					</div>
+					if d.F.RepeatOf != nil {
+						<p class="-mt-2 mb-4 rounded-lg bg-fail-10 px-3 py-2 text-sm text-fail">{ t(ctx, "متكررة: نفس البند لم يطابق على نفس الأصل خلال 90 يوماً. يُنصح بتحليل السبب الجذري.") }</p>
+					}
 					if domain.FindingAllowed(string(d.F.Status), domain.FindingEdit, appctx.CanEdit(ctx), false) {
 						@findingEditForm(d)
 					} else {
@@ -269,9 +272,9 @@ templ FindingEdit(d FindingEditData) {
 					@closeForm(d)
 				}
 				if d.F.Status == gen.FindingStatusClosed && appctx.CanEdit(ctx) {
-					<form method="post" action={ u("/findings/%d/reopen", d.F.ID) } class="card p-5">
-						<button class="btn btn-outline w-full">{ t(ctx, "إعادة فتح الملاحظة") }</button>
-					</form>
+					<div class="card p-5">
+						@ConfirmPost(u("/findings/%d/reopen", d.F.ID), t(ctx, "إعادة فتح الملاحظة"), t(ctx, "إعادة فتح الملاحظة؟ سيعود أمر العمل غير معتمد حتى تُغلق."), "btn btn-outline w-full")
+					</div>
 				}
 			</aside>
 		</div>
@@ -388,7 +391,7 @@ func photoPurpose(p string) string {
 templ respondForm(d FindingEditData) {
 	<section class="card p-5 border-t-4 border-t-gold">
 		<h2 class="font-semibold">{ t(ctx, "الرد على الملاحظة") }</h2>
-		<p class="text-xs text-ink-80 mt-1 mb-3">{ t(ctx, "اذكر ما تم وسببه الجذري، وأرفق صورة بعد المعالجة. يتحقق المفتش من ردك ثم يُغلق الملاحظة.") }</p>
+		<p class="text-xs text-ink-80 mt-1 mb-3">{ t(ctx, "اذكر ما تم وسببه الجذري، وأرفق صورة بعد المعالجة. يتحقق المدقق من ردك ثم يُغلق الملاحظة.") }</p>
 		<form method="post" action={ u("/findings/%d/respond", d.F.ID) } enctype="multipart/form-data" class="space-y-3" novalidate>
 			@TextArea("response_note", t(ctx, "ما الذي تم؟"), d.V.ResponseNote, 3, d.Errors)
 			@SelectField("root_cause_category", t(ctx, "السبب الجذري"), d.V.RootCauseCategory, rootCauseOptions(), t(ctx, "اختر"), true, d.Errors)
@@ -458,7 +461,7 @@ templ contractorTasks(d TasksData) {
 							@DateInline(r.InspectedOn)
 							{ " · " + r.InspectorName }
 						</span>
-						<a href={ u("/inspections/%d#sign", r.InspectionID) } class="btn btn-gold py-1 text-xs">{ t(ctx, "مراجعة وتوقيع") }</a>
+						<a href={ u("/inspections/%d#sign", r.InspectionID) } class="btn btn-gold btn-sm">{ t(ctx, "مراجعة وتوقيع") }</a>
 					</li>
 				}
 			</ul>
@@ -467,7 +470,7 @@ templ contractorTasks(d TasksData) {
 	<section class="card overflow-hidden">
 		<h2 class="px-4 pt-4 pb-2 font-semibold">{ t(ctx, "ملاحظات تنتظر ردك") } <span class="text-ink-60 text-sm font-normal num">{ itoa(len(d.ContractorFindings)) }</span></h2>
 		if len(d.ContractorFindings) == 0 {
-			@EmptyState(t(ctx, "لا توجد ملاحظات مفتوحة"), t(ctx, "عندما يسجّل المفتش ملاحظة على أعمالكم تظهر هنا."))
+			@EmptyState(t(ctx, "لا توجد ملاحظات مفتوحة"), t(ctx, "عندما يسجّل المدقق ملاحظة على أعمالكم تظهر هنا."))
 		} else {
 			<ul class="divide-y divide-ink-10">
 				for _, f := range d.ContractorFindings {

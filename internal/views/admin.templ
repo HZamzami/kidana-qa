@@ -12,7 +12,7 @@ import (
 
 templ adminNav(active string) {
 	<nav class="flex flex-wrap gap-2 mb-5">
-		for _, it := range []Option{{"/admin/checklists", t(ctx, "قوائم الفحص")}, {"/admin/lookups/sites", t(ctx, "المواقع")}, {"/admin/lookups/systems", t(ctx, "المنظومات")}, {"/admin/lookups/asset-groups", t(ctx, "مجموعات الأصول")}, {"/admin/lookups/contractors", t(ctx, "المقاولون")}, {"/admin/users", t(ctx, "المستخدمون")}, {"/admin/sampling", t(ctx, "قواعد العينة")}, {"/admin/sla", t(ctx, "زمن الحل والتقييم")}, {"/admin/audit", t(ctx, "سجل التغييرات")}, {"/admin/api", t(ctx, "الربط مع الأنظمة")}} {
+		for _, it := range []Option{{"/admin/checklists", t(ctx, "قوائم الفحص")}, {"/admin/lookups/sites", t(ctx, "المواقع")}, {"/admin/lookups/systems", t(ctx, "المنظومات")}, {"/admin/lookups/asset-groups", t(ctx, "مجموعات الأصول")}, {"/admin/lookups/contractors", t(ctx, "المقاولون")}, {"/admin/users", t(ctx, "المستخدمون")}, {"/admin/sampling", t(ctx, "الاختيار التلقائي للفحوصات")}, {"/admin/sla", t(ctx, "مدة المعالجة والتقييم")}, {"/admin/audit", t(ctx, "سجل التغييرات")}, {"/admin/api", t(ctx, "الربط مع الأنظمة")}} {
 			<a href={ templ.URL(it.Value) } class={ "btn", templ.KV("btn-primary", active == it.Value), templ.KV("btn-outline", active != it.Value) }>{ t(ctx, it.Label) }</a>
 		}
 	</nav>
@@ -28,8 +28,8 @@ templ AdminHome() {
 			@adminCard("/admin/lookups/asset-groups", t(ctx, "مجموعات الأصول"), t(ctx, "المبردات، المضخات، لوحات التوزيع…"))
 			@adminCard("/admin/lookups/contractors", t(ctx, "المقاولون"), t(ctx, "الجهات المنفذة وبيانات التواصل."))
 			@adminCard("/admin/users", t(ctx, "المستخدمون"), t(ctx, "الحسابات والصلاحيات: مدير، مدقق، مشاهد، مقاول."))
-			@adminCard("/admin/sampling", t(ctx, "قواعد العينة"), t(ctx, "أي أوامر العمل الجديدة يُسند لها فحص تلقائياً، حسب النوع والأولوية."))
-			@adminCard("/admin/sla", t(ctx, "زمن الحل والتقييم"), t(ctx, "الأيام المستهدفة لحل أوامر العمل وإغلاق الملاحظات، وأوزان تقييم المقاولين."))
+			@adminCard("/admin/sampling", t(ctx, "الاختيار التلقائي للفحوصات"), t(ctx, "أي أوامر العمل الجديدة يُسند لها فحص تلقائياً، حسب النوع والأولوية."))
+			@adminCard("/admin/sla", t(ctx, "مدة المعالجة والتقييم"), t(ctx, "الأيام المستهدفة لحل أوامر العمل وإغلاق الملاحظات، وأوزان تقييم المقاولين."))
 			@adminCard("/admin/audit", t(ctx, "سجل التغييرات"), t(ctx, "من غيّر ماذا ومتى في كل أوامر العمل والفحوصات والإعدادات."))
 			@adminCard("/admin/api", t(ctx, "الربط مع الأنظمة"), t(ctx, "مفاتيح API لمزامنة أوامر العمل مع نظام إدارة الصيانة دون Excel."))
 		</div>
@@ -127,7 +127,7 @@ templ LookupPage(d LookupData) {
 											<input type="checkbox" name="active" value="on" checked?={ row.Active } class="size-4"/>
 											{ t(ctx, "مفعّل") }
 										</label>
-										<button type="submit" class="btn btn-outline py-1.5">{ t(ctx, "حفظ") }</button>
+										<button type="submit" class="btn btn-outline">{ t(ctx, "حفظ") }</button>
 										if d.isSites() {
 											<details class="basis-full">
 												<summary class="cursor-pointer text-xs text-ink-80">
@@ -200,7 +200,7 @@ templ UsersPage(d UsersData) {
 							<span class="text-xs text-ink-60" dir="ltr">{ rq.Email }</span>
 							<span class="text-xs text-ink-60 num">{ dateTime(rq.CreatedAt) }</span>
 							<form method="post" action={ u("/admin/users/%d/reset-link", rq.UserID) } class="ms-auto">
-								<button type="submit" class="btn btn-primary py-1.5 text-xs">{ t(ctx, "إنشاء رابط إعادة تعيين") }</button>
+								<button type="submit" class="btn btn-primary btn-sm">{ t(ctx, "إنشاء رابط إعادة تعيين") }</button>
 							</form>
 						</li>
 					}
@@ -242,21 +242,19 @@ templ UsersPage(d UsersData) {
 												<input type="checkbox" name="active" value="on" checked?={ usr.Active } class="size-4"/>
 												{ t(ctx, "مفعّل") }
 											</label>
-											<button type="submit" class="btn btn-outline py-1.5">{ t(ctx, "حفظ") }</button>
+											<button type="submit" class="btn btn-outline">{ t(ctx, "حفظ") }</button>
 										</form>
 										if usr.TotpEnabled {
-											<span class="pill bg-green-10 text-green" title={ t(ctx, "التحقق بخطوتين مفعّل") }>2FA</span>
+											<span class="pill bg-green-10 text-green" >{ t(ctx, "تحقق بخطوتين") }</span>
 										}
 										<form method="post" action={ u("/admin/users/%d/reset-link", usr.ID) }>
-											<button type="submit" class="btn btn-ghost py-1.5 text-xs">{ t(ctx, "رابط إعادة تعيين") }</button>
+											<button type="submit" class="btn btn-ghost btn-sm">{ t(ctx, "رابط إعادة تعيين") }</button>
 										</form>
 										<form method="post" action={ u("/admin/users/%d/password", usr.ID) }>
-											<button type="submit" class="btn btn-ghost py-1.5 text-xs">{ t(ctx, "كلمة مرور مؤقتة جديدة") }</button>
+											<button type="submit" class="btn btn-ghost btn-sm">{ t(ctx, "كلمة مرور مؤقتة جديدة") }</button>
 										</form>
 										if usr.TotpEnabled {
-											<form method="post" action={ u("/admin/users/%d/2fa-reset", usr.ID) }>
-												<button type="submit" class="btn btn-ghost py-1.5 text-xs text-fail">{ t(ctx, "إيقاف 2FA") }</button>
-											</form>
+											@ConfirmPost(u("/admin/users/%d/2fa-reset", usr.ID), t(ctx, "إيقاف التحقق بخطوتين"), t(ctx, "إيقاف التحقق بخطوتين لهذا المستخدم؟"), "btn btn-ghost btn-sm text-fail")
 										}
 									</div>
 								</td>
@@ -361,7 +359,7 @@ templ checklistCard(f ChecklistFamily) {
 				</p>
 			</div>
 			<div class="flex flex-wrap gap-2">
-				<a href={ u("/admin/checklists/%d/new-version", f.Current.ID) } class="btn btn-outline py-1.5 text-sm">
+				<a href={ u("/admin/checklists/%d/new-version", f.Current.ID) } class="btn btn-outline text-sm">
 					if f.Current.Active {
 						{ t(ctx, "تعديل البنود") }
 					} else {
@@ -370,11 +368,11 @@ templ checklistCard(f ChecklistFamily) {
 				</a>
 				if f.Current.Active && !familyGeneral(f.Current) {
 					<div x-data="confirmAction">
-						<button type="button" class="btn btn-ghost py-1.5 text-sm text-fail" x-show="!asking" @click="ask">{ t(ctx, "إيقاف") }</button>
+						<button type="button" class="btn btn-ghost text-sm text-fail" x-show="!asking" @click="ask">{ t(ctx, "إيقاف") }</button>
 						<form method="post" action={ u("/admin/checklists/%d/deactivate", f.Current.ID) } x-show="asking" x-cloak class="flex flex-wrap items-center gap-2 text-sm">
 							<span>{ t(ctx, "إيقاف هذه القائمة؟ أوامر عملها تعود للقائمة العامة.") }</span>
-							<button type="submit" class="btn btn-danger py-1.5 text-sm">{ t(ctx, "نعم، أوقفها") }</button>
-							<button type="button" class="btn btn-ghost py-1.5 text-sm" @click="cancel">{ t(ctx, "إلغاء") }</button>
+							<button type="submit" class="btn btn-danger text-sm">{ t(ctx, "نعم، أوقفها") }</button>
+							<button type="button" class="btn btn-ghost text-sm" @click="cancel">{ t(ctx, "إلغاء") }</button>
 						</form>
 					</div>
 				}
@@ -611,7 +609,7 @@ func weightLabel(key string) string {
 	case "during":
 		return "متوسط الفحص أثناء التنفيذ"
 	case "sla":
-		return "الالتزام بزمن الحل"
+		return "الالتزام بمدة المعالجة"
 	case "findings":
 		return "إغلاق الملاحظات في موعدها"
 	}
@@ -619,8 +617,8 @@ func weightLabel(key string) string {
 }
 
 templ SLAPage(d SLAData) {
-	@App(t(ctx, "زمن الحل والتقييم")) {
-		@PageHeader(t(ctx, "زمن الحل والتقييم"), t(ctx, "قيم افتراضية تحتاج تأكيد الإدارة. تُطبق على أوامر العمل والملاحظات الجديدة."))
+	@App(t(ctx, "مدة المعالجة والتقييم")) {
+		@PageHeader(t(ctx, "مدة المعالجة والتقييم"), t(ctx, "قيم افتراضية تحتاج تأكيد الإدارة. تُطبق على أوامر العمل والملاحظات الجديدة."))
 		@adminNav("/admin/sla")
 		if len(d.Errors) > 0 {
 			<div role="alert" class="mb-4 rounded-lg bg-fail-10 border border-fail-20 text-fail text-sm px-3 py-2" data-errors>
@@ -634,7 +632,7 @@ templ SLAPage(d SLAData) {
 		}
 		<form method="post" action="/admin/sla" class="grid gap-5 lg:grid-cols-2" novalidate data-guard>
 			<section class="card p-5 space-y-3">
-				<h2 class="font-semibold">{ t(ctx, "زمن الحل المستهدف (بالأيام)") }</h2>
+				<h2 class="font-semibold">{ t(ctx, "مدة المعالجة المستهدفة (بالأيام)") }</h2>
 				<p class="text-xs text-ink-80">{ t(ctx, "استحقاق أمر العمل = تاريخ البلاغ + أيام أولويته، إن لم يُدخل تاريخ مجدول. استحقاق الملاحظة = تاريخ تسجيلها + أيام أهميتها، إن لم يُدخل.") }</p>
 				for _, k := range d.Keys {
 					<label class="flex items-center gap-3">
@@ -646,7 +644,7 @@ templ SLAPage(d SLAData) {
 			</section>
 			<section class="card p-5 space-y-3" x-data="weightTotal" @input="recount">
 				<h2 class="font-semibold">{ t(ctx, "أوزان تقييم المقاولين (المجموع 100)") }</h2>
-				<p class="text-xs text-ink-80">{ t(ctx, "التقييم المركب في صفحة المقاولين. الأجزاء غير المتاحة تُستبعد وتُعاد موازنة الباقي.") }</p>
+				<p class="text-xs text-ink-80">{ t(ctx, "التقييم العام في صفحة المقاولين. الأجزاء غير المتاحة تُستبعد وتُعاد موازنة الباقي.") }</p>
 				for _, k := range WeightKeys {
 					<label class="flex items-center gap-3">
 						<span class="flex-1 text-sm">{ t(ctx, weightLabel(k)) }</span>
@@ -710,9 +708,9 @@ templ APITokensPage(rows []gen.ListAPITokensRow, newToken, base string) {
 										<span class="text-xs text-ink-60 num">{ t(ctx, "آخر استخدام ") + dateTime(*tk.LastUsedAt) }</span>
 									}
 									if tk.RevokedAt == nil {
-										<form method="post" action={ u("/admin/api/%d/revoke", tk.ID) } class="ms-auto">
-											<button type="submit" class="btn btn-ghost py-1 text-xs text-fail">{ t(ctx, "إلغاء") }</button>
-										</form>
+										<span class="ms-auto">
+											@ConfirmPost(u("/admin/api/%d/revoke", tk.ID), t(ctx, "إلغاء المفتاح"), t(ctx, "سيتوقف أي نظام يستخدم هذا المفتاح. متابعة؟"), "btn btn-ghost btn-sm text-fail")
+										</span>
 									}
 								</li>
 							}

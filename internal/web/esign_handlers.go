@@ -286,7 +286,7 @@ func (s *Server) inspectionSignDecline(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.flash(ctx, appctx.T(ctx, "تم تسجيل رفض التوقيع وإبلاغ المفتش"), "")
+	s.flash(ctx, appctx.T(ctx, "تم تسجيل رفض التوقيع وإبلاغ المدقق"), "")
 	http.Redirect(w, r, "/inspections/"+idStr(in.ID), http.StatusSeeOther)
 }
 

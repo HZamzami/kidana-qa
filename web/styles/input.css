@@ -115,8 +115,10 @@
     font-family: inherit;
     @apply bg-ink-5;
   }
+  /* Every button is at least 40px tall, and 44px on touch screens, so it is
+     easy to tap for anyone. .btn-sm is the smallest allowed (in-row actions). */
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-[13.5px] font-medium whitespace-nowrap
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 min-h-10 text-[13.5px] font-medium whitespace-nowrap
       border border-transparent transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-primary {
@@ -133,6 +135,9 @@
   }
   .btn-danger {
     @apply bg-white border-fail-20 text-fail hover:bg-fail-10;
+  }
+  .btn-sm {
+    @apply px-3 py-1 text-[13px];
   }
   .btn-lg {
     @apply px-5 py-3 text-base rounded-xl;
@@ -176,6 +181,21 @@
     direction: ltr;
     unicode-bidi: isolate;
   }
+}
+
+@media (pointer: coarse) {
+  .btn {
+    min-height: 2.75rem;
+  }
+}
+/* Larger, brand-coloured checkboxes and radios that are easier to hit. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--color-gold);
+}
+input[type="checkbox"]:not(.sr-only) {
+  width: 1.125rem;
+  height: 1.125rem;
 }
 
 /* htmx request indicator */

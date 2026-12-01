@@ -53,12 +53,46 @@ document.addEventListener("alpine:init", () => {
     get progressWidth() { return "width:" + Math.round((this.result.rated / Math.max(this.total, 1)) * 100) + "%"; },
     get onReview() { return this.step >= this.total; },
     get atStart() { return this.step === 0; },
-    get stepText() { return this.onReview ? "المراجعة والإرسال" : "البند " + (this.step + 1) + " من " + this.total; },
+    get stepText() {
+      const en = document.documentElement.lang === "en";
+      if (this.onReview) return en ? "Review and submit" : "المراجعة والإرسال";
+      return en ? `Item ${this.step + 1} of ${this.total}` : `البند ${this.step + 1} من ${this.total}`;
+    },
 
     next() { if (this.step < this.total) this.step++; },
     prev() { if (this.step > 0) this.step--; },
     goReview() { this.step = this.total; },
     goTo(ev) { this.step = Number(ev.currentTarget.dataset.step); },
+  }));
+
+  // Autosave feedback in the inspection header: "saving…", then "saved" (or
+  // "kept on this phone" when offline), so the inspector knows every tap stuck.
+  Alpine.data("saveState", () => ({
+    state: "",
+    init() {
+      const mine = (e) => /^\/inspections\/\d+\/(items\/\d+|header)$/.test(((e.detail.pathInfo || {}).requestPath || (e.detail.requestConfig || {}).path || "").split("?")[0]);
+      document.body.addEventListener("htmx:beforeRequest", (e) => { if (mine(e)) this.state = "saving"; });
+      document.body.addEventListener("htmx:afterRequest", (e) => {
+        if (!mine(e)) return;
+        if (e.detail.successful) this.state = "saved";
+        else if (!navigator.onLine) this.state = "queued";
+        else this.state = "failed";
+      });
+      window.addEventListener("kq:queue", () => { if (window.kqQueue && window.kqQueue.count > 0) this.state = "queued"; });
+    },
+    get visible() { return this.state !== ""; },
+    get saved() { return this.state === "saved"; },
+    get tone() { return this.state === "failed" ? "text-fail" : this.state === "saved" ? "text-green" : "text-ink-80"; },
+    get text() {
+      const en = document.documentElement.lang === "en";
+      const m = {
+        saving: en ? "Saving…" : "جارٍ الحفظ…",
+        saved: en ? "Saved" : "تم الحفظ",
+        queued: en ? "Kept on this phone" : "محفوظ على الجوال",
+        failed: en ? "Not saved — try again" : "لم يُحفظ — أعد المحاولة",
+      };
+      return m[this.state] || "";
+    },
   }));
 
   // One criterion card inside the inspection flow; visible when it is the current step.

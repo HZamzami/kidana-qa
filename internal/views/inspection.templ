@@ -65,7 +65,7 @@ func (d InspectionData) gpsMarkers(ctx context.Context) []MapMarker {
 		if d.I.Accuracy != nil {
 			acc = *d.I.Accuracy
 		}
-		ms = append(ms, MapMarker{Lat: *d.I.Lat, Lng: *d.I.Lng, Label: t(ctx, "موقع المفتش عند الفحص"), Kind: "gps", Accuracy: acc})
+		ms = append(ms, MapMarker{Lat: *d.I.Lat, Lng: *d.I.Lng, Label: t(ctx, "موقع المدقق عند الفحص"), Kind: "gps", Accuracy: acc})
 	}
 	return ms
 }
@@ -172,6 +172,12 @@ templ inspectionFlow(d InspectionData) {
 				</div>
 				<div class="mt-3 flex items-center gap-2 text-xs text-ink-80">
 					<span x-text="stepText"></span>
+					<span x-data="saveState" x-show="visible" x-cloak class="inline-flex items-center gap-1" x-bind:class="tone" role="status" aria-live="polite">
+						<span x-show="saved">
+							@Icon("check", "size-3.5")
+						</span>
+						<span x-text="text"></span>
+					</span>
 					<span class="ms-auto num" x-text="ratedText"></span>
 				</div>
 				<div class="mt-1 h-1.5 rounded-full bg-ink-10 overflow-hidden">
@@ -252,7 +258,7 @@ templ criterionCard(d InspectionData, i int, it gen.ListInspectionItemsRow) {
 					}
 				</div>
 			</fieldset>
-			<label class="label mt-4" for={ fmt.Sprintf("note_%d", it.CriterionID) }>{ t(ctx, "ملاحظة المدقق على هذا البند") }</label>
+			<label class="label mt-4" for={ fmt.Sprintf("note_%d", it.CriterionID) }>{ t(ctx, "تعليق المدقق على هذا البند") }</label>
 			<textarea class="input" rows="2" maxlength="1000" id={ fmt.Sprintf("note_%d", it.CriterionID) } name="note" placeholder={ t(ctx, "ما الذي لاحظته؟") }>{ it.Note }</textarea>
 		</form>
 		<div class="mt-4">
@@ -296,15 +302,21 @@ templ PhotoStrip(inspectionID int64, criterionID *int64, photos []gen.Attachment
 					<img src={ path("/attachments/%d", p.ID) } alt={ p.Filename } loading="lazy" class="size-20 rounded-lg object-cover border border-ink-10"/>
 				</a>
 				if editable {
-					<button
-						type="button"
-						class="absolute -top-1.5 -start-1.5 size-6 rounded-full bg-white border border-ink-30 text-xs leading-none"
-						aria-label={ t(ctx, "حذف الصورة") }
-						hx-post={ path("/attachments/%d/delete", p.ID) }
-						hx-target={ "#" + photoStripID(inspectionID, criterionID) }
-						hx-swap="outerHTML"
-					>✕</button>
-					<a href={ u("/attachments/%d/annotate", p.ID) } class="absolute -bottom-1.5 -start-1.5 size-6 rounded-full bg-white border border-ink-30 grid place-items-center" aria-label={ t(ctx, "الرسم على الصورة") } title={ t(ctx, "الرسم على الصورة") }>
+					<span x-data="confirmAction" x-on:click.outside="cancel">
+						<button type="button" class="absolute -top-2 -start-2 size-8 rounded-full bg-white border border-ink-30 grid place-items-center" aria-label={ t(ctx, "حذف الصورة") } x-on:click="ask" x-show="!asking">
+							@Icon("x", "size-4")
+						</button>
+						<span x-show="asking" x-cloak class="absolute inset-0 rounded-lg bg-white/90 grid place-items-center p-1">
+							<button
+								type="button"
+								class="btn btn-danger btn-sm w-full px-1"
+								hx-post={ path("/attachments/%d/delete", p.ID) }
+								hx-target={ "#" + photoStripID(inspectionID, criterionID) }
+								hx-swap="outerHTML"
+							>{ t(ctx, "حذف؟") }</button>
+						</span>
+					</span>
+					<a href={ u("/attachments/%d/annotate", p.ID) } class="absolute -bottom-2 -start-2 size-8 rounded-full bg-white border border-ink-30 grid place-items-center" aria-label={ t(ctx, "الرسم على الصورة") } title={ t(ctx, "الرسم على الصورة") }>
 						<svg viewBox="0 0 20 20" class="size-3.5" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 17l3.5-1L16 6.5 13.5 4 4 13.5z"></path></svg>
 					</a>
 				}
@@ -312,7 +324,10 @@ templ PhotoStrip(inspectionID int64, criterionID *int64, photos []gen.Attachment
 					<span class="absolute top-1 end-1 rounded bg-fail text-white text-[9px] px-1">{ t(ctx, "مرسومة") }</span>
 				}
 				if p.Lat != nil {
-					<span class="absolute bottom-1 end-1 rounded bg-white/90 text-[9px] px-1" title={ t(ctx, "الصورة تحمل الموقع والوقت") }>📍</span>
+					<span class="absolute bottom-1 end-1 rounded bg-white/90 p-0.5 text-green" title={ t(ctx, "الصورة تحمل الموقع والوقت") }>
+						@Icon("pin", "size-3")
+						<span class="sr-only">{ t(ctx, "الصورة تحمل الموقع والوقت") }</span>
+					</span>
 				}
 			</figure>
 		}
@@ -443,7 +458,7 @@ templ ReviewBody(d InspectionData) {
 				@dateEchoLine(d.I.InspectedOn.Format("2006-01-02"))
 			</div>
 			<div class="sm:col-span-2">
-				<label class="label" for="notes">{ t(ctx, "ملاحظات عامة") }</label>
+				<label class="label" for="notes">{ t(ctx, "تعليقات عامة") }</label>
 				<textarea class="input" id="notes" name="notes" rows="2" maxlength="2000">{ d.I.Notes }</textarea>
 			</div>
 		</form>
@@ -475,10 +490,10 @@ templ ReviewBody(d InspectionData) {
 		}
 		<form method="post" action={ u("/inspections/%d/submit", d.I.ID) } class="mt-5" x-data="offlineGuard" novalidate>
 			<h3 class="font-semibold">{ t(ctx, "التوقيع والاعتماد") }</h3>
-			<p class="text-sm text-ink-80 mt-0.5 mb-3">{ t(ctx, "يوقّع المفتش على نتيجة الفحص، ويوقّع ممثل المقاول بالاطلاع. يُختم التوقيع مع محتوى الفحص، فأي تعديل لاحق يظهر عند التحقق.") }</p>
+			<p class="text-sm text-ink-80 mt-0.5 mb-3">{ t(ctx, "يوقّع المدقق على نتيجة الفحص، ويوقّع ممثل المقاول بالاطلاع. يُختم التوقيع مع محتوى الفحص، فأي تعديل لاحق يظهر عند التحقق.") }</p>
 			<div class="grid gap-3 lg:grid-cols-2">
 				@SignField(SignFieldOpts{
-					Prefix: "sig_inspector", Purpose: domain.SignInspector, Label: t(ctx, "توقيع المفتش"),
+					Prefix: "sig_inspector", Purpose: domain.SignInspector, Label: t(ctx, "توقيع المدقق"),
 					SignerName: appctx.User(ctx).Name, AllowSaved: d.HasSavedSig, Form: d.Sign,
 				})
 				@repSignOff(d)
@@ -514,7 +529,7 @@ templ RatingPill(r string) {
 		case "C":
 			<span class="pill bg-green-10 text-green">{ t(ctx, "مطابق") }</span>
 		case "P":
-			<span class="pill bg-gold-20 text-ink">{ t(ctx, "جزئي") }</span>
+			<span class="pill bg-gold-20 text-ink">{ t(ctx, "مطابق جزئياً") }</span>
 		case "N":
 			<span class="pill bg-fail-10 text-fail">{ t(ctx, "غير مطابق") }</span>
 		case "NA":
@@ -555,7 +570,7 @@ templ inspectionSummary(d InspectionData) {
 			</div>
 		</div>
 		if d.I.Notes != "" {
-			<p class="mt-4 text-sm"><span class="text-ink-60">{ t(ctx, "ملاحظات عامة:") }</span> { d.I.Notes }</p>
+			<p class="mt-4 text-sm"><span class="text-ink-60">{ t(ctx, "تعليقات عامة:") }</span> { d.I.Notes }</p>
 		}
 		if appctx.IsAdmin(ctx) && d.I.Status == gen.InspectionStatusSubmitted {
 			<div class="mt-4" x-data="confirmAction">
@@ -663,7 +678,7 @@ templ repSignOff(d InspectionData) {
 		<div class="grid gap-2" role="radiogroup">
 			<label class="flex items-start gap-2 rounded-md border border-ink-10 p-2.5 has-checked:border-gold has-checked:bg-gold-10">
 				<input type="radio" name="rep_choice" value="now" class="mt-1 accent-gold" x-on:change="pick" checked?={ d.repChoice() == "now" }/>
-				<span><span class="font-medium">{ t(ctx, "يوقّع الآن") }</span><span class="block text-xs text-ink-80">{ t(ctx, "على هذا الجهاز، بحضور المفتش") }</span></span>
+				<span><span class="font-medium">{ t(ctx, "يوقّع الآن") }</span><span class="block text-xs text-ink-80">{ t(ctx, "على هذا الجهاز، بحضور المدقق") }</span></span>
 			</label>
 			<label class={ "flex items-start gap-2 rounded-md border border-ink-10 p-2.5 has-checked:border-gold has-checked:bg-gold-10", templ.KV("opacity-60", !d.CanRemote) }>
 				<input type="radio" name="rep_choice" value="remote" class="mt-1 accent-gold" x-on:change="pick" disabled?={ !d.CanRemote } checked?={ d.repChoice() == "remote" && d.CanRemote }/>
@@ -761,7 +776,7 @@ templ gpsSection(d InspectionData, ms []MapMarker) {
 		<h2 class="font-semibold mb-2">{ t(ctx, "موقع الفحص") }</h2>
 		@LocationView(ms)
 		<dl class="mt-3 grid gap-3 sm:grid-cols-2 text-sm">
-			@Fact(t(ctx, "موقع المفتش عند الفحص")) {
+			@Fact(t(ctx, "موقع المدقق عند الفحص")) {
 				@CoordLink(domain.Pin{Lat: *d.I.Lat, Lng: *d.I.Lng})
 				if d.I.Accuracy != nil && *d.I.Accuracy > 0 {
 					<span class="block text-xs text-ink-60 font-normal">{ tf(ctx, "دقة GPS: ±%s", domain.FmtDistance(appctx.Lang(ctx), float64(*d.I.Accuracy))) }</span>
