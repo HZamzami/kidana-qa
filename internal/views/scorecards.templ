@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/HZamzami/kidana-quality/internal/appctx"
 	"github.com/HZamzami/kidana-quality/internal/dates"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 	"github.com/HZamzami/kidana-quality/internal/domain"
@@ -165,10 +164,8 @@ templ ScorecardPage(d ScorecardData) {
 	} else {
 		@App(d.Row.Name) {
 			<div class="mb-4 text-sm">
-				if !appctx.IsContractor(ctx) {
-					<a href="/contractors" class="text-ink-80 hover:text-ink">{ t(ctx, "أداء المقاولين") }</a>
-					<span class="text-ink-30 mx-1">/</span>
-				}
+				<a href="/contractors" class="text-ink-80 hover:text-ink">{ t(ctx, "أداء المقاولين") }</a>
+				<span class="text-ink-30 mx-1">/</span>
 				<span>{ d.Row.Name }</span>
 			</div>
 			@PageHeader(d.Row.Name, t(ctx, "بطاقة أداء المقاول")) {

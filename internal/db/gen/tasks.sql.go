@@ -22,23 +22,6 @@ func (q *Queries) CancelAssignment(ctx context.Context, id int64) (int64, error)
 	return result.RowsAffected(), nil
 }
 
-const claimAssignment = `-- name: ClaimAssignment :execrows
-UPDATE inspection_assignments SET assignee_id = $2 WHERE id = $1 AND status = 'open' AND assignee_id IS NULL
-`
-
-type ClaimAssignmentParams struct {
-	ID         int64
-	AssigneeID *int64
-}
-
-func (q *Queries) ClaimAssignment(ctx context.Context, arg ClaimAssignmentParams) (int64, error) {
-	result, err := q.db.Exec(ctx, claimAssignment, arg.ID, arg.AssigneeID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const completeAssignments = `-- name: CompleteAssignments :exec
 UPDATE inspection_assignments SET status = 'done', done_at = now(), inspection_id = $3
 WHERE work_order_id = $1 AND stage = $2 AND status = 'open'
@@ -150,36 +133,6 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 	return err
 }
 
-const createSamplingRule = `-- name: CreateSamplingRule :exec
-INSERT INTO sampling_rules (stage, wo_type, priority, percent) VALUES ($1, $2, $3, $4)
-`
-
-type CreateSamplingRuleParams struct {
-	Stage    InspectionStage
-	WoType   *WoType
-	Priority *WoPriority
-	Percent  int32
-}
-
-func (q *Queries) CreateSamplingRule(ctx context.Context, arg CreateSamplingRuleParams) error {
-	_, err := q.db.Exec(ctx, createSamplingRule,
-		arg.Stage,
-		arg.WoType,
-		arg.Priority,
-		arg.Percent,
-	)
-	return err
-}
-
-const deleteSamplingRule = `-- name: DeleteSamplingRule :exec
-DELETE FROM sampling_rules WHERE id = $1
-`
-
-func (q *Queries) DeleteSamplingRule(ctx context.Context, id int64) error {
-	_, err := q.db.Exec(ctx, deleteSamplingRule, id)
-	return err
-}
-
 const getAssignment = `-- name: GetAssignment :one
 SELECT id, work_order_id, stage, assignee_id, due_date, reason, status, note, inspection_id, created_by, created_at, done_at FROM inspection_assignments WHERE id = $1
 `
@@ -202,37 +155,6 @@ func (q *Queries) GetAssignment(ctx context.Context, id int64) (InspectionAssign
 		&i.DoneAt,
 	)
 	return i, err
-}
-
-const listActiveSamplingRules = `-- name: ListActiveSamplingRules :many
-SELECT id, stage, wo_type, priority, percent, active FROM sampling_rules WHERE active
-`
-
-func (q *Queries) ListActiveSamplingRules(ctx context.Context) ([]SamplingRule, error) {
-	rows, err := q.db.Query(ctx, listActiveSamplingRules)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SamplingRule{}
-	for rows.Next() {
-		var i SamplingRule
-		if err := rows.Scan(
-			&i.ID,
-			&i.Stage,
-			&i.WoType,
-			&i.Priority,
-			&i.Percent,
-			&i.Active,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const listAssignableUsers = `-- name: ListAssignableUsers :many
@@ -416,7 +338,7 @@ JOIN work_orders w ON w.id = a.work_order_id
 JOIN sites s ON s.id = w.site_id
 LEFT JOIN contractors c ON c.id = w.contractor_id
 WHERE a.status = 'open'
-  AND (($1::bigint IS NULL AND a.assignee_id IS NULL) OR a.assignee_id = $1)
+  AND a.assignee_id = $1
 ORDER BY a.due_date NULLS LAST, w.priority DESC, a.created_at
 LIMIT 200
 `
@@ -486,38 +408,6 @@ func (q *Queries) ListOpenAssignments(ctx context.Context, assigneeID *int64) ([
 	return items, nil
 }
 
-const listSamplingRules = `-- name: ListSamplingRules :many
-SELECT id, stage, wo_type, priority, percent, active FROM sampling_rules ORDER BY stage, wo_type NULLS LAST, priority NULLS LAST, id
-`
-
-// ---------------------------------------------------------------- sampling
-func (q *Queries) ListSamplingRules(ctx context.Context) ([]SamplingRule, error) {
-	rows, err := q.db.Query(ctx, listSamplingRules)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SamplingRule{}
-	for rows.Next() {
-		var i SamplingRule
-		if err := rows.Scan(
-			&i.ID,
-			&i.Stage,
-			&i.WoType,
-			&i.Priority,
-			&i.Percent,
-			&i.Active,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const markAllNotificationsRead = `-- name: MarkAllNotificationsRead :exec
 UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL
 `
@@ -555,20 +445,5 @@ type ReassignAssignmentParams struct {
 
 func (q *Queries) ReassignAssignment(ctx context.Context, arg ReassignAssignmentParams) error {
 	_, err := q.db.Exec(ctx, reassignAssignment, arg.ID, arg.AssigneeID, arg.DueDate)
-	return err
-}
-
-const updateSamplingRule = `-- name: UpdateSamplingRule :exec
-UPDATE sampling_rules SET percent = $2, active = $3 WHERE id = $1
-`
-
-type UpdateSamplingRuleParams struct {
-	ID      int64
-	Percent int32
-	Active  bool
-}
-
-func (q *Queries) UpdateSamplingRule(ctx context.Context, arg UpdateSamplingRuleParams) error {
-	_, err := q.db.Exec(ctx, updateSamplingRule, arg.ID, arg.Percent, arg.Active)
 	return err
 }

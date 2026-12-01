@@ -24,7 +24,6 @@ func (d FindingsListData) query() string { return d.Query.Encode() }
 
 var findingTabs = []QuickTab{
 	{"المفتوحة", map[string]string{}},
-	{"بانتظار التحقق", map[string]string{"scope": "responded"}},
 	{"المتأخرة", map[string]string{"scope": "overdue"}},
 	{"المغلقة", map[string]string{"scope": "closed"}},
 	{"الكل", map[string]string{"scope": "all"}},
@@ -61,9 +60,7 @@ templ FindingsPage(d FindingsListData) {
 				@FilterSelect("site", t(ctx, "الموقع"), d.Query.Get("site"), d.Sites)
 				@FilterSelect("system", t(ctx, "المنظومة"), d.Query.Get("system"), d.Systems)
 				@FilterSelect("group", t(ctx, "مجموعة الأصل"), d.Query.Get("group"), d.AssetGroups)
-				if !appctx.IsContractor(ctx) {
-					@FilterSelect("contractor", t(ctx, "المقاول"), d.Query.Get("contractor"), d.Contractors)
-				}
+				@FilterSelect("contractor", t(ctx, "المقاول"), d.Query.Get("contractor"), d.Contractors)
 				@FilterSelect("repeat", t(ctx, "المتكررة"), d.Query.Get("repeat"), []Option{{"1", "المتكررة فقط"}})
 			}
 			<noscript><button class="btn btn-primary">{ t(ctx, "تطبيق") }</button></noscript>
@@ -130,9 +127,7 @@ templ FindingsPage(d FindingsListData) {
 								<th>{ t(ctx, "الحالة") }</th>
 								<th>{ t(ctx, "أمر العمل") }</th>
 								<th>{ t(ctx, "الموقع") }</th>
-								if !appctx.IsContractor(ctx) {
-									<th>{ t(ctx, "المقاول") }</th>
-								}
+								<th>{ t(ctx, "المقاول") }</th>
 								<th>{ t(ctx, "الملاحظة") }</th>
 								<th>{ t(ctx, "المسؤول") }</th>
 								<th>{ t(ctx, "الإغلاق المستهدف") }</th>
@@ -158,16 +153,14 @@ templ FindingsPage(d FindingsListData) {
 									</td>
 									<td class="whitespace-nowrap"><a class="underline decoration-gold-50 underline-offset-4" href={ u("/work-orders/%d", f.WorkOrderID) }>{ f.WoRef }</a></td>
 									<td class="whitespace-nowrap">{ nm(ctx, f.SiteName, f.SiteNameEn) }</td>
-									if !appctx.IsContractor(ctx) {
-										<td class="max-w-36 truncate">{ orDash(nm(ctx, f.ContractorName, f.ContractorNameEn)) }</td>
-									}
+									<td class="max-w-36 truncate">{ orDash(nm(ctx, f.ContractorName, f.ContractorNameEn)) }</td>
 									<td class="min-w-64">
 										if f.CriterionCode != "" {
 											<span class="text-xs text-ink-60">{ f.CriterionCode + " · " + nm(ctx, f.CriterionLabel, f.CriterionLabelEn) }</span>
 										}
 										<div>{ f.Description }</div>
 									</td>
-									<td>{ orDash(ownerName(f.OwnerUserName, f.Owner)) }</td>
+									<td>{ orDash(f.Owner) }</td>
 									<td class="whitespace-nowrap">
 										@DateText(f.DueDate)
 									</td>
@@ -184,21 +177,10 @@ templ FindingsPage(d FindingsListData) {
 	}
 }
 
-// ownerName prefers the linked contractor user over the free-text owner.
-func ownerName(user, text string) string {
-	if user != "" {
-		return user
-	}
-	return text
-}
 
 // findingAction is the button label for a finding in lists.
 func findingAction(ctx context.Context, st gen.FindingStatus) string {
 	switch {
-	case appctx.IsContractor(ctx) && (st == gen.FindingStatusOpen || st == gen.FindingStatusInProgress):
-		return t(ctx, "الرد على الملاحظة")
-	case appctx.CanEdit(ctx) && st == gen.FindingStatusResponded:
-		return t(ctx, "تحقق من الرد")
 	case appctx.CanEdit(ctx) && st != gen.FindingStatusClosed:
 		return t(ctx, "تحديث")
 	}
@@ -206,7 +188,7 @@ func findingAction(ctx context.Context, st gen.FindingStatus) string {
 }
 
 type FindingFormValues struct {
-	Description, CorrectiveAction, Owner, OwnerUserID, DueDate, Severity, Status, ClosureNote string
+	Description, CorrectiveAction, Owner, DueDate, Severity, Status, ClosureNote string
 	RootCauseCategory, RootCause, ResponseNote                                                string
 }
 
@@ -214,7 +196,6 @@ type FindingEditData struct {
 	F      gen.GetFindingRow
 	V      FindingFormValues
 	Photos []gen.Attachment
-	Owners []Option // the contractor's users, for the owner select
 	Errors map[string]string
 }
 
@@ -251,8 +232,8 @@ templ FindingEdit(d FindingEditData) {
 						<p class="-mt-2 mb-4 rounded-lg bg-fail-10 px-3 py-2 text-sm text-fail">{ t(ctx, "متكررة: نفس البند لم يطابق على نفس الأصل خلال 90 يوماً. يُنصح بتحليل السبب الجذري.") }</p>
 					}
 					@findingFacts(d)
-					if domain.FindingAllowed(string(d.F.Status), domain.FindingEdit, appctx.CanEdit(ctx), false) {
-						<div class="mt-4 border-t border-ink-10 pt-4" x-data="disclosure" data-open={ tern(hasAny(d.Errors, "description", "corrective_action", "owner", "owner_user_id", "due_date", "severity", "status", "root_cause_category", "root_cause"), "true", "false") }>
+					if domain.FindingAllowed(string(d.F.Status), domain.FindingEdit, appctx.CanEdit(ctx)) {
+						<div class="mt-4 border-t border-ink-10 pt-4" x-data="disclosure" data-open={ tern(hasAny(d.Errors, "description", "corrective_action", "owner", "due_date", "severity", "status", "root_cause_category", "root_cause"), "true", "false") }>
 							<button type="button" class="btn btn-outline" x-on:click="toggle" x-show="!open">{ t(ctx, "تعديل البيانات") }</button>
 							<div x-show="open" x-cloak>
 								@findingEditForm(d)
@@ -273,21 +254,10 @@ templ FindingEdit(d FindingEditData) {
 						</p>
 					</div>
 				}
-				if d.F.RejectionNote != "" && d.F.Status != gen.FindingStatusClosed {
-					<div class="card p-5 border-s-4 border-s-fail">
-						<h2 class="font-semibold text-sm text-fail">{ t(ctx, "لم يُقبل الرد السابق") }</h2>
-						<p class="mt-2">{ d.F.RejectionNote }</p>
-					</div>
-				}
 				@findingPhotos(d)
 			</section>
 			<aside class="space-y-5">
-				if domain.FindingAllowed(string(d.F.Status), domain.FindingRespond, false, appctx.IsContractor(ctx)) {
-					@respondForm(d)
-				}
-				if domain.FindingAllowed(string(d.F.Status), domain.FindingVerify, appctx.CanEdit(ctx), false) {
-					@verifyForms(d)
-				} else if domain.FindingAllowed(string(d.F.Status), domain.FindingClose, appctx.CanEdit(ctx), false) {
+				if domain.FindingAllowed(string(d.F.Status), domain.FindingClose, appctx.CanEdit(ctx)) {
 					@closeForm(d)
 				}
 				if d.F.Status == gen.FindingStatusClosed && appctx.CanEdit(ctx) {
@@ -319,7 +289,7 @@ templ findingFacts(d FindingEditData) {
 			}
 		</div>
 		@Fact(t(ctx, "المسؤول")) {
-			{ orDash(ownerName(d.F.OwnerUserName, d.F.Owner)) }
+			{ orDash(d.F.Owner) }
 		}
 		@Fact(t(ctx, "الإغلاق المستهدف")) {
 			@DateText(d.F.DueDate)
@@ -349,10 +319,7 @@ templ findingEditForm(d FindingEditData) {
 		@TextArea("description", t(ctx, "وصف الملاحظة"), d.V.Description, 3, d.Errors)
 		@TextArea("corrective_action", t(ctx, "الإجراء التصحيحي المطلوب"), d.V.CorrectiveAction, 2, d.Errors)
 		<div class="grid gap-4 sm:grid-cols-2">
-			if len(d.Owners) > 0 {
-				@SelectField("owner_user_id", t(ctx, "مسؤول المعالجة لدى المقاول"), d.V.OwnerUserID, d.Owners, "—", false, d.Errors)
-			}
-			@TextField("owner", t(ctx, "مسؤول المعالجة (نص)"), d.V.Owner, false, d.Errors, templ.Attributes{"maxlength": "80"})
+			@TextField("owner", t(ctx, "مسؤول المعالجة"), d.V.Owner, false, d.Errors, templ.Attributes{"maxlength": "80"})
 			@TextField("due_date", t(ctx, "تاريخ الإغلاق المستهدف"), d.V.DueDate, false, d.Errors, templ.Attributes{"type": "date"})
 			@SelectField("severity", t(ctx, "الأهمية"), d.V.Severity, severityOptions, "", true, d.Errors)
 			if d.F.Status != gen.FindingStatusResponded {
@@ -407,39 +374,6 @@ func photoPurpose(p string) string {
 	return "صورة"
 }
 
-templ respondForm(d FindingEditData) {
-	<section class="card p-5 border-t-4 border-t-gold">
-		<h2 class="font-semibold">{ t(ctx, "الرد على الملاحظة") }</h2>
-		<p class="text-xs text-ink-80 mt-1 mb-3">{ t(ctx, "اذكر ما تم وسببه الجذري، وأرفق صورة بعد المعالجة. يتحقق المدقق من ردك ثم يُغلق الملاحظة.") }</p>
-		<form method="post" action={ u("/findings/%d/respond", d.F.ID) } enctype="multipart/form-data" class="space-y-3" novalidate>
-			@TextArea("response_note", t(ctx, "ما الذي تم؟"), d.V.ResponseNote, 3, d.Errors)
-			@SelectField("root_cause_category", t(ctx, "السبب الجذري"), d.V.RootCauseCategory, rootCauseOptions(), t(ctx, "اختر"), true, d.Errors)
-			@TextArea("root_cause", t(ctx, "تفصيل السبب (اختياري)"), d.V.RootCause, 2, d.Errors)
-			<div>
-				<label class="label" for="resp_photos">{ t(ctx, "صور بعد المعالجة") } <span class="text-gold">*</span></label>
-				<input class="input py-1.5" type="file" id="resp_photos" name="photos" accept="image/*" multiple capture="environment" required/>
-				@FieldError(d.Errors, "photos")
-			</div>
-			<button type="submit" class="btn btn-gold w-full">{ t(ctx, "إرسال الرد للتحقق") }</button>
-		</form>
-	</section>
-}
-
-templ verifyForms(d FindingEditData) {
-	<section class="card p-5 border-t-4 border-t-sky">
-		<h2 class="font-semibold">{ t(ctx, "التحقق من رد المقاول") }</h2>
-		<p class="text-xs text-ink-80 mt-1 mb-3">{ t(ctx, "راجع الرد والصور. اقبل لإغلاق الملاحظة، أو أعدها للمقاول مع السبب.") }</p>
-		<form method="post" action={ u("/findings/%d/close", d.F.ID) } enctype="multipart/form-data" class="space-y-3" novalidate>
-			@TextArea("closure_note", t(ctx, "ملاحظة التحقق (اختياري)"), d.V.ClosureNote, 2, d.Errors)
-			<button type="submit" class="btn btn-gold w-full">{ t(ctx, "قبول وإغلاق الملاحظة") }</button>
-		</form>
-		<form method="post" action={ u("/findings/%d/reject", d.F.ID) } class="mt-4 border-t border-ink-10 pt-4 space-y-3" novalidate>
-			@TextArea("rejection_note", t(ctx, "سبب عدم القبول"), "", 2, d.Errors)
-			<button type="submit" class="btn btn-danger w-full">{ t(ctx, "إعادة للمقاول") }</button>
-		</form>
-	</section>
-}
-
 templ closeForm(d FindingEditData) {
 	<section class="card p-5 h-fit">
 		<h2 class="font-semibold">{ t(ctx, "إغلاق الملاحظة") }</h2>
@@ -462,51 +396,5 @@ templ closeForm(d FindingEditData) {
 				</div>
 			</form>
 		</div>
-	</section>
-}
-
-// ---------------------------------------------------------------- contractor's tasks
-templ contractorTasks(d TasksData) {
-	if len(d.ToSign) > 0 {
-		<section class="card overflow-hidden mb-4 border-gold-50">
-			<h2 class="px-4 pt-4 pb-2 font-semibold">{ t(ctx, "فحوصات بانتظار توقيعك") } <span class="text-ink-60 text-sm font-normal num">{ itoa(len(d.ToSign)) }</span></h2>
-			<ul class="divide-y divide-ink-10">
-				for _, r := range d.ToSign {
-					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-						@StagePill(string(r.Stage))
-						<span class="font-medium num">{ r.WoRef }</span>
-						<span class="text-sm w-full">{ r.Description }</span>
-						<span class="text-xs text-ink-80">
-							@DateInline(r.InspectedOn)
-							{ " · " + r.InspectorName }
-						</span>
-						<a href={ u("/inspections/%d#sign", r.InspectionID) } class="btn btn-gold btn-sm">{ t(ctx, "مراجعة وتوقيع") }</a>
-					</li>
-				}
-			</ul>
-		</section>
-	}
-	<section class="card overflow-hidden">
-		<h2 class="px-4 pt-4 pb-2 font-semibold">{ t(ctx, "ملاحظات تنتظر ردك") } <span class="text-ink-60 text-sm font-normal num">{ itoa(len(d.ContractorFindings)) }</span></h2>
-		if len(d.ContractorFindings) == 0 {
-			@EmptyState(t(ctx, "لا توجد ملاحظات مفتوحة"), t(ctx, "عندما يسجّل المدقق ملاحظة على أعمالكم تظهر هنا."))
-		} else {
-			<ul class="divide-y divide-ink-10">
-				for _, f := range d.ContractorFindings {
-					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
-						@FindingStatusPill(string(f.Status), f.DueDate != nil && isoDate(f.DueDate) < today())
-						@SeverityPill(string(f.Severity))
-						<a class="font-medium num underline decoration-gold-50 underline-offset-4" href={ u("/work-orders/%d", f.WorkOrderID) }>{ f.WoRef }</a>
-						<span class="text-sm w-full">{ f.Description }</span>
-						if f.DueDate != nil {
-							<span class="text-xs num">{ dmy(*f.DueDate) }</span>
-						}
-						<a href={ u("/findings/%d/edit", f.ID) } class={ "btn py-1 text-xs", templ.KV("btn-primary", f.Status != gen.FindingStatusResponded), templ.KV("btn-outline", f.Status == gen.FindingStatusResponded) }>
-							{ tern(f.Status == gen.FindingStatusResponded, t(ctx, "بانتظار التحقق"), t(ctx, "الرد على الملاحظة")) }
-						</a>
-					</li>
-				}
-			</ul>
-		}
 	</section>
 }

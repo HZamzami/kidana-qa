@@ -245,17 +245,8 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	role := gen.UserRole(d.New.Role)
-	if !role.Valid() {
+	if !slices.Contains(domain.RoleOrder, d.New.Role) { // contractors work in Maximo, not here
 		f.Errors["role"] = appctx.T(ctx, "اختر الصلاحية")
-	}
-	// A contractor user belongs to exactly one contractor; staff to none.
-	contractor := f.OptID("contractor_id")
-	d.New.ContractorID = f.Str("contractor_id")
-	if role == gen.UserRoleContractor && contractor == nil {
-		f.Errors["contractor_id"] = appctx.T(ctx, "اختر المقاول لهذا الحساب")
-	}
-	if role != gen.UserRoleContractor {
-		contractor = nil
 	}
 	password := r.PostFormValue("password")
 	generated := false
@@ -274,7 +265,7 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	u, err := s.q.CreateUser(ctx, gen.CreateUserParams{Email: d.New.Email, Name: d.New.Name, Role: role, PasswordHash: hash, ContractorID: contractor})
+	u, err := s.q.CreateUser(ctx, gen.CreateUserParams{Email: d.New.Email, Name: d.New.Name, Role: role, PasswordHash: hash})
 	if isUniqueViolation(err) {
 		d.Errors = map[string]string{"email": appctx.T(ctx, "البريد مسجل لمستخدم آخر")}
 		s.usersPage(w, r, http.StatusUnprocessableEntity, d)
@@ -303,11 +294,7 @@ func (s *Server) userUpdate(w http.ResponseWriter, r *http.Request) {
 	name, email := f.Str("name"), strings.ToLower(f.Str("email"))
 	role := gen.UserRole(f.Str("role"))
 	active := f.Bool("active")
-	contractor := f.OptID("contractor_id")
-	if role != gen.UserRoleContractor {
-		contractor = nil
-	}
-	if _, err := mail.ParseAddress(email); err != nil || name == "" || !role.Valid() || (role == gen.UserRoleContractor && contractor == nil) {
+	if _, err := mail.ParseAddress(email); err != nil || name == "" || !slices.Contains(domain.RoleOrder, string(role)) {
 		s.flash(ctx, appctx.T(ctx, "بيانات غير صالحة: تحقق من الاسم والبريد والصلاحية"), "warn")
 		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 		return
@@ -318,7 +305,7 @@ func (s *Server) userUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 		return
 	}
-	_, err := s.q.UpdateUser(ctx, gen.UpdateUserParams{ID: id, Email: email, Name: name, Role: role, Active: active, ContractorID: contractor})
+	_, err := s.q.UpdateUser(ctx, gen.UpdateUserParams{ID: id, Email: email, Name: name, Role: role, Active: active})
 	switch {
 	case isUniqueViolation(err):
 		s.flash(ctx, appctx.T(ctx, "البريد مسجل لمستخدم آخر"), "warn")

@@ -24,8 +24,6 @@ type InspectionData struct {
 
 	// Sign-off
 	Signatures  []gen.Signature                   // all of this inspection's, newest first
-	Request     *gen.GetLatestSignatureRequestRow // latest remote-signing request, if any
-	CanRemote   bool                              // the contractor can sign from the portal
 	HasSavedSig bool                              // the signed-in user has a saved signature
 	Sign        SignForm                          // typed values and errors after a failed submit
 }
@@ -33,17 +31,6 @@ type InspectionData struct {
 // repSigned reports whether the contractor's representative has signed.
 func (d InspectionData) repSigned() bool {
 	return activeSig(d.Signatures, domain.SignContractorRep) != nil
-}
-
-// pendingRequest reports whether the contractor has been asked to sign and hasn't yet.
-func (d InspectionData) pendingRequest() bool {
-	return d.Request != nil && d.Request.Status == "pending"
-}
-
-// mustSign reports whether the signed-in contractor user is asked to sign this inspection.
-func (d InspectionData) mustSign(ctx context.Context) bool {
-	scope := appctx.ContractorScope(ctx)
-	return scope != nil && d.pendingRequest() && d.Request.ContractorID == *scope && d.I.Status == gen.InspectionStatusSubmitted
 }
 
 // repChoice is the choice to show selected on the review step.
@@ -601,9 +588,6 @@ templ inspectionSummary(d InspectionData) {
 			</div>
 		}
 	</section>
-	if d.mustSign(ctx) {
-		@remoteSignCard(d)
-	}
 	if d.I.Status == gen.InspectionStatusSubmitted {
 		@signOffSection(d)
 	}
@@ -688,8 +672,8 @@ templ inspectionSummary(d InspectionData) {
 	</section>
 }
 
-// repSignOff is the contractor representative's part of the sign-off:
-// sign now on this device, sign later from the portal, or not present.
+// repSignOff is the contractor representative's part of the sign-off: sign
+// now on this device, or not present (with the reason).
 templ repSignOff(d InspectionData) {
 	<fieldset x-data="repChoice" data-choice={ d.repChoice() } class="min-w-0 rounded-lg border border-ink-10 bg-white p-3">
 		<legend class="label px-1">{ t(ctx, "ممثل المقاول") }</legend>
@@ -697,17 +681,6 @@ templ repSignOff(d InspectionData) {
 			<label class="flex items-start gap-2 rounded-md border border-ink-10 p-2.5 has-checked:border-gold has-checked:bg-gold-10">
 				<input type="radio" name="rep_choice" value="now" class="mt-1 accent-gold" x-on:change="pick" checked?={ d.repChoice() == "now" }/>
 				<span><span class="font-medium">{ t(ctx, "يوقّع الآن") }</span><span class="block text-xs text-ink-80">{ t(ctx, "على هذا الجهاز، بحضور المدقق") }</span></span>
-			</label>
-			<label class={ "flex items-start gap-2 rounded-md border border-ink-10 p-2.5 has-checked:border-gold has-checked:bg-gold-10", templ.KV("opacity-60", !d.CanRemote) }>
-				<input type="radio" name="rep_choice" value="remote" class="mt-1 accent-gold" x-on:change="pick" disabled?={ !d.CanRemote } checked?={ d.repChoice() == "remote" && d.CanRemote }/>
-				<span>
-					<span class="font-medium">{ t(ctx, "يوقّع لاحقاً من بوابة المقاولين") }</span>
-					if d.CanRemote {
-						<span class="block text-xs text-ink-80">{ t(ctx, "يصل للمقاول تنبيه ليوقّع من حسابه") }</span>
-					} else {
-						<span class="block text-xs text-ink-80">{ t(ctx, "غير متاح: لا يوجد حساب نشط لهذا المقاول في البوابة") }</span>
-					}
-				</span>
 			</label>
 			<label class="flex items-start gap-2 rounded-md border border-ink-10 p-2.5 has-checked:border-gold has-checked:bg-gold-10">
 				<input type="radio" name="rep_choice" value="absent" class="mt-1 accent-gold" x-on:change="pick" checked?={ d.repChoice() == "absent" }/>
@@ -738,53 +711,13 @@ templ signOffSection(d InspectionData) {
 		if !d.repSigned() {
 			<div class="mt-3 rounded-lg border border-ink-10 bg-ink-5 p-3 text-sm">
 				<p class="font-medium">{ t(ctx, "ممثل المقاول") }</p>
-				if d.pendingRequest() {
-					<p class="text-ink-80 mt-0.5">{ t(ctx, "بانتظار توقيع المقاول من بوابة المقاولين") } · <span class="num">{ dateTime(d.Request.CreatedAt) }</span></p>
-				} else if d.Request != nil && d.Request.Status == "declined" {
-					<p class="text-fail mt-0.5">{ t(ctx, "رفض المقاول التوقيع: ") + d.Request.DeclineReason }</p>
-					if d.Request.ClosedByName != "" {
-						<p class="text-xs text-ink-60">{ d.Request.ClosedByName } · <span class="num">{ dateTime(*d.Request.ClosedAt) }</span></p>
-					}
-				} else if d.I.RepAbsentReason != "" {
+				if d.I.RepAbsentReason != "" {
 					<p class="text-ink-80 mt-0.5">{ t(ctx, "لم يحضر ممثل المقاول: ") + d.I.RepAbsentReason }</p>
 				} else {
 					<p class="text-ink-80 mt-0.5">{ t(ctx, "لم يوقّع ممثل المقاول.") }</p>
 				}
-				if appctx.CanEdit(ctx) && d.CanRemote && !d.pendingRequest() && activeSig(d.Signatures, domain.SignInspector) != nil {
-					<form method="post" action={ u("/inspections/%d/sign/request", d.I.ID) } class="mt-2">
-						<button type="submit" class="btn btn-outline h-10">{ t(ctx, "طلب توقيع المقاول من البوابة") }</button>
-					</form>
-				}
 			</div>
 		}
-	</section>
-}
-
-// remoteSignCard asks the signed-in contractor user to sign or decline.
-templ remoteSignCard(d InspectionData) {
-	<section class="card mt-4 border-gold-50 p-5" id="sign">
-		<h2 class="font-semibold">{ t(ctx, "مطلوب توقيعك") }</h2>
-		<p class="text-sm text-ink-80 mt-1">{ t(ctx, "راجع نتيجة الفحص والملاحظات أدناه، ثم وقّع بالاطلاع. إن كان لديك اعتراض فاكتب سببه بدلاً من التوقيع.") }</p>
-		<form method="post" action={ u("/inspections/%d/sign", d.I.ID) } class="mt-3 space-y-3">
-			@SignField(SignFieldOpts{
-				Prefix: "sig_rep", Purpose: domain.SignContractorRep, Label: t(ctx, "توقيع ممثل المقاول"),
-				SignerName: appctx.User(ctx).Name, AllowSaved: d.HasSavedSig, Form: d.Sign,
-			})
-			@SignGeo()
-			<button type="submit" class="btn btn-gold btn-lg w-full sm:w-auto">{ t(ctx, "توقيع") }</button>
-		</form>
-		<details
-			class="mt-4"
-			if _, bad := d.Sign.Errors["decline_reason"]; bad {
-				open
-			}
-		>
-			<summary class="cursor-pointer text-sm text-ink-80">{ t(ctx, "لا أوافق على التوقيع") }</summary>
-			<form method="post" action={ u("/inspections/%d/sign/decline", d.I.ID) } class="mt-2 space-y-2">
-				@TextArea("decline_reason", t(ctx, "سبب رفض التوقيع"), d.Sign.v("decline_reason"), 3, d.Sign.Errors)
-				<button type="submit" class="btn btn-outline">{ t(ctx, "إرسال الرفض") }</button>
-			</form>
-		</details>
 	</section>
 }
 

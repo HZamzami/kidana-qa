@@ -351,7 +351,7 @@ func (q *Queries) ListAttachmentsByIncident(ctx context.Context, incidentID *int
 }
 
 const listFindingsByIncident = `-- name: ListFindingsByIncident :many
-SELECT id, work_order_id, inspection_id, criterion_id, severity, description, corrective_action, owner, due_date, status, closure_note, closed_at, closed_by, created_by, created_at, updated_at, root_cause_category, root_cause, owner_user_id, response_note, responded_by, responded_at, rejection_note, repeat_of, incident_id FROM findings WHERE incident_id = $1 ORDER BY created_at
+SELECT id, work_order_id, inspection_id, criterion_id, severity, description, corrective_action, owner, due_date, status, closure_note, closed_at, closed_by, created_by, created_at, updated_at, root_cause_category, root_cause, response_note, responded_by, responded_at, rejection_note, repeat_of, incident_id FROM findings WHERE incident_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListFindingsByIncident(ctx context.Context, incidentID *int64) ([]Finding, error) {
@@ -382,7 +382,6 @@ func (q *Queries) ListFindingsByIncident(ctx context.Context, incidentID *int64)
 			&i.UpdatedAt,
 			&i.RootCauseCategory,
 			&i.RootCause,
-			&i.OwnerUserID,
 			&i.ResponseNote,
 			&i.RespondedBy,
 			&i.RespondedAt,

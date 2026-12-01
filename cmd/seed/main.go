@@ -100,7 +100,7 @@ func run(log *slog.Logger, n int, reset bool) error {
 				`DELETE FROM audit_log`,
 				`DELETE FROM report_runs`,
 				`DELETE FROM users WHERE email LIKE '%@` + demoDomain + `'`,
-				`DELETE FROM contractors WHERE id NOT IN (SELECT contractor_id FROM users WHERE contractor_id IS NOT NULL)`,
+				`DELETE FROM contractors WHERE id NOT IN (SELECT contractor_id FROM users WHERE contractor_id IS NOT NULL)`, // old portal accounts keep theirs
 				`DELETE FROM assets`,
 			} {
 				if _, err := tx.Exec(ctx, q); err != nil {
@@ -173,8 +173,6 @@ type contractor struct {
 	ID      int64
 	Name    string
 	Quality float64 // chance a criterion is fully compliant
-	User    int64   // the contractor's portal user
-	Contact string  // that user's name
 }
 
 type seeder struct {
@@ -323,14 +321,7 @@ func (s *seeder) createPeople(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		u, err := s.q.CreateUser(ctx, gen.CreateUserParams{
-			Email: fmt.Sprintf("contractor%d@%s", len(s.contractors)+1, demoDomain), Name: c.contact,
-			Role: gen.UserRoleContractor, PasswordHash: s.hash, ContractorID: &x.ID,
-		})
-		if err != nil {
-			return err
-		}
-		s.contractors = append(s.contractors, contractor{x.ID, c.name, c.quality, u.ID, c.contact})
+		s.contractors = append(s.contractors, contractor{x.ID, c.name, c.quality})
 	}
 	return nil
 }
@@ -507,7 +498,7 @@ func (s *seeder) workOrder(ctx context.Context, planned time.Time, seq map[gen.W
 				return err
 			}
 		}
-		if err := s.assign(ctx, wo.ID, gen.InspectionStageAfter, planned.AddDate(0, 0, 3), gen.AssignmentReasonSampling); err != nil {
+		if err := s.assign(ctx, wo.ID, gen.InspectionStageAfter, planned.AddDate(0, 0, 3), gen.AssignmentReasonManual); err != nil {
 			return err
 		}
 		return s.finish(ctx, wo.ID, false)
@@ -759,7 +750,7 @@ var repNames = []string{"سالم العتيبي", "مازن الحربي", "ه�
 var absentReasons = []string{"غادر الموقع قبل انتهاء الفحص", "لم يحضر ممثل المقاول في الموعد", "الفحص بعد ساعات العمل الرسمية"}
 
 // signOff signs a submitted inspection as the app would: the inspector, and
-// the contractor's representative now, later from the portal, or absent.
+// the contractor's representative on site or recorded as absent.
 func (s *seeder) signOff(ctx context.Context, woID, inID, inspector int64, c contractor, day time.Time, lat, lng *float64) error {
 	at := time.Date(day.Year(), day.Month(), day.Day(), 9+s.rng.IntN(7), s.rng.IntN(60), s.rng.IntN(60), 0, dates.Riyadh)
 	method := []string{domain.MethodDrawn, domain.MethodDrawn, domain.MethodTyped}[s.rng.IntN(3)]
@@ -770,40 +761,13 @@ func (s *seeder) signOff(ctx context.Context, woID, inID, inspector int64, c con
 		return err
 	}
 	switch r := s.rng.Float64(); {
-	case r < 0.6: // on site
+	case r < 0.75: // on site
 		_, err := s.sign(ctx, woID, &inID, domain.SignContractorRep, domain.MethodDrawn, repNames[s.rng.IntN(len(repNames))], nil, at.Add(2*time.Minute), lat, lng)
-		return err
-	case r < 0.85 && c.User != 0: // from the portal
-		req, err := s.q.CreateSignatureRequest(ctx, gen.CreateSignatureRequestParams{InspectionID: inID, ContractorID: c.ID, RequestedBy: &inspector})
-		if err != nil {
-			return err
-		}
-		if _, err := s.tx.Exec(ctx, "UPDATE signature_requests SET created_at = $2 WHERE id = $1", req.ID, at); err != nil {
-			return err
-		}
-		later := at.Add(time.Duration(2+s.rng.IntN(40)) * time.Hour)
-		switch {
-		case later.After(time.Now()) || s.chance(0.3): // still waiting
-			return nil
-		case s.chance(0.12):
-			_, err = s.tx.Exec(ctx, "UPDATE signature_requests SET status = 'declined', decline_reason = $2, closed_at = $3, closed_by = $4 WHERE id = $1",
-				req.ID, "الملاحظة المسجلة عولجت قبل الفحص ولم تُراجع", later, c.User)
-			return err
-		}
-		sig, err := s.sign(ctx, woID, &inID, domain.SignContractorRep, domain.MethodDrawn, contactName(c), &c.User, later, nil, nil)
-		if err != nil {
-			return err
-		}
-		_, err = s.tx.Exec(ctx, "UPDATE signature_requests SET status = 'signed', signature_id = $2, closed_at = $3, closed_by = $4 WHERE id = $1",
-			req.ID, sig.ID, later, c.User)
 		return err
 	default:
 		return s.q.SetRepAbsentReason(ctx, gen.SetRepAbsentReasonParams{ID: inID, RepAbsentReason: absentReasons[s.rng.IntN(len(absentReasons))]})
 	}
 }
-
-// contactName is the name on the contractor's portal account.
-func contactName(c contractor) string { return c.Contact }
 
 func (s *seeder) sign(ctx context.Context, woID int64, inID *int64, purpose, method, name string, user *int64, at time.Time, lat, lng *float64) (gen.Signature, error) {
 	img := signatureImage(s.rng, 5+s.rng.IntN(4))
@@ -883,33 +847,18 @@ func (s *seeder) finding(ctx context.Context, woID, inID int64, cr gen.TemplateC
 	s.findings++
 	// Older findings are mostly closed; recent ones are still being worked on.
 	age := int(s.today.Sub(day).Hours() / 24)
-	closed := false
 	switch {
 	case age > 30 && s.chance(0.8), age > 10 && s.chance(0.45):
-		closed = true
 		if err := s.q.CloseFinding(ctx, gen.CloseFindingParams{ID: f.ID, ClosureNote: "تم التحقق من تنفيذ الإجراء التصحيحي في الموقع", ClosedBy: &by}); err != nil {
 			return err
 		}
 		closed := minDate(day.AddDate(0, 0, 1+s.rng.IntN(9)), s.today).Add(10 * time.Hour)
 		_, err = s.tx.Exec(ctx, "UPDATE findings SET closed_at = $2, created_at = $3, updated_at = $2 WHERE id = $1", f.ID, closed, day.Add(9*time.Hour))
-	case s.chance(0.35):
-		// The contractor answered; the inspector has yet to verify.
-		rc := []gen.RootCause{gen.RootCauseEquipment, gen.RootCauseProcedure, gen.RootCausePeople, gen.RootCauseMaterials}[s.rng.IntN(4)]
-		_, err = s.q.RespondFinding(ctx, gen.RespondFindingParams{
-			ID: f.ID, ResponseNote: "تمت المعالجة حسب الإجراء التصحيحي، والصور مرفقة في نظام المقاول.", RespondedBy: &c.User,
-			RootCauseCategory: &rc, RootCause: "",
-		})
-		if err == nil {
-			s.note(ctx, by, "finding_responded", map[string]string{"ref": ref}, "/findings/"+strconv.FormatInt(f.ID, 10)+"/edit")
-		}
 	case s.chance(0.3):
 		_, err = s.q.UpdateFinding(ctx, gen.UpdateFindingParams{
 			ID: f.ID, Description: f.Description, CorrectiveAction: f.CorrectiveAction, Owner: f.Owner,
 			DueDate: f.DueDate, Severity: f.Severity, Status: gen.FindingStatusInProgress,
 		})
-	}
-	if err == nil && !closed {
-		s.note(ctx, c.User, "finding_raised", map[string]string{"ref": ref, "desc": f.Description}, "/findings/"+strconv.FormatInt(f.ID, 10)+"/edit")
 	}
 	return err
 }
@@ -952,18 +901,15 @@ func (s *seeder) finish(ctx context.Context, woID int64, done bool) error {
 // assign books an inspection: half go to an inspector (who is notified),
 // the rest wait in the pool.
 func (s *seeder) assign(ctx context.Context, woID int64, stage gen.InspectionStage, due time.Time, reason gen.AssignmentReason) error {
-	var who *int64
-	if reason == gen.AssignmentReasonReinspection || s.chance(0.5) {
-		id := s.inspectors[s.rng.IntN(len(s.inspectors))]
-		who = &id
-	}
+	id := s.inspectors[s.rng.IntN(len(s.inspectors))] // the supervisor always names the inspector
+	who := &id
 	a, err := s.q.CreateAssignment(ctx, gen.CreateAssignmentParams{
 		WorkOrderID: woID, Stage: stage, AssigneeID: who, DueDate: &due, Reason: reason,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
-	if err != nil || who == nil {
+	if err != nil {
 		return err
 	}
 	var ref string

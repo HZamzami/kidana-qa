@@ -10,49 +10,6 @@ import (
 	"time"
 )
 
-const cancelSignatureRequests = `-- name: CancelSignatureRequests :exec
-UPDATE signature_requests SET status = 'cancelled', closed_at = now(), closed_by = $1
-WHERE inspection_id = $2 AND status = 'pending'
-`
-
-type CancelSignatureRequestsParams struct {
-	ClosedBy     *int64
-	InspectionID int64
-}
-
-func (q *Queries) CancelSignatureRequests(ctx context.Context, arg CancelSignatureRequestsParams) error {
-	_, err := q.db.Exec(ctx, cancelSignatureRequests, arg.ClosedBy, arg.InspectionID)
-	return err
-}
-
-const closeSignatureRequest = `-- name: CloseSignatureRequest :execrows
-UPDATE signature_requests SET status = $1, signature_id = $2,
-       decline_reason = $3, closed_at = now(), closed_by = $4
-WHERE id = $5 AND status = 'pending'
-`
-
-type CloseSignatureRequestParams struct {
-	Status        string
-	SignatureID   *int64
-	DeclineReason string
-	ClosedBy      *int64
-	ID            int64
-}
-
-func (q *Queries) CloseSignatureRequest(ctx context.Context, arg CloseSignatureRequestParams) (int64, error) {
-	result, err := q.db.Exec(ctx, closeSignatureRequest,
-		arg.Status,
-		arg.SignatureID,
-		arg.DeclineReason,
-		arg.ClosedBy,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const createSignature = `-- name: CreateSignature :one
 INSERT INTO signatures (work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256,
                         consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code)
@@ -139,36 +96,6 @@ func (q *Queries) CreateSignature(ctx context.Context, arg CreateSignatureParams
 	return i, err
 }
 
-const createSignatureRequest = `-- name: CreateSignatureRequest :one
-
-INSERT INTO signature_requests (inspection_id, contractor_id, requested_by) VALUES ($1, $2, $3) RETURNING id, inspection_id, contractor_id, requested_by, created_at, status, signature_id, decline_reason, closed_at, closed_by
-`
-
-type CreateSignatureRequestParams struct {
-	InspectionID int64
-	ContractorID int64
-	RequestedBy  *int64
-}
-
-// ---------------------------------------------------------------- remote signing
-func (q *Queries) CreateSignatureRequest(ctx context.Context, arg CreateSignatureRequestParams) (SignatureRequest, error) {
-	row := q.db.QueryRow(ctx, createSignatureRequest, arg.InspectionID, arg.ContractorID, arg.RequestedBy)
-	var i SignatureRequest
-	err := row.Scan(
-		&i.ID,
-		&i.InspectionID,
-		&i.ContractorID,
-		&i.RequestedBy,
-		&i.CreatedAt,
-		&i.Status,
-		&i.SignatureID,
-		&i.DeclineReason,
-		&i.ClosedAt,
-		&i.ClosedBy,
-	)
-	return i, err
-}
-
 const getActiveInspectionSignature = `-- name: GetActiveInspectionSignature :one
 SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason FROM signatures WHERE inspection_id = $1 AND purpose = $2 AND revoked_at IS NULL
 `
@@ -242,68 +169,6 @@ func (q *Queries) GetActiveQualityApproval(ctx context.Context, workOrderID int6
 		&i.RevokedAt,
 		&i.RevokedBy,
 		&i.RevokedReason,
-	)
-	return i, err
-}
-
-const getLatestSignatureRequest = `-- name: GetLatestSignatureRequest :one
-SELECT r.id, r.inspection_id, r.contractor_id, r.requested_by, r.created_at, r.status, r.signature_id, r.decline_reason, r.closed_at, r.closed_by, COALESCE(u.name, '')::text AS closed_by_name
-FROM signature_requests r LEFT JOIN users u ON u.id = r.closed_by
-WHERE r.inspection_id = $1 ORDER BY r.created_at DESC, r.id DESC LIMIT 1
-`
-
-type GetLatestSignatureRequestRow struct {
-	ID            int64
-	InspectionID  int64
-	ContractorID  int64
-	RequestedBy   *int64
-	CreatedAt     time.Time
-	Status        string
-	SignatureID   *int64
-	DeclineReason string
-	ClosedAt      *time.Time
-	ClosedBy      *int64
-	ClosedByName  string
-}
-
-// The latest request of an inspection, whatever its state.
-func (q *Queries) GetLatestSignatureRequest(ctx context.Context, inspectionID int64) (GetLatestSignatureRequestRow, error) {
-	row := q.db.QueryRow(ctx, getLatestSignatureRequest, inspectionID)
-	var i GetLatestSignatureRequestRow
-	err := row.Scan(
-		&i.ID,
-		&i.InspectionID,
-		&i.ContractorID,
-		&i.RequestedBy,
-		&i.CreatedAt,
-		&i.Status,
-		&i.SignatureID,
-		&i.DeclineReason,
-		&i.ClosedAt,
-		&i.ClosedBy,
-		&i.ClosedByName,
-	)
-	return i, err
-}
-
-const getPendingSignatureRequest = `-- name: GetPendingSignatureRequest :one
-SELECT id, inspection_id, contractor_id, requested_by, created_at, status, signature_id, decline_reason, closed_at, closed_by FROM signature_requests WHERE inspection_id = $1 AND status = 'pending'
-`
-
-func (q *Queries) GetPendingSignatureRequest(ctx context.Context, inspectionID int64) (SignatureRequest, error) {
-	row := q.db.QueryRow(ctx, getPendingSignatureRequest, inspectionID)
-	var i SignatureRequest
-	err := row.Scan(
-		&i.ID,
-		&i.InspectionID,
-		&i.ContractorID,
-		&i.RequestedBy,
-		&i.CreatedAt,
-		&i.Status,
-		&i.SignatureID,
-		&i.DeclineReason,
-		&i.ClosedAt,
-		&i.ClosedBy,
 	)
 	return i, err
 }
@@ -418,103 +283,6 @@ func (q *Queries) ListActiveSignaturesForWorkOrders(ctx context.Context, ids []i
 			&i.RevokedAt,
 			&i.RevokedBy,
 			&i.RevokedReason,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLatestSignatureRequestsForInspections = `-- name: ListLatestSignatureRequestsForInspections :many
-SELECT DISTINCT ON (inspection_id) id, inspection_id, contractor_id, requested_by, created_at, status, signature_id, decline_reason, closed_at, closed_by FROM signature_requests
-WHERE inspection_id = ANY($1::bigint[])
-ORDER BY inspection_id, created_at DESC, id DESC
-`
-
-func (q *Queries) ListLatestSignatureRequestsForInspections(ctx context.Context, ids []int64) ([]SignatureRequest, error) {
-	rows, err := q.db.Query(ctx, listLatestSignatureRequestsForInspections, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SignatureRequest{}
-	for rows.Next() {
-		var i SignatureRequest
-		if err := rows.Scan(
-			&i.ID,
-			&i.InspectionID,
-			&i.ContractorID,
-			&i.RequestedBy,
-			&i.CreatedAt,
-			&i.Status,
-			&i.SignatureID,
-			&i.DeclineReason,
-			&i.ClosedAt,
-			&i.ClosedBy,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPendingSignatureRequestsForContractor = `-- name: ListPendingSignatureRequestsForContractor :many
-SELECT r.id, r.inspection_id, r.created_at, i.stage, i.attempt, i.inspected_on, i.score, i.passed,
-       w.id AS work_order_id, w.ref AS wo_ref, w.description, u.name AS inspector_name
-FROM signature_requests r
-JOIN inspections i ON i.id = r.inspection_id
-JOIN work_orders w ON w.id = i.work_order_id
-JOIN users u ON u.id = i.inspector_id
-WHERE r.contractor_id = $1 AND r.status = 'pending' AND i.status = 'submitted'
-ORDER BY r.created_at
-`
-
-type ListPendingSignatureRequestsForContractorRow struct {
-	ID            int64
-	InspectionID  int64
-	CreatedAt     time.Time
-	Stage         InspectionStage
-	Attempt       int32
-	InspectedOn   time.Time
-	Score         *float64
-	Passed        *bool
-	WorkOrderID   int64
-	WoRef         string
-	Description   string
-	InspectorName string
-}
-
-// Inspections waiting for the contractor's signature (contractor portal).
-func (q *Queries) ListPendingSignatureRequestsForContractor(ctx context.Context, contractorID int64) ([]ListPendingSignatureRequestsForContractorRow, error) {
-	rows, err := q.db.Query(ctx, listPendingSignatureRequestsForContractor, contractorID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListPendingSignatureRequestsForContractorRow{}
-	for rows.Next() {
-		var i ListPendingSignatureRequestsForContractorRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.InspectionID,
-			&i.CreatedAt,
-			&i.Stage,
-			&i.Attempt,
-			&i.InspectedOn,
-			&i.Score,
-			&i.Passed,
-			&i.WorkOrderID,
-			&i.WoRef,
-			&i.Description,
-			&i.InspectorName,
 		); err != nil {
 			return nil, err
 		}
@@ -715,6 +483,7 @@ func (q *Queries) RevokeQualityApproval(ctx context.Context, arg RevokeQualityAp
 }
 
 const setRepAbsentReason = `-- name: SetRepAbsentReason :exec
+
 UPDATE inspections SET rep_absent_reason = $2 WHERE id = $1
 `
 
@@ -723,6 +492,7 @@ type SetRepAbsentReasonParams struct {
 	RepAbsentReason string
 }
 
+// ---------------------------------------------------------------- contractor representative
 func (q *Queries) SetRepAbsentReason(ctx context.Context, arg SetRepAbsentReasonParams) error {
 	_, err := q.db.Exec(ctx, setRepAbsentReason, arg.ID, arg.RepAbsentReason)
 	return err

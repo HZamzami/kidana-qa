@@ -383,23 +383,18 @@ func ValidateSign(in SignInput) map[string]string {
 	return errs
 }
 
-// How the contractor's representative signs an inspection.
+// How the contractor's representative acknowledges an inspection: on site on
+// the inspector's device, or recorded as absent with the reason. Contractors
+// have no accounts of their own; they work in Maximo.
 const (
-	RepNow    = "now"    // on site, on the inspector's device
-	RepRemote = "remote" // later, from their contractor portal account
-	RepAbsent = "absent" // not present; the inspector gives the reason
+	RepNow    = "now"
+	RepAbsent = "absent"
 )
 
-// ValidateRepChoice checks the contractor-representative choice; canRemote
-// is true when the work order's contractor has active portal users.
-func ValidateRepChoice(choice, absentReason string, canRemote bool, lang i18n.Lang) string {
+// ValidateRepChoice checks the contractor-representative choice.
+func ValidateRepChoice(choice, absentReason string, lang i18n.Lang) string {
 	switch choice {
 	case RepNow:
-		return ""
-	case RepRemote:
-		if !canRemote {
-			return i18n.T(lang, "لا يوجد حساب نشط لهذا المقاول في بوابة المقاولين")
-		}
 		return ""
 	case RepAbsent:
 		if n := len([]rune(strings.TrimSpace(absentReason))); n < 3 || n > 300 {

@@ -43,44 +43,7 @@ RETURNING id;
 -- name: ListSignatureKeysByWorkOrder :many
 SELECT image_key FROM signatures WHERE work_order_id = $1;
 
--- ---------------------------------------------------------------- remote signing
-
--- name: CreateSignatureRequest :one
-INSERT INTO signature_requests (inspection_id, contractor_id, requested_by) VALUES ($1, $2, $3) RETURNING *;
-
--- name: GetPendingSignatureRequest :one
-SELECT * FROM signature_requests WHERE inspection_id = $1 AND status = 'pending';
-
--- The latest request of an inspection, whatever its state.
--- name: GetLatestSignatureRequest :one
-SELECT r.*, COALESCE(u.name, '')::text AS closed_by_name
-FROM signature_requests r LEFT JOIN users u ON u.id = r.closed_by
-WHERE r.inspection_id = $1 ORDER BY r.created_at DESC, r.id DESC LIMIT 1;
-
--- name: ListLatestSignatureRequestsForInspections :many
-SELECT DISTINCT ON (inspection_id) * FROM signature_requests
-WHERE inspection_id = ANY(sqlc.arg(ids)::bigint[])
-ORDER BY inspection_id, created_at DESC, id DESC;
-
--- Inspections waiting for the contractor's signature (contractor portal).
--- name: ListPendingSignatureRequestsForContractor :many
-SELECT r.id, r.inspection_id, r.created_at, i.stage, i.attempt, i.inspected_on, i.score, i.passed,
-       w.id AS work_order_id, w.ref AS wo_ref, w.description, u.name AS inspector_name
-FROM signature_requests r
-JOIN inspections i ON i.id = r.inspection_id
-JOIN work_orders w ON w.id = i.work_order_id
-JOIN users u ON u.id = i.inspector_id
-WHERE r.contractor_id = $1 AND r.status = 'pending' AND i.status = 'submitted'
-ORDER BY r.created_at;
-
--- name: CloseSignatureRequest :execrows
-UPDATE signature_requests SET status = sqlc.arg(status), signature_id = sqlc.narg(signature_id),
-       decline_reason = sqlc.arg(decline_reason), closed_at = now(), closed_by = sqlc.narg(closed_by)
-WHERE id = sqlc.arg(id) AND status = 'pending';
-
--- name: CancelSignatureRequests :exec
-UPDATE signature_requests SET status = 'cancelled', closed_at = now(), closed_by = sqlc.narg(closed_by)
-WHERE inspection_id = sqlc.arg(inspection_id) AND status = 'pending';
+-- ---------------------------------------------------------------- contractor representative
 
 -- name: SetRepAbsentReason :exec
 UPDATE inspections SET rep_absent_reason = $2 WHERE id = $1;

@@ -8,23 +8,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/HZamzami/kidana-quality/internal/auth"
 	"github.com/HZamzami/kidana-quality/internal/dates"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 )
 
 // TestIncidents: staff report a near miss from an inspection and an LTA from
 // the work order; corrective actions become findings; closing needs a root
-// cause (and days lost for an LTA); contractors only read their own; reports
-// never change the inspection score.
+// cause (and days lost for an LTA); viewers only read; reports never change
+// the inspection score.
 func TestIncidents(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 
 	conA := must(e.q.CreateContractor(ctx, gen.CreateContractorParams{Name: "مقاول أ"}))
 	conB := must(e.q.CreateContractor(ctx, gen.CreateContractorParams{Name: "مقاول ب"}))
-	hash, _ := auth.HashPassword(testPassword)
-	must(e.q.CreateUser(ctx, gen.CreateUserParams{Email: "con@test.local", Name: "مقاول", Role: gen.UserRoleContractor, PasswordHash: hash, ContractorID: &conA.ID}))
 
 	insp := e.login("inspector@test.local")
 	sites, _ := e.q.ListActiveSites(ctx)
@@ -157,31 +154,15 @@ func TestIncidents(t *testing.T) {
 		t.Fatalf("viewer can't report: %d", res.StatusCode)
 	}
 
-	// Contractors: read their own, never another contractor's, never write.
-	con := e.login("con@test.local")
-	if res, _ := e.get(con, ltaURL); res.StatusCode != http.StatusOK {
-		t.Fatalf("contractor reads own: %d", res.StatusCode)
-	}
-	if res, body := e.get(con, "/work-orders/"+idStr(woA.ID)); res.StatusCode != http.StatusOK || strings.Contains(body, "/incidents/new") {
-		t.Fatal("contractor sees the safety card without the report button")
-	}
-	if res := e.multipart(con, newURL, lta, false); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("contractor can't report: %d", res.StatusCode)
-	}
-	if res := e.post(con, ltaURL+"/status", url.Values{"status": {"open"}}); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("contractor can't investigate: %d", res.StatusCode)
-	}
+	// A report on a second work order, used below.
 	bURL := "/work-orders/" + idStr(woB.ID) + "/incidents/new"
 	if res := e.multipart(insp, bURL, map[string]string{"kind": "near_miss", "occurred_at": now, "event_type": "slip_trip",
 		"description": "أرضية مبللة", "potential_severity": "minor", "likelihood": "likely", "work_stopped": "no"}, false); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("create on B: %d", res.StatusCode)
 	}
 	other := must(e.q.ListIncidentsByWorkOrder(ctx, woB.ID))[0]
-	if res, _ := e.get(con, "/incidents/"+idStr(other.ID)); res.StatusCode != http.StatusNotFound {
-		t.Fatalf("other contractor's incident: %d", res.StatusCode)
-	}
-	if _, body := e.get(con, "/incidents?contractor="+idStr(conB.ID)); strings.Contains(body, other.Ref) || !strings.Contains(body, ltaRow.Ref) {
-		t.Fatal("the incidents list is scoped to the contractor")
+	if _, body := e.get(insp, "/incidents?contractor="+idStr(conB.ID)); !strings.Contains(body, other.Ref) || strings.Contains(body, ltaRow.Ref) {
+		t.Fatal("the incidents list filters by contractor")
 	}
 
 	// An inspection must belong to the work order it is reported on.

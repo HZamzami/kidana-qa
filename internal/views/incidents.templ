@@ -349,10 +349,8 @@ func yesNo(ctx context.Context, b bool) string {
 templ IncidentShow(d IncidentShowData) {
 	@App(t(ctx, "بلاغ ") + d.N.Ref) {
 		<div class="mb-4 text-sm">
-			if !appctx.IsContractor(ctx) {
-				<a href="/incidents" class="text-ink-80 hover:text-ink">{ t(ctx, "السلامة") }</a>
-				<span class="text-ink-30 mx-1">/</span>
-			}
+			<a href="/incidents" class="text-ink-80 hover:text-ink">{ t(ctx, "السلامة") }</a>
+			<span class="text-ink-30 mx-1">/</span>
 			<a href={ u("/work-orders/%d", d.N.WorkOrderID) } class="text-ink-80 hover:text-ink num">{ d.N.WoRef }</a>
 		</div>
 		<div class="grid gap-5 lg:grid-cols-3">
@@ -710,9 +708,7 @@ templ IncidentsPage(d IncidentsListData) {
 			@FilterSelect("kind", t(ctx, "النوع"), d.Query.Get("kind"), labelOptions(domain.IncidentKindOrder, domain.IncidentKindLabels))
 			@FilterSelect("status", t(ctx, "الحالة"), d.Query.Get("status"), append([]Option{{"open", "غير المغلقة"}}, labelOptions(domain.IncidentStatusOrder, domain.IncidentStatusLabels)...))
 			@FilterSelect("site", t(ctx, "الموقع"), d.Query.Get("site"), d.Sites)
-			if !appctx.IsContractor(ctx) {
-				@FilterSelect("contractor", t(ctx, "المقاول"), d.Query.Get("contractor"), d.Contractors)
-			}
+			@FilterSelect("contractor", t(ctx, "المقاول"), d.Query.Get("contractor"), d.Contractors)
 			<div class="min-w-0">
 				<label class="label" for="flt_ifrom">{ t(ctx, "من") }</label>
 				<input class="input h-9" type="date" id="flt_ifrom" name="from" value={ d.Query.Get("from") }/>
@@ -737,9 +733,7 @@ templ IncidentsPage(d IncidentsListData) {
 								<th>{ t(ctx, "وقت الحادث") }</th>
 								<th>{ t(ctx, "أمر العمل") }</th>
 								<th>{ t(ctx, "الموقع") }</th>
-								if !appctx.IsContractor(ctx) {
-									<th>{ t(ctx, "المقاول") }</th>
-								}
+								<th>{ t(ctx, "المقاول") }</th>
 								<th>{ t(ctx, "ماذا حدث") }</th>
 								<th>{ t(ctx, "الحالة") }</th>
 							</tr>
@@ -757,9 +751,7 @@ templ IncidentsPage(d IncidentsListData) {
 									<td class="num whitespace-nowrap">{ dateTime(n.OccurredAt) }</td>
 									<td><a class="num underline decoration-gold-50 underline-offset-4" href={ u("/work-orders/%d", n.WorkOrderID) }>{ n.WoRef }</a></td>
 									<td>{ nm(ctx, n.SiteName, n.SiteNameEn) }</td>
-									if !appctx.IsContractor(ctx) {
-										<td>{ orDash(nm(ctx, n.ContractorName, n.ContractorNameEn)) }</td>
-									}
+									<td>{ orDash(nm(ctx, n.ContractorName, n.ContractorNameEn)) }</td>
 									<td class="min-w-48">{ t(ctx, domain.Label(domain.IncidentEventLabels, n.EventType)) }</td>
 									<td>
 										@IncidentStatusPill(string(n.Status))

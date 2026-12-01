@@ -22,8 +22,6 @@ WHERE (a.entity = 'work_order' AND a.entity_id = $1)
    OR (a.entity = 'finding' AND a.entity_id IN (SELECT id FROM findings WHERE work_order_id = $1))
    OR (a.entity = 'assignment' AND a.entity_id IN (SELECT id FROM inspection_assignments WHERE work_order_id = $1))
    OR (a.entity = 'signature' AND a.entity_id IN (SELECT id FROM signatures WHERE work_order_id = $1))
-   OR (a.entity = 'signature_request' AND a.entity_id IN (
-        SELECT r.id FROM signature_requests r JOIN inspections i ON i.id = r.inspection_id WHERE i.work_order_id = $1))
 ORDER BY a.created_at DESC, a.id DESC
 LIMIT 300;
 

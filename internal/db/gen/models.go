@@ -990,7 +990,6 @@ type Finding struct {
 	UpdatedAt         time.Time
 	RootCauseCategory *RootCause
 	RootCause         string
-	OwnerUserID       *int64
 	ResponseNote      string
 	RespondedBy       *int64
 	RespondedAt       *time.Time
@@ -1117,15 +1116,6 @@ type ReportRun struct {
 	CreatedAt time.Time
 }
 
-type SamplingRule struct {
-	ID       int64
-	Stage    InspectionStage
-	WoType   *WoType
-	Priority *WoPriority
-	Percent  int32
-	Active   bool
-}
-
 type SavedView struct {
 	ID        int64
 	UserID    int64
@@ -1172,19 +1162,6 @@ type Signature struct {
 	RevokedAt      *time.Time
 	RevokedBy      *int64
 	RevokedReason  string
-}
-
-type SignatureRequest struct {
-	ID            int64
-	InspectionID  int64
-	ContractorID  int64
-	RequestedBy   *int64
-	CreatedAt     time.Time
-	Status        string
-	SignatureID   *int64
-	DeclineReason string
-	ClosedAt      *time.Time
-	ClosedBy      *int64
 }
 
 type Site struct {

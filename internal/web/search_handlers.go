@@ -20,23 +20,20 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, views.SearchPage(d))
 		return
 	}
-	if wo, err := s.q.GetWorkOrderByRef(ctx, q); err == nil && canSeeContractor(ctx, wo.ContractorID) {
+	if wo, err := s.q.GetWorkOrderByRef(ctx, q); err == nil {
 		http.Redirect(w, r, "/work-orders/"+idStr(wo.ID), http.StatusSeeOther)
 		return
 	}
-	scope := appctx.ContractorScope(ctx)
 	var err error
-	if d.WorkOrders, err = s.q.ListWorkOrders(ctx, gen.ListWorkOrdersParams{Q: &q, ContractorID: scope, Lim: 20}); err != nil {
+	if d.WorkOrders, err = s.q.ListWorkOrders(ctx, gen.ListWorkOrdersParams{Q: &q, Lim: 20}); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	if scope == nil {
-		if d.Assets, err = s.q.ListAssets(ctx, gen.ListAssetsParams{Q: &q, Lim: 20}); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
+	if d.Assets, err = s.q.ListAssets(ctx, gen.ListAssetsParams{Q: &q, Lim: 20}); err != nil {
+		s.serverError(w, r, err)
+		return
 	}
-	fs, err := s.q.ListFindings(ctx, gen.ListFindingsParams{Q: &q, ContractorID: scope})
+	fs, err := s.q.ListFindings(ctx, gen.ListFindingsParams{Q: &q})
 	if err != nil {
 		s.serverError(w, r, err)
 		return

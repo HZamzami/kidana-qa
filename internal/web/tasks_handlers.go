@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"strconv"
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
@@ -64,49 +63,18 @@ func (s *Server) notificationsReadAll(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tasksPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	u := appctx.User(ctx)
-	d := views.TasksData{}
-	var err error
-	if u.Role == gen.UserRoleContractor {
-		open := true
-		if d.ContractorFindings, err = s.q.ListFindings(ctx, gen.ListFindingsParams{ContractorID: u.ContractorID, OpenOnly: open}); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		if d.ToSign, err = s.q.ListPendingSignatureRequestsForContractor(ctx, *u.ContractorID); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		s.render(w, r, http.StatusOK, views.TasksPage(d))
-		return
-	}
-	me := u.ID
-	if d.Mine, err = s.q.ListOpenAssignments(ctx, &me); err != nil {
+	me := appctx.User(ctx).ID
+	mine, err := s.q.ListOpenAssignments(ctx, &me)
+	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	if appctx.CanEdit(ctx) {
-		if d.Pool, err = s.q.ListOpenAssignments(ctx, nil); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		// Inspectors verify the responses to findings they raised; admins see all.
-		var by *int64
-		if !appctx.IsAdmin(ctx) {
-			by = &me
-		}
-		if d.ToVerify, err = s.q.ListFindingsToVerify(ctx, by); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-	}
-	s.render(w, r, http.StatusOK, views.TasksPage(d))
+	s.render(w, r, http.StatusOK, views.TasksPage(views.TasksData{Mine: mine}))
 }
 
 // ---------------------------------------------------------------- assignments
 
-// assignmentCreate assigns an inspection of a work order (manual), to a
-// person or to the pool.
+// assignmentCreate assigns an inspection of a work order to an inspector.
 func (s *Server) assignmentCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	woID, ok := pathID(r, "id")
@@ -125,8 +93,14 @@ func (s *Server) assignmentCreate(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, r, appctx.T(ctx, "مرحلة غير صالحة"))
 		return
 	}
+	assignee := f.OptID("assignee_id")
+	if assignee == nil {
+		s.flash(ctx, appctx.T(ctx, "اختر المدقق الذي سيقوم بالفحص"), "warn")
+		http.Redirect(w, r, "/work-orders/"+idStr(woID), http.StatusSeeOther)
+		return
+	}
 	a, err := s.q.CreateAssignment(ctx, gen.CreateAssignmentParams{
-		WorkOrderID: woID, Stage: stage, AssigneeID: f.OptID("assignee_id"), DueDate: f.OptDate("due_date"),
+		WorkOrderID: woID, Stage: stage, AssigneeID: assignee, DueDate: f.OptDate("due_date"),
 		Reason: gen.AssignmentReasonManual, Note: f.Str("note"), CreatedBy: currentUserID(ctx),
 	})
 	switch {
@@ -143,27 +117,6 @@ func (s *Server) assignmentCreate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/work-orders/"+idStr(woID), http.StatusSeeOther)
 }
 
-// assignmentClaim takes an assignment from the pool.
-func (s *Server) assignmentClaim(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	a, ok := s.assignmentFromPath(w, r)
-	if !ok {
-		return
-	}
-	n, err := s.q.ClaimAssignment(ctx, gen.ClaimAssignmentParams{ID: a.ID, AssigneeID: currentUserID(ctx)})
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	if n == 0 {
-		s.flash(ctx, appctx.T(ctx, "أخذ هذا التكليف شخص آخر"), "warn")
-	} else {
-		s.audit(ctx, s.q, "assignment", a.ID, "claimed", nil)
-		s.flash(ctx, appctx.T(ctx, "أصبح التكليف ضمن مهامك"), "ok")
-	}
-	http.Redirect(w, r, backTo(r), http.StatusSeeOther)
-}
-
 // assignmentUpdate hands an assignment to someone else or changes its due date.
 func (s *Server) assignmentUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -173,12 +126,16 @@ func (s *Server) assignmentUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	f := newForm(r)
 	assignee := f.OptID("assignee_id")
+	if assignee == nil {
+		s.badRequest(w, r, appctx.T(ctx, "اختر المدقق الذي سيقوم بالفحص"))
+		return
+	}
 	if err := s.q.ReassignAssignment(ctx, gen.ReassignAssignmentParams{ID: a.ID, AssigneeID: assignee, DueDate: f.OptDate("due_date")}); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	s.audit(ctx, s.q, "assignment", a.ID, "updated", map[string]any{"assignee": assignee})
-	if assignee != nil && (a.AssigneeID == nil || *a.AssigneeID != *assignee) {
+	if a.AssigneeID == nil || *a.AssigneeID != *assignee {
 		wo, err := s.q.GetWorkOrder(ctx, a.WorkOrderID)
 		if err == nil {
 			a.AssigneeID = assignee // the dedupe key includes the person, so a hand-over notifies again
@@ -229,72 +186,4 @@ func (s *Server) assignees(r *http.Request) ([]views.Option, error) {
 		out[i] = views.Option{Value: idStr(u.ID), Label: u.Name}
 	}
 	return out, nil
-}
-
-// ---------------------------------------------------------------- sampling rules (admin)
-
-func (s *Server) samplingPage(w http.ResponseWriter, r *http.Request) {
-	rules, err := s.q.ListSamplingRules(r.Context())
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	s.render(w, r, http.StatusOK, views.SamplingPage(rules))
-}
-
-func (s *Server) samplingCreate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	f := newForm(r)
-	stage := gen.InspectionStage(f.Str("stage"))
-	pct := f.Int("percent", -1)
-	if !stage.Valid() || pct < 0 || pct > 100 {
-		s.flash(ctx, appctx.T(ctx, "اختر المرحلة ونسبة من 0 إلى 100"), "warn")
-		http.Redirect(w, r, "/admin/sampling", http.StatusSeeOther)
-		return
-	}
-	p := gen.CreateSamplingRuleParams{Stage: stage, Percent: int32(pct)} //nolint:gosec // 0..100
-	if t := gen.WoType(f.Str("wo_type")); t.Valid() {
-		p.WoType = &t
-	}
-	if pr := gen.WoPriority(f.Str("priority")); pr.Valid() {
-		p.Priority = &pr
-	}
-	if err := s.q.CreateSamplingRule(ctx, p); err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	s.audit(ctx, s.q, "sampling_rule", 0, "created", map[string]any{"stage": stage, "percent": pct})
-	s.flash(ctx, appctx.T(ctx, "تمت الإضافة"), "ok")
-	http.Redirect(w, r, "/admin/sampling", http.StatusSeeOther)
-}
-
-func (s *Server) samplingUpdate(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id, ok := pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
-	}
-	if r.PostFormValue("delete") != "" {
-		if err := s.q.DeleteSamplingRule(ctx, id); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		s.audit(ctx, s.q, "sampling_rule", id, "deleted", nil)
-		http.Redirect(w, r, "/admin/sampling", http.StatusSeeOther)
-		return
-	}
-	pct, err := strconv.Atoi(r.PostFormValue("percent"))
-	if err != nil || pct < 0 || pct > 100 {
-		s.flash(ctx, appctx.T(ctx, "اختر المرحلة ونسبة من 0 إلى 100"), "warn")
-		http.Redirect(w, r, "/admin/sampling", http.StatusSeeOther)
-		return
-	}
-	if err := s.q.UpdateSamplingRule(ctx, gen.UpdateSamplingRuleParams{ID: id, Percent: int32(pct), Active: r.PostFormValue("active") == "on"}); err != nil { //nolint:gosec // 0..100
-		s.serverError(w, r, err)
-		return
-	}
-	s.audit(ctx, s.q, "sampling_rule", id, "updated", map[string]any{"percent": pct})
-	s.flash(ctx, appctx.T(ctx, "تم الحفظ"), "ok")
-	http.Redirect(w, r, "/admin/sampling", http.StatusSeeOther)
 }

@@ -8,28 +8,23 @@ const RepeatWindowDays = 90
 type FindingAction string
 
 const (
-	FindingRespond FindingAction = "respond" // contractor: what was done, with photo proof
-	FindingVerify  FindingAction = "verify"  // inspector accepts the response and closes
-	FindingReject  FindingAction = "reject"  // inspector does not accept; back to open
-	FindingClose   FindingAction = "close"   // inspector closes directly
-	FindingReopen  FindingAction = "reopen"
-	FindingEdit    FindingAction = "edit"
+	FindingClose  FindingAction = "close" // inspector closes it after checking the fix
+	FindingReopen FindingAction = "reopen"
+	FindingEdit   FindingAction = "edit"
 )
 
-// FindingAllowed applies the finding workflow:
+// FindingAllowed applies the finding workflow. Contractors fix findings in
+// Maximo; the inspector records the evidence and closes:
 //
-//	open / in_progress ──respond (contractor)──▶ responded ──verify──▶ closed
-//	                                                 └──reject──▶ open
-//	any open state ──close (staff)──▶ closed ──reopen (staff)──▶ open
-func FindingAllowed(status string, a FindingAction, staff, contractor bool) bool {
-	open := status == "open" || status == "in_progress"
+//	open / in_progress ──close (staff)──▶ closed ──reopen (staff)──▶ open
+//
+// "responded" only exists on old records (from the removed contractor
+// portal); it is treated like an open finding.
+func FindingAllowed(status string, a FindingAction, staff bool) bool {
+	open := status == "open" || status == "in_progress" || status == "responded"
 	switch a {
-	case FindingRespond:
-		return contractor && open
-	case FindingVerify, FindingReject:
-		return staff && status == "responded"
 	case FindingClose, FindingEdit:
-		return staff && (open || status == "responded")
+		return staff && open
 	case FindingReopen:
 		return staff && status == "closed"
 	}

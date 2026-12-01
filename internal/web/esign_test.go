@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/HZamzami/kidana-quality/internal/auth"
 	"github.com/HZamzami/kidana-quality/internal/config"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 	"github.com/HZamzami/kidana-quality/internal/domain"
@@ -124,22 +123,16 @@ func TestClientIP(t *testing.T) {
 	}
 }
 
-// TestESignatures: sign-off on submit, remote signing by the contractor,
-// verification and tamper detection, revocation on reopen, the quality
+// TestESignatures: sign-off on submit (the representative signs on the
+// inspector's device), verification and tamper detection, revocation on reopen, the quality
 // approval, saved signatures, and the print record.
 func TestESignatures(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 
 	conA := must(e.q.CreateContractor(ctx, gen.CreateContractorParams{Name: "مقاول أ"}))
-	conB := must(e.q.CreateContractor(ctx, gen.CreateContractorParams{Name: "مقاول ب"}))
-	hash, _ := auth.HashPassword(testPassword)
-	conUser := must(e.q.CreateUser(ctx, gen.CreateUserParams{Email: "con@test.local", Name: "خالد المقاول", Role: gen.UserRoleContractor, PasswordHash: hash, ContractorID: &conA.ID}))
-	must(e.q.CreateUser(ctx, gen.CreateUserParams{Email: "conb@test.local", Name: "مقاول ب", Role: gen.UserRoleContractor, PasswordHash: hash, ContractorID: &conB.ID}))
 	insp := e.login("inspector@test.local")
 	admin := e.login("admin@test.local")
-	con := e.login("con@test.local")
-	conb := e.login("conb@test.local")
 	inspector := must(e.q.GetUserByEmail(ctx, "inspector@test.local"))
 
 	sites, _ := e.q.ListActiveSites(ctx)
@@ -175,13 +168,6 @@ func TestESignatures(t *testing.T) {
 		res, body := e.get(c, "/verify/"+code)
 		return res.StatusCode, body
 	}
-	countNotes := func(user int64, kind string) int {
-		var n int
-		if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM notifications WHERE user_id = $1 AND kind = $2", user, kind).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
 
 	wo := mkWO("WO-S1")
 	in := inspectAllCompliant(wo, "after")
@@ -212,8 +198,14 @@ func TestESignatures(t *testing.T) {
 		t.Fatal("a refused submit must leave the draft")
 	}
 
-	// Submit; the representative will sign from the portal.
-	if res := e.post(insp, path+"/submit", signOff(url.Values{"rep_choice": {"remote"}, "lat": {"21.4133"}, "lng": {"39.8933"}, "accuracy": {"9"}})); res.StatusCode != http.StatusSeeOther {
+	// The portal is gone: "sign later" is refused.
+	if res := e.post(insp, path+"/submit", signOff(url.Values{"rep_choice": {"remote"}})); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("remote rep choice: %d", res.StatusCode)
+	}
+	// Submit; the representative signs now on the inspector's device.
+	repNow := url.Values{"rep_choice": {"now"}, "sig_rep_method": {"typed"}, "sig_rep_data": {sigDataURL()}, "sig_rep_name": {"خالد المقاول"},
+		"sig_rep_consent": {"1"}, "lat": {"21.4133"}, "lng": {"39.8933"}, "accuracy": {"9"}}
+	if res := e.post(insp, path+"/submit", signOff(repNow)); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("submit: %d", res.StatusCode)
 	}
 	isig := must(e.q.GetActiveInspectionSignature(ctx, gen.GetActiveInspectionSignatureParams{InspectionID: &in, Purpose: domain.SignInspector}))
@@ -225,11 +217,6 @@ func TestESignatures(t *testing.T) {
 		t.Fatal("seal must verify with the server key")
 	}
 	code := *isig.VerifyCode
-	req := must(e.q.GetPendingSignatureRequest(ctx, in))
-	if req.ContractorID != conA.ID || countNotes(conUser.ID, "signature_requested") != 1 {
-		t.Fatal("the contractor must be asked to sign and notified")
-	}
-
 	// Verification by code (typed loosely) and by the record's viewers only.
 	if st, body := verify(insp, code); st != http.StatusOK || !strings.Contains(body, "توقيع سليم") {
 		t.Fatalf("verify: %d", st)
@@ -241,50 +228,14 @@ func TestESignatures(t *testing.T) {
 	if st, _ := verify(insp, "AAAA-BBBB-CCCC"); st != http.StatusNotFound {
 		t.Fatalf("unknown code: %d", st)
 	}
-	if st, _ := verify(conb, code); st != http.StatusNotFound {
-		t.Fatalf("another contractor must not see it: %d", st)
-	}
-	if res, _ := e.get(conb, "/signatures/"+idStr(isig.ID)+"/image"); res.StatusCode != http.StatusNotFound {
-		t.Fatalf("another contractor's signature image: %d", res.StatusCode)
-	}
-	if res, _ := e.get(con, "/signatures/"+idStr(isig.ID)+"/image"); res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" {
-		t.Fatalf("own signature image: %d", res.StatusCode)
-	}
-
-	// The contractor signs from the portal; others can't.
-	if _, body := e.get(con, "/my/tasks"); !strings.Contains(body, "WO-S1") {
-		t.Fatal("the request must be in the contractor's tasks")
-	}
-	if _, body := e.get(con, path); !strings.Contains(body, "مطلوب توقيعك") {
-		t.Fatal("the inspection must ask the contractor to sign")
-	}
-	repForm := url.Values{"sig_rep_method": {"typed"}, "sig_rep_data": {sigDataURL()}, "sig_rep_consent": {"1"}}
-	if res := e.post(conb, path+"/sign", repForm); res.StatusCode != http.StatusNotFound {
-		t.Fatalf("other contractor signing: %d", res.StatusCode)
-	}
-	if res := e.post(insp, path+"/sign", repForm); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("staff can't sign as the contractor: %d", res.StatusCode)
-	}
-	if res := e.post(con, path+"/sign", url.Values{"sig_rep_method": {"typed"}, "sig_rep_data": {sigDataURL()}}); res.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("sign without consent: %d", res.StatusCode)
-	}
-	if res := e.post(con, path+"/sign", repForm); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("contractor sign: %d", res.StatusCode)
+	if res, _ := e.get(insp, "/signatures/"+idStr(isig.ID)+"/image"); res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" {
+		t.Fatalf("signature image: %d", res.StatusCode)
 	}
 	rsig := must(e.q.GetActiveInspectionSignature(ctx, gen.GetActiveInspectionSignatureParams{InspectionID: &in, Purpose: domain.SignContractorRep}))
 	var env domain.Envelope
 	_ = json.Unmarshal(rsig.Payload, &env)
-	if rsig.SignerUserID == nil || *rsig.SignerUserID != conUser.ID || env.Countersigns != isig.ContentHash || env.Inspection == nil {
-		t.Fatal("the representative's signature must name the account and countersign the inspector's")
-	}
-	if r := must(e.q.GetLatestSignatureRequest(ctx, in)); r.Status != "signed" || r.SignatureID == nil || *r.SignatureID != rsig.ID {
-		t.Fatalf("request state: %s", r.Status)
-	}
-	if countNotes(inspector.ID, "signature_completed") != 1 {
-		t.Fatal("the inspector must be told the contractor signed")
-	}
-	if res := e.post(con, path+"/sign", repForm); res.StatusCode != http.StatusSeeOther || len(must(e.q.ListSignaturesByInspection(ctx, &in))) != 2 {
-		t.Fatal("signing twice must not add a signature")
+	if rsig.SignerName != "خالد المقاول" || rsig.SignerUserID != nil || env.Countersigns != isig.ContentHash || env.Inspection == nil {
+		t.Fatal("the representative's on-site signature names them and countersigns the inspector's")
 	}
 
 	// Tampering: a changed record shows as modified; edited evidence as invalid.
@@ -395,37 +346,6 @@ func TestESignatures(t *testing.T) {
 	}
 	if _, body := verify(insp, *s2.VerifyCode); !strings.Contains(body, "توقيع سليم") {
 		t.Fatal("deleting the saved signature must not affect signed records")
-	}
-
-	// Declining: a reason is required, the inspector is told and can ask again.
-	wo3 := mkWO("WO-S3")
-	in3 := inspectAllCompliant(wo3, "after")
-	p3 := "/inspections/" + idStr(in3)
-	e.post(insp, p3+"/submit", signOff(url.Values{"rep_choice": {"remote"}}))
-	if res := e.post(con, p3+"/sign/decline", url.Values{"decline_reason": {" "}}); res.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("decline without reason: %d", res.StatusCode)
-	}
-	if res := e.post(con, p3+"/sign/decline", url.Values{"decline_reason": {"الملاحظة عولجت ولم تُراجع"}}); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("decline: %d", res.StatusCode)
-	}
-	if r := must(e.q.GetLatestSignatureRequest(ctx, in3)); r.Status != "declined" || countNotes(inspector.ID, "signature_declined") != 1 {
-		t.Fatal("decline must be recorded and notified")
-	}
-	if _, body := e.get(insp, p3); !strings.Contains(body, "الملاحظة عولجت ولم تُراجع") {
-		t.Fatal("the inspection shows the contractor's reason")
-	}
-	if res := e.post(insp, p3+"/sign/request", nil); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("ask again: %d", res.StatusCode)
-	}
-	if _, err := e.q.GetPendingSignatureRequest(ctx, in3); err != nil {
-		t.Fatal("asking again opens a new request")
-	}
-
-	// Remote signing needs a contractor with a portal account.
-	woNo := must(e.q.CreateWorkOrder(ctx, gen.CreateWorkOrderParams{Ref: "WO-S4", Type: gen.WoTypeWO, SiteID: sites[0].ID, SystemID: systems[0].ID, AssetGroupID: groups[0].ID, Priority: gen.WoPriorityNormal}))
-	in4 := inspectAllCompliant(gen.WorkOrder{ID: woNo.ID}, "after")
-	if res := e.post(insp, "/inspections/"+idStr(in4)+"/submit", signOff(url.Values{"rep_choice": {"remote"}})); res.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("remote without a contractor account: %d", res.StatusCode)
 	}
 
 	// Signed work orders are kept.

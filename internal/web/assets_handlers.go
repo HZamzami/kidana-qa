@@ -61,17 +61,12 @@ func (s *Server) renderAsset(w http.ResponseWriter, r *http.Request, id int64, s
 		s.dbError(w, r, err)
 		return
 	}
-	scope := appctx.ContractorScope(ctx)
-	wos, err := s.q.ListWorkOrdersByAsset(ctx, gen.ListWorkOrdersByAssetParams{AssetID: &id, ContractorID: scope})
+	wos, err := s.q.ListWorkOrdersByAsset(ctx, gen.ListWorkOrdersByAssetParams{AssetID: &id})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	if scope != nil && len(wos) == 0 {
-		s.notFound(w, r) // contractors see only assets they work on
-		return
-	}
-	fs, err := s.q.ListFindingsByAsset(ctx, gen.ListFindingsByAssetParams{AssetID: &id, ContractorID: scope})
+	fs, err := s.q.ListFindingsByAsset(ctx, gen.ListFindingsByAssetParams{AssetID: &id})
 	if err != nil {
 		s.serverError(w, r, err)
 		return

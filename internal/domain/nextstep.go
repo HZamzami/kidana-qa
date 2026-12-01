@@ -12,14 +12,13 @@ type StepInput struct {
 	HasAfter          bool // an after-work inspection was submitted
 	LatestAfterPassed bool
 	OpenFindings      int // not closed
-	Responded         int // waiting for the inspector to verify
 	Approved          bool
 	DuringAssigned    bool   // an open during-work assignment exists
-	DuringAssignee    string // its inspector's name ("" = open to anyone)
+	DuringAssignee    string // the inspector it is assigned to
 }
 
 // Step is the next action. Action names what the gold button does:
-// continue_during, continue_after, start_after, verify, approve, or "" when
+// continue_during, continue_after, start_during, start_after, approve, or "" when
 // there is nothing to press. Tone is good, warn, bad or neutral.
 type Step struct {
 	Title, Hint string
@@ -63,9 +62,6 @@ func nextStep(in StepInput) Step {
 	case in.Status == WOAccepted:
 		return Step{Title: "معتمد — بانتظار اعتماد إدارة الجودة", Hint: "اجتاز فحص بعد التنفيذ ولا توجد ملاحظات مفتوحة. يوقّع مدير النظام الاعتماد النهائي.",
 			Action: "approve", Tone: "good", Progress: 3}
-	case in.Responded > 0:
-		return Step{Title: "ردّ المقاول — تحقق من المعالجة", Hint: "راجع رد المقاول وصوره، ثم اقبل أو أعد الملاحظة.",
-			Action: "verify", Tone: "warn", Progress: progress, Count: in.Responded}
 	case in.HasAfter && !in.LatestAfterPassed && in.OpenFindings > 0:
 		return Step{Title: "بانتظار المقاول لمعالجة الملاحظات", Hint: "بعد المعالجة يلزم فحص بعد التنفيذ جديد.",
 			Tone: "bad", Progress: progress, Count: in.OpenFindings}
@@ -78,11 +74,8 @@ func nextStep(in StepInput) Step {
 		return Step{Title: "ابدأ فحص بعد التنفيذ عند انتهاء العمل", Hint: "تم فحص أثناء التنفيذ. الخطوة التالية التحقق من النتيجة.",
 			Action: "start_after", Tone: "neutral", Progress: progress}
 	case in.DuringAssigned:
-		st := Step{Title: "بانتظار فحص أثناء التنفيذ", Hint: "الفحص متاح لأي مدقق يأخذه.", Action: "start_during", Tone: "neutral", Progress: progress}
-		if in.DuringAssignee != "" {
-			st.Hint, st.HintArg = "مسند إلى: %s", in.DuringAssignee
-		}
-		return st
+		return Step{Title: "بانتظار فحص أثناء التنفيذ", Hint: "مسند إلى: %s", HintArg: in.DuringAssignee,
+			Action: "start_during", Tone: "neutral", Progress: progress}
 	default:
 		return Step{Title: "لم يُفحص بعد", Hint: "ابدأ فحص أثناء التنفيذ إن كان العمل جارياً، أو فحص بعد التنفيذ إن انتهى.",
 			Action: "start_after", Tone: "neutral", Progress: progress}

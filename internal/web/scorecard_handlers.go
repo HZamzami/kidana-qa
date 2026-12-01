@@ -98,10 +98,6 @@ func (s *Server) contractorScores(ctx context.Context, r *http.Request, from, to
 // contractorsPage ranks contractors by their composite score.
 func (s *Server) contractorsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if scope := appctx.ContractorScope(ctx); scope != nil {
-		http.Redirect(w, r, "/contractors/"+idStr(*scope), http.StatusSeeOther)
-		return
-	}
 	from, to := scorePeriod(r)
 	rows, err := s.contractorScores(ctx, r, from, to)
 	if err != nil {
@@ -115,7 +111,7 @@ func (s *Server) contractorsPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) contractorScorecard(w http.ResponseWriter, r *http.Request, print bool) {
 	ctx := r.Context()
 	id, ok := pathID(r, "id")
-	if !ok || !canSeeContractor(ctx, &id) {
+	if !ok {
 		s.notFound(w, r)
 		return
 	}

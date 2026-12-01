@@ -1483,4 +1483,14 @@ var en = map[string]string{
 	"لم يُرسل الفحص بعد.":     "The inspection has not been sent yet.",
 	"مسند إلى: %s":            "Assigned to: %s",
 	"＋ فحص إضافي":             "+ Another inspection",
+	// without contractor accounts or sampling
+	"كل بند غير مطابق يصبح ملاحظة يعالجها المقاول، ثم يتحقق منها المدقق ويغلقها.": "Every non-compliant item becomes a finding; the contractor fixes it, then the inspector checks and closes it.",
+	"إغلاق ملاحظة": "Closing a finding",
+	"يعالج المقاول الملاحظة عبر نظام الصيانة (Maximo).":   "The contractor fixes the finding through the maintenance system (Maximo).",
+	"تحقق من المعالجة في الموقع، وأرفق صورة بعد الإصلاح.": "Check the fix on site and attach a photo taken after the repair.",
+	"اكتب كيف تمت المعالجة ثم «إغلاق الملاحظة».":          "Write how it was fixed, then tap «Close finding».",
+	"الفحوصات التي أسندها إليك المشرف":                    "The inspections your supervisor assigned to you",
+	"عندما يسند إليك المشرف فحصاً يظهر هنا.":              "When your supervisor assigns you an inspection, it appears here.",
+	"اختر المدقق":                   "Choose the inspector",
+	"اختر المدقق الذي سيقوم بالفحص": "Choose the inspector who will do the inspection",
 }

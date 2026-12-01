@@ -31,7 +31,7 @@ func (s *Server) workOrderPrint(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if len(rows) == 0 || !canSeeContractor(r.Context(), rows[0].ContractorID) {
+	if len(rows) == 0 {
 		s.notFound(w, r)
 		return
 	}
@@ -123,14 +123,6 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 			sigsBy[*sg.InspectionID][sg.Purpose] = sg
 		}
 	}
-	reqs, err := s.q.ListLatestSignatureRequestsForInspections(ctx, inIDs)
-	if err != nil {
-		return nil, err
-	}
-	reqBy := map[int64]gen.SignatureRequest{}
-	for _, rq := range reqs {
-		reqBy[rq.InspectionID] = rq
-	}
 	// Photos print only when asked for. Annotated copies replace their originals.
 	atts, err := s.q.ListAttachmentsForInspections(ctx, inIDs)
 	if err != nil {
@@ -183,9 +175,6 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 			Stage: domain.Stage(in.Stage), Attempt: int(in.Attempt), Inspector: in.InspectorName,
 			Date: in.InspectedOn, CriticalFailed: in.CriticalFailed, Notes: in.Notes, Items: itemsBy[in.ID],
 			Lat: in.Lat, Lng: in.Lng, Photos: photosBy[in.ID], Signatures: sigsBy[in.ID], RepAbsent: in.RepAbsentReason,
-		}
-		if rq, ok := reqBy[in.ID]; ok {
-			pi.RepRequest, pi.RepDeclined = rq.Status, rq.DeclineReason
 		}
 		if in.Score != nil {
 			pi.Score = *in.Score

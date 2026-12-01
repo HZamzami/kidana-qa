@@ -44,7 +44,7 @@ func (s *Server) readSubmitSignatures(ctx context.Context, r *http.Request, d vi
 	out.Inspector, out.Errors = insp, errs
 	out.Choice = strings.TrimSpace(r.PostFormValue("rep_choice"))
 	out.Reason = strings.Join(strings.Fields(r.PostFormValue("rep_absent_reason")), " ")
-	if e := domain.ValidateRepChoice(out.Choice, out.Reason, d.CanRemote, appctx.Lang(ctx)); e != "" {
+	if e := domain.ValidateRepChoice(out.Choice, out.Reason, appctx.Lang(ctx)); e != "" {
 		out.Errors["rep_choice"] = e
 	}
 	if out.Choice == domain.RepNow {
@@ -59,7 +59,7 @@ func (s *Server) readSubmitSignatures(ctx context.Context, r *http.Request, d vi
 
 // signSubmitted seals the sign-off of a just-submitted inspection, inside
 // its transaction.
-func (s *Server) signSubmitted(ctx context.Context, q *gen.Queries, r *http.Request, in gen.GetInspectionRow, wo gen.GetWorkOrderRow, sign submitSign, files *[]string) error {
+func (s *Server) signSubmitted(ctx context.Context, q *gen.Queries, r *http.Request, in gen.GetInspectionRow, sign submitSign, files *[]string) error {
 	payload, err := inspectionPayload(ctx, q, in.ID)
 	if err != nil {
 		return err
@@ -74,45 +74,10 @@ func (s *Server) signSubmitted(ctx context.Context, q *gen.Queries, r *http.Requ
 		target.Countersigns = isig.ContentHash
 		_, err = s.createSignature(ctx, q, r, *sign.Rep, target, files)
 		return err
-	case domain.RepRemote:
-		req, err := q.CreateSignatureRequest(ctx, gen.CreateSignatureRequestParams{
-			InspectionID: in.ID, ContractorID: *wo.ContractorID, RequestedBy: currentUserID(ctx),
-		})
-		if err != nil {
-			return err
-		}
-		s.audit(ctx, q, "signature_request", req.ID, "requested", nil)
-		return s.notifySignatureRequested(ctx, q, in, *wo.ContractorID)
 	case domain.RepAbsent:
 		return q.SetRepAbsentReason(ctx, gen.SetRepAbsentReasonParams{ID: in.ID, RepAbsentReason: sign.Reason})
 	}
 	return nil
-}
-
-func (s *Server) notifySignatureRequested(ctx context.Context, q *gen.Queries, in gen.GetInspectionRow, contractorID int64) error {
-	users, err := q.ListContractorUsers(ctx, &contractorID)
-	if err != nil {
-		return err
-	}
-	ids := make([]int64, len(users))
-	for i, u := range users {
-		ids[i] = u.ID
-	}
-	s.notify(ctx, q, ids, note{
-		kind: notifySignatureRequested, link: "/inspections/" + idStr(in.ID),
-		params: map[string]string{"ref": in.WoRef, "stage": string(in.Stage)},
-	})
-	return nil
-}
-
-// canRemoteSign reports whether the work order's contractor can sign from
-// the portal (it has at least one active account).
-func (s *Server) canRemoteSign(ctx context.Context, wo gen.GetWorkOrderRow) (bool, error) {
-	if wo.ContractorID == nil {
-		return false, nil
-	}
-	users, err := s.q.ListContractorUsers(ctx, wo.ContractorID)
-	return len(users) > 0, err
 }
 
 // loadSignOff fills the sign-off parts of the inspection page.
@@ -122,16 +87,6 @@ func (s *Server) loadSignOff(ctx context.Context, d *views.InspectionData) error
 		return err
 	}
 	d.Signatures = sigs
-	req, err := s.q.GetLatestSignatureRequest(ctx, d.I.ID)
-	switch {
-	case err == nil:
-		d.Request = &req
-	case !errors.Is(err, pgx.ErrNoRows):
-		return err
-	}
-	if d.CanRemote, err = s.canRemoteSign(ctx, d.WO); err != nil {
-		return err
-	}
 	if u := appctx.User(ctx); u != nil {
 		d.HasSavedSig = u.SignatureKey != nil
 	}
@@ -139,208 +94,6 @@ func (s *Server) loadSignOff(ctx context.Context, d *views.InspectionData) error
 		d.Sign = views.SignForm{Values: map[string]string{}, Errors: map[string]string{}}
 	}
 	return nil
-}
-
-// ---------------------------------------------------------------- remote signing (contractor)
-
-// pendingRequestFor loads an inspection and its pending request for the
-// signed-in contractor user; it answers 404 for anyone else's.
-func (s *Server) pendingRequestFor(w http.ResponseWriter, r *http.Request) (gen.GetInspectionRow, gen.SignatureRequest, bool) {
-	ctx := r.Context()
-	id, ok := pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return gen.GetInspectionRow{}, gen.SignatureRequest{}, false
-	}
-	in, err := s.q.GetInspection(ctx, id)
-	if err != nil {
-		s.dbError(w, r, err)
-		return in, gen.SignatureRequest{}, false
-	}
-	wo, err := s.q.GetWorkOrder(ctx, in.WorkOrderID)
-	if err != nil || !canSeeContractor(ctx, wo.ContractorID) {
-		s.notFound(w, r)
-		return in, gen.SignatureRequest{}, false
-	}
-	req, err := s.q.GetPendingSignatureRequest(ctx, in.ID)
-	scope := appctx.ContractorScope(ctx)
-	if err != nil || scope == nil || req.ContractorID != *scope || in.Status != gen.InspectionStatusSubmitted {
-		s.flash(ctx, appctx.T(ctx, "لا يوجد طلب توقيع قائم على هذا الفحص"), "warn")
-		http.Redirect(w, r, "/inspections/"+idStr(id), http.StatusSeeOther)
-		return in, req, false
-	}
-	return in, req, true
-}
-
-// inspectionSign is the contractor's representative signing from the portal.
-func (s *Server) inspectionSign(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	in, req, ok := s.pendingRequestFor(w, r)
-	if !ok {
-		return
-	}
-	sp, errs := s.readSignature(ctx, r, "sig_rep", domain.SignContractorRep, appctx.User(ctx))
-	if len(errs) > 0 {
-		d, err := s.loadInspection(ctx, in.ID)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		d.Sign.Errors = errs
-		d.Sign.Values["sig_rep_method"] = r.PostFormValue("sig_rep_method")
-		d.Sign.Values["sig_rep_data"] = r.PostFormValue("sig_rep_data")
-		s.render(w, r, http.StatusUnprocessableEntity, views.InspectionPage(d))
-		return
-	}
-	var files []string
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		payload, err := inspectionPayload(ctx, q, in.ID)
-		if err != nil {
-			return err
-		}
-		target := sealTarget{WorkOrderID: in.WorkOrderID, InspectionID: &in.ID, Inspection: &payload}
-		if isig, err := q.GetActiveInspectionSignature(ctx, gen.GetActiveInspectionSignatureParams{InspectionID: &in.ID, Purpose: domain.SignInspector}); err == nil {
-			target.Countersigns = isig.ContentHash
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		sig, err := s.createSignature(ctx, q, r, sp, target, &files)
-		if err != nil {
-			return err
-		}
-		n, err := q.CloseSignatureRequest(ctx, gen.CloseSignatureRequestParams{
-			Status: "signed", SignatureID: &sig.ID, ClosedBy: currentUserID(ctx), ID: req.ID,
-		})
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return errRequestClosed
-		}
-		s.audit(ctx, q, "signature_request", req.ID, "signed", nil)
-		if req.RequestedBy != nil {
-			s.notify(ctx, q, []int64{*req.RequestedBy}, note{
-				kind: notifySignatureCompleted, link: "/inspections/" + idStr(in.ID),
-				params: map[string]string{"ref": in.WoRef, "stage": string(in.Stage), "name": sp.Name},
-			})
-		}
-		return nil
-	})
-	if err != nil {
-		s.dropFiles(ctx, files)
-		if errors.Is(err, errRequestClosed) || isUniqueViolation(err) {
-			s.flash(ctx, appctx.T(ctx, "تم التوقيع على هذا الفحص مسبقاً"), "warn")
-			http.Redirect(w, r, "/inspections/"+idStr(in.ID), http.StatusSeeOther)
-			return
-		}
-		s.serverError(w, r, err)
-		return
-	}
-	s.flash(ctx, appctx.T(ctx, "تم توقيع الفحص. شكراً لك."), "ok")
-	http.Redirect(w, r, "/inspections/"+idStr(in.ID), http.StatusSeeOther)
-}
-
-var errRequestClosed = errors.New("signature request already closed")
-
-// inspectionSignDecline records that the contractor declines to sign, with a reason.
-func (s *Server) inspectionSignDecline(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	in, req, ok := s.pendingRequestFor(w, r)
-	if !ok {
-		return
-	}
-	reason := strings.Join(strings.Fields(r.PostFormValue("decline_reason")), " ")
-	if n := len([]rune(reason)); n < 3 || n > 500 {
-		d, err := s.loadInspection(ctx, in.ID)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		d.Sign.Errors = map[string]string{"decline_reason": appctx.T(ctx, "اكتب سبب رفض التوقيع")}
-		d.Sign.Values["decline_reason"] = reason
-		s.render(w, r, http.StatusUnprocessableEntity, views.InspectionPage(d))
-		return
-	}
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		n, err := q.CloseSignatureRequest(ctx, gen.CloseSignatureRequestParams{
-			Status: "declined", DeclineReason: reason, ClosedBy: currentUserID(ctx), ID: req.ID,
-		})
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return errRequestClosed
-		}
-		s.audit(ctx, q, "signature_request", req.ID, "declined", map[string]any{"reason": reason})
-		if req.RequestedBy != nil {
-			s.notify(ctx, q, []int64{*req.RequestedBy}, note{
-				kind: notifySignatureDeclined, link: "/inspections/" + idStr(in.ID),
-				params: map[string]string{"ref": in.WoRef, "stage": string(in.Stage), "reason": reason},
-			})
-		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, errRequestClosed) {
-		s.serverError(w, r, err)
-		return
-	}
-	s.flash(ctx, appctx.T(ctx, "تم تسجيل رفض التوقيع وإبلاغ المدقق"), "")
-	http.Redirect(w, r, "/inspections/"+idStr(in.ID), http.StatusSeeOther)
-}
-
-// inspectionSignRequest asks the contractor again (staff), e.g. after a decline.
-func (s *Server) inspectionSignRequest(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	id, ok := pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
-	}
-	in, err := s.q.GetInspection(ctx, id)
-	if err != nil {
-		s.dbError(w, r, err)
-		return
-	}
-	wo, err := s.q.GetWorkOrder(ctx, in.WorkOrderID)
-	if err != nil {
-		s.dbError(w, r, err)
-		return
-	}
-	can, err := s.canRemoteSign(ctx, wo)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	if in.Status != gen.InspectionStatusSubmitted || !can {
-		s.badRequest(w, r, appctx.T(ctx, "لا يوجد حساب نشط لهذا المقاول في بوابة المقاولين"))
-		return
-	}
-	if _, err := s.q.GetActiveInspectionSignature(ctx, gen.GetActiveInspectionSignatureParams{InspectionID: &in.ID, Purpose: domain.SignContractorRep}); err == nil {
-		s.badRequest(w, r, appctx.T(ctx, "تم التوقيع على هذا الفحص مسبقاً"))
-		return
-	}
-	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
-		q := s.q.WithTx(tx)
-		req, err := q.CreateSignatureRequest(ctx, gen.CreateSignatureRequestParams{
-			InspectionID: in.ID, ContractorID: *wo.ContractorID, RequestedBy: currentUserID(ctx),
-		})
-		if err != nil {
-			return err
-		}
-		if err := q.SetRepAbsentReason(ctx, gen.SetRepAbsentReasonParams{ID: in.ID, RepAbsentReason: ""}); err != nil {
-			return err
-		}
-		s.audit(ctx, q, "signature_request", req.ID, "requested", nil)
-		return s.notifySignatureRequested(ctx, q, in, *wo.ContractorID)
-	})
-	if err != nil && !isUniqueViolation(err) {
-		s.serverError(w, r, err)
-		return
-	}
-	s.flash(ctx, appctx.T(ctx, "أُرسل طلب التوقيع إلى المقاول"), "ok")
-	http.Redirect(w, r, "/inspections/"+idStr(id), http.StatusSeeOther)
 }
 
 // ---------------------------------------------------------------- quality approval (admin)
@@ -454,10 +207,6 @@ func (s *Server) verifyCode(w http.ResponseWriter, r *http.Request) {
 	wo, err := s.q.GetWorkOrder(ctx, sig.WorkOrderID)
 	if err != nil {
 		s.serverError(w, r, err)
-		return
-	}
-	if !canSeeContractor(ctx, wo.ContractorID) {
-		notFound()
 		return
 	}
 	d := views.VerifyData{Code: code, WO: &wo}

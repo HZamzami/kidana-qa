@@ -46,8 +46,6 @@ type PrintInspection struct {
 	Photos         []gen.Attachment
 	Signatures     map[string]gen.Signature // active, by purpose: inspector, contractor_rep
 	RepAbsent      string                   // why the contractor's representative did not sign
-	RepRequest     string                   // latest remote-signing request state, if any
-	RepDeclined    string                   // the contractor's reason when declined
 }
 
 // WOPrintCard is one work order on its own A4 page.
@@ -644,10 +642,6 @@ func repNote(ctx context.Context, c WOPrintCard) string {
 		return ""
 	}
 	switch {
-	case in.RepRequest == "pending":
-		return t(ctx, "بانتظار توقيع المقاول")
-	case in.RepRequest == "declined":
-		return t(ctx, "رفض المقاول التوقيع: ") + in.RepDeclined
 	case in.RepAbsent != "":
 		return t(ctx, "لم يحضر: ") + in.RepAbsent
 	}
@@ -755,7 +749,7 @@ templ FindingsPrint(d FindingsPrintData) {
 											<span class="font-medium">{ f.Description }</span>
 											<span class="block text-ink-80"><span class="text-ink-60">{ t(ctx, "الإجراء:") } </span>{ f.CorrectiveAction }</span>
 										</td>
-										<td>{ orDash(ownerName(f.OwnerUserName, f.Owner)) }</td>
+										<td>{ orDash(f.Owner) }</td>
 										<td>
 											@printDate(f.DueDate)
 										</td>

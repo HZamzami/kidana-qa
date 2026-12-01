@@ -75,10 +75,10 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, u gen.Use
 	http.Redirect(w, r, homeFor(u), http.StatusSeeOther)
 }
 
-// homeFor is where a user starts after signing in: people who do the work
-// (inspectors, contractors) start at their tasks, managers at the dashboard.
+// homeFor is where a user starts after signing in: inspectors at their
+// tasks, managers and viewers at the dashboard.
 func homeFor(u gen.User) string {
-	if u.Role == gen.UserRoleInspector || u.Role == gen.UserRoleContractor {
+	if u.Role == gen.UserRoleInspector {
 		return "/my/tasks"
 	}
 	return "/"

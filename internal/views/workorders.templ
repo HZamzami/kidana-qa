@@ -415,9 +415,6 @@ func (d WOShowData) nextStep() domain.Step {
 		if f.Status != gen.FindingStatusClosed {
 			in.OpenFindings++
 		}
-		if f.Status == gen.FindingStatusResponded {
-			in.Responded++
-		}
 	}
 	for _, s := range d.Signatures {
 		if s.Purpose == domain.SignQualityApproval && s.RevokedAt == nil {
@@ -432,36 +429,15 @@ func (d WOShowData) nextStep() domain.Step {
 	return domain.NextStep(in)
 }
 
-// stepFor rewords the next step for people who can't take it: a contractor
-// is told what they must do (answer findings) or that nothing is needed from
-// them; a viewer sees who the step is waiting for.
+// stepFor rewords the next step for viewers, who can't take it: they see
+// who the step is waiting for.
 func (d WOShowData) stepFor(ctx context.Context) domain.Step {
 	st := d.nextStep()
 	if appctx.CanEdit(ctx) || st.Action == "" || st.Action == "approve" {
 		return st
 	}
-	if appctx.IsContractor(ctx) && d.firstOpenFinding() != 0 {
-		st.Title, st.Hint, st.HintArg, st.Action, st.Tone = "ردّ على الملاحظات المفتوحة", "اذكر ما تم وأرفق صورة بعد المعالجة، ثم يتحقق المدقق.", "", "respond", "warn"
-		return st
-	}
-	switch st.Action {
-	case "verify":
-		st.Title = "بانتظار تحقق المدقق من الرد"
-	default:
-		st.Title = "بانتظار فحص المدقق"
-	}
-	st.Hint, st.HintArg, st.Action = "لا يلزمك أي إجراء الآن.", "", ""
+	st.Title, st.Hint, st.HintArg, st.Action = "بانتظار فحص المدقق", "لا يلزمك أي إجراء الآن.", "", ""
 	return st
-}
-
-// firstOpenFinding is the first finding the contractor still has to answer.
-func (d WOShowData) firstOpenFinding() int64 {
-	for _, f := range d.Findings {
-		if f.Status == gen.FindingStatusOpen || f.Status == gen.FindingStatusInProgress {
-			return f.ID
-		}
-	}
-	return 0
 }
 
 func stepHint(ctx context.Context, st domain.Step) string {
@@ -471,15 +447,6 @@ func stepHint(ctx context.Context, st domain.Step) string {
 	return t(ctx, st.Hint)
 }
 
-// firstResponded is the first finding waiting for the inspector's check.
-func (d WOShowData) firstResponded() int64 {
-	for _, f := range d.Findings {
-		if f.Status == gen.FindingStatusResponded {
-			return f.ID
-		}
-	}
-	return 0
-}
 
 var progressSteps = []string{"أُنشئ", "أثناء التنفيذ", "بعد التنفيذ", "معتمد"}
 
@@ -541,12 +508,7 @@ templ nextStepCard(d WOShowData) {
 							<input type="hidden" name="stage" value="during"/>
 							<button type="submit" class="btn btn-gold btn-lg">{ t(ctx, "بدء فحص أثناء التنفيذ") }</button>
 						</form>
-					case "verify":
-						<a href={ u("/findings/%d/edit", d.firstResponded()) } class="btn btn-gold btn-lg">{ t(ctx, "تحقق الآن") }</a>
 				}
-			}
-			if st.Action == "respond" {
-				<a href={ u("/findings/%d/edit", d.firstOpenFinding()) } class="btn btn-gold btn-lg">{ t(ctx, "الرد على الملاحظة") }</a>
 			}
 			if st.Action == "approve" && d.CanApprove {
 				<a href="#approval" class="btn btn-gold btn-lg">{ t(ctx, "اعتماد أمر العمل") }</a>
@@ -705,9 +667,7 @@ templ WorkOrderShow(d WOShowData) {
 				}
 			</section>
 			<section class="lg:col-span-2 space-y-5">
-				if !appctx.IsContractor(ctx) {
-					@assignmentsCard(d)
-				}
+				@assignmentsCard(d)
 				@approvalCard(d)
 				<div>
 					<div class="flex items-center gap-2 mb-3">
@@ -716,14 +676,12 @@ templ WorkOrderShow(d WOShowData) {
 					@FindingsCards(d.Findings, d.Today)
 				</div>
 				@IncidentsCard(d.WO.ID, d.Incidents)
-				if !appctx.IsContractor(ctx) {
-					<details class="card p-4">
-						<summary class="font-semibold text-sm cursor-pointer">{ t(ctx, "السجل") } <span class="text-ink-60 font-normal num">{ itoa(len(d.History)) }</span></summary>
-						<div class="mt-3">
-							@HistoryList(d.History, true)
-						</div>
-					</details>
-				}
+				<details class="card p-4">
+					<summary class="font-semibold text-sm cursor-pointer">{ t(ctx, "السجل") } <span class="text-ink-60 font-normal num">{ itoa(len(d.History)) }</span></summary>
+					<div class="mt-3">
+						@HistoryList(d.History, true)
+					</div>
+				</details>
 			</section>
 		</div>
 	}
@@ -852,23 +810,10 @@ templ FindingsCards(items []gen.ListFindingsByWorkOrderRow, today string) {
 					if f.ResponseNote != "" && f.Status != gen.FindingStatusClosed {
 						<p class="mt-2 rounded-md bg-sky-15 px-2.5 py-1.5 text-sm"><span class="text-ink-60">{ t(ctx, "رد المقاول: ") }</span>{ f.ResponseNote }</p>
 					}
-					if f.RejectionNote != "" && f.Status == gen.FindingStatusOpen {
-						<p class="mt-2 rounded-md bg-fail-10 px-2.5 py-1.5 text-sm text-fail">{ t(ctx, "لم يُقبل الرد: ") + f.RejectionNote }</p>
-					}
 					if appctx.CanEdit(ctx) {
 						<div class="mt-3 flex gap-2">
 							<a href={ u("/findings/%d/edit", f.ID) } class="btn btn-outline btn-sm">
-								if f.Status == gen.FindingStatusResponded {
-									{ t(ctx, "تحقق من الرد") }
-								} else {
-									{ tern(f.Status == gen.FindingStatusClosed, t(ctx, "عرض"), t(ctx, "تحديث / إغلاق")) }
-								}
-							</a>
-						</div>
-					} else if appctx.IsContractor(ctx) {
-						<div class="mt-3 flex gap-2">
-							<a href={ u("/findings/%d/edit", f.ID) } class={ "btn py-1 text-xs", templ.KV("btn-primary", f.Status == gen.FindingStatusOpen || f.Status == gen.FindingStatusInProgress), templ.KV("btn-outline", f.Status != gen.FindingStatusOpen && f.Status != gen.FindingStatusInProgress) }>
-								{ tern(f.Status == gen.FindingStatusOpen || f.Status == gen.FindingStatusInProgress, t(ctx, "الرد على الملاحظة"), t(ctx, "عرض")) }
+								{ tern(f.Status == gen.FindingStatusClosed, t(ctx, "عرض"), t(ctx, "تحديث / إغلاق")) }
 							</a>
 						</div>
 					}

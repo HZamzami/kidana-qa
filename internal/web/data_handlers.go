@@ -429,9 +429,6 @@ func (s *Server) importWorkOrders(ctx context.Context, res *excel.Result, out *v
 			if err := s.linkAsset(ctx, q, wo); err != nil {
 				return err
 			}
-			if err := s.sampleNewWorkOrder(ctx, q, wo); err != nil {
-				return err
-			}
 			out.Created++
 		}
 		if len(lr.created) > 0 {

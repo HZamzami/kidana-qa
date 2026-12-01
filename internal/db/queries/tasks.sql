@@ -42,15 +42,12 @@ JOIN work_orders w ON w.id = a.work_order_id
 JOIN sites s ON s.id = w.site_id
 LEFT JOIN contractors c ON c.id = w.contractor_id
 WHERE a.status = 'open'
-  AND ((sqlc.narg(assignee_id)::bigint IS NULL AND a.assignee_id IS NULL) OR a.assignee_id = sqlc.narg(assignee_id))
+  AND a.assignee_id = sqlc.arg(assignee_id)
 ORDER BY a.due_date NULLS LAST, w.priority DESC, a.created_at
 LIMIT 200;
 
 -- name: CountOpenAssignments :one
 SELECT count(*)::int FROM inspection_assignments WHERE status = 'open' AND assignee_id = $1;
-
--- name: ClaimAssignment :execrows
-UPDATE inspection_assignments SET assignee_id = $2 WHERE id = $1 AND status = 'open' AND assignee_id IS NULL;
 
 -- name: ReassignAssignment :exec
 UPDATE inspection_assignments SET assignee_id = $2, due_date = $3 WHERE id = $1 AND status = 'open';
@@ -66,22 +63,6 @@ WHERE work_order_id = $1 AND stage = $2 AND status = 'open';
 -- Inspectors and admins who can take an assignment.
 -- name: ListAssignableUsers :many
 SELECT id, name, name AS label FROM users WHERE active AND role IN ('admin', 'inspector') ORDER BY name;
-
--- ---------------------------------------------------------------- sampling
--- name: ListSamplingRules :many
-SELECT * FROM sampling_rules ORDER BY stage, wo_type NULLS LAST, priority NULLS LAST, id;
-
--- name: ListActiveSamplingRules :many
-SELECT * FROM sampling_rules WHERE active;
-
--- name: CreateSamplingRule :exec
-INSERT INTO sampling_rules (stage, wo_type, priority, percent) VALUES ($1, $2, $3, $4);
-
--- name: UpdateSamplingRule :exec
-UPDATE sampling_rules SET percent = $2, active = $3 WHERE id = $1;
-
--- name: DeleteSamplingRule :exec
-DELETE FROM sampling_rules WHERE id = $1;
 
 -- ---------------------------------------------------------------- reminders
 -- Open findings due within the next days (inclusive) or already overdue.

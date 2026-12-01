@@ -621,7 +621,7 @@ with sync_playwright() as p:
     @step("new screens: tasks, notifications, assets, scorecards, search, settings")
     def s_new_screens():
         for name, path in [("tasks", "/my/tasks"), ("notifications", "/notifications"), ("assets", "/assets"),
-                           ("contractors", "/contractors"), ("search", "/search?q=DEMO"), ("admin-sampling", "/admin/sampling"),
+                           ("contractors", "/contractors"), ("search", "/search?q=DEMO"),
                            ("admin-sla", "/admin/sla"), ("admin-audit", "/admin/audit"), ("admin-api", "/admin/api"),
                            ("account-security", "/account/security")]:
             page.goto(BASE + path); page.wait_for_load_state("networkidle"); shot(page, name, full=False)
@@ -631,40 +631,6 @@ with sync_playwright() as p:
         pp.goto(BASE + "/my/tasks"); shot(pp, "phone-tasks", full=False)
         pp.locator("nav button:has-text('المزيد')").click(); pp.wait_for_timeout(300); shot(pp, "phone-more-menu", full=False)
     s_new_screens()
-
-    @step("contractor: own findings, respond with photo")
-    def s_contractor():
-        # make a contractor user for the demo work order's contractor via the admin UI
-        page.goto(BASE + "/admin/lookups/contractors")
-        page.fill("#f_name", f"مقاول {TAG}"); page.locator("main form button:has-text('إضافة')").first.click(); page.wait_for_load_state("networkidle")
-        page.goto(BASE + "/admin/users")
-        page.fill("#f_name", "ممثل مقاول"); page.fill("#f_email", f"con{TAG}@kidana.local"); page.select_option("#f_role", "contractor")
-        page.select_option("#f_contractor_id", label=f"مقاول {TAG}"); page.fill("#f_password", "contractor-pass-1")
-        page.click("main form button:has-text('إضافة مستخدم')"); page.wait_for_load_state("networkidle")
-        cctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ar-SA")
-        cp = login(cctx, f"con{TAG}@kidana.local", "contractor-pass-1", "contractor")
-        assert "/my/tasks" in cp.url, "contractor lands on tasks"
-        shot(cp, "contractor-tasks", full=False)
-        cp.goto(BASE + "/data"); assert "403" in cp.content() or cp.locator("text=403").count(), "contractor blocked from data"
-        cp.goto(BASE + "/work-orders"); shot(cp, "contractor-work-orders", full=False)
-        cctx.close()
-        # A seeded contractor with an inspection waiting for their signature signs it.
-        sctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="ar-SA", has_touch=True)
-        for i in range(1, 7):
-            sp = login(sctx, f"contractor{i}@demo.kidana.local", "demo-password", "contractor-sign")
-            if sp.locator("a:has-text('مراجعة وتوقيع')").count():
-                shot(sp, "contractor-tasks-to-sign", full=False)
-                sp.locator("a:has-text('مراجعة وتوقيع')").first.click(); sp.wait_for_load_state("networkidle")
-                shot(sp, "contractor-sign-card")
-                draw(sp, sp.locator("#sign canvas"))
-                sp.check("input[name=sig_rep_consent]")
-                sp.locator("#sign button:has-text('توقيع')").first.click(); sp.wait_for_load_state("networkidle")
-                assert "تم توقيع الفحص" in sp.content(), "contractor signed"
-                shot(sp, "contractor-signed")
-                break
-            sp.close(); sctx.clear_cookies()
-        sctx.close()
-    s_contractor()
 
     @step("2FA: enable with a code from the secret")
     def s_2fa():

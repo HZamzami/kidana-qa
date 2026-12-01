@@ -104,8 +104,6 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) routes(mux *http.ServeMux) {
 	edit := s.requireRole(gen.UserRoleAdmin, gen.UserRoleInspector)
-	staff := s.requireRole(gen.UserRoleAdmin, gen.UserRoleInspector, gen.UserRoleViewer) // not contractors
-	contractor := s.requireRole(gen.UserRoleContractor)
 	admin := s.requireRole(gen.UserRoleAdmin)
 
 	mux.HandleFunc("POST /logout", s.logout)
@@ -150,7 +148,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// assets (QR labels open /a/{code})
 	mux.HandleFunc("GET /assets", s.assetsList)
-	mux.HandleFunc("GET /assets/labels", staff(s.assetLabels))
+	mux.HandleFunc("GET /assets/labels", s.assetLabels)
 	mux.HandleFunc("GET /assets/{id}", s.assetShow)
 	mux.HandleFunc("POST /assets/{id}", edit(s.assetUpdate))
 	mux.HandleFunc("GET /assets/{id}/qr.png", s.assetQR)
@@ -158,7 +156,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// tasks, assignments and notifications
 	mux.HandleFunc("GET /my/tasks", s.tasksPage)
-	mux.HandleFunc("POST /assignments/{id}/claim", edit(s.assignmentClaim))
 	mux.HandleFunc("POST /assignments/{id}", edit(s.assignmentUpdate))
 	mux.HandleFunc("POST /assignments/{id}/cancel", edit(s.assignmentCancel))
 	mux.HandleFunc("GET /notifications", s.notificationsPage)
@@ -179,9 +176,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /inspections/{id}/submit", edit(s.inspectionSubmit))
 	mux.HandleFunc("POST /inspections/{id}/delete", edit(s.inspectionDelete))
 	mux.HandleFunc("POST /inspections/{id}/reopen", admin(s.inspectionReopen))
-	mux.HandleFunc("POST /inspections/{id}/sign", contractor(s.inspectionSign))
-	mux.HandleFunc("POST /inspections/{id}/sign/decline", contractor(s.inspectionSignDecline))
-	mux.HandleFunc("POST /inspections/{id}/sign/request", edit(s.inspectionSignRequest))
 
 	// Signatures: images and verification by printed code.
 	mux.HandleFunc("GET /signatures/{id}/image", s.signatureImage)
@@ -193,8 +187,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /findings/export.xlsx", s.findingsExport)
 	mux.HandleFunc("GET /findings/print", s.findingsPrint)
 	mux.HandleFunc("POST /findings/bulk", edit(s.findingsBulk))
-	mux.HandleFunc("POST /findings/{id}/respond", contractor(s.findingRespond))
-	mux.HandleFunc("POST /findings/{id}/reject", edit(s.findingReject))
 	mux.HandleFunc("POST /findings/{id}/photos", edit(s.findingPhotoUpload))
 	mux.HandleFunc("GET /findings/{id}/edit", s.findingEdit)
 	mux.HandleFunc("POST /findings/{id}", edit(s.findingUpdate))
@@ -223,9 +215,9 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /attachments/{id}/delete", edit(s.attachmentDelete))
 
 	// reports & data
-	mux.HandleFunc("GET /reports/print", staff(s.reportPrint))
-	mux.HandleFunc("GET /reports/export.xlsx", staff(s.exportExcel))
-	mux.HandleFunc("GET /data", staff(s.dataPage))
+	mux.HandleFunc("GET /reports/print", s.reportPrint)
+	mux.HandleFunc("GET /reports/export.xlsx", s.exportExcel)
+	mux.HandleFunc("GET /data", s.dataPage)
 	mux.HandleFunc("GET /data/work-orders-template.xlsx", edit(s.workOrderTemplate))
 	mux.HandleFunc("POST /data/import", edit(s.importExcel))
 
@@ -246,9 +238,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/api/{id}/revoke", admin(s.apiTokenRevoke))
 	mux.HandleFunc("GET /admin/sla", admin(s.slaPage))
 	mux.HandleFunc("POST /admin/sla", admin(s.slaSave))
-	mux.HandleFunc("GET /admin/sampling", admin(s.samplingPage))
-	mux.HandleFunc("POST /admin/sampling", admin(s.samplingCreate))
-	mux.HandleFunc("POST /admin/sampling/{id}", admin(s.samplingUpdate))
 	mux.HandleFunc("GET /admin/checklists", admin(s.checklistsList))
 	mux.HandleFunc("GET /admin/checklists/new", admin(s.checklistNew))
 	mux.HandleFunc("GET /admin/checklists/{id}", admin(s.checklistShow))

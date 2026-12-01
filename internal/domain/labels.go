@@ -44,7 +44,9 @@ var SeverityLabels = map[string]string{
 	"critical": "حرجة",
 }
 
-var RoleOrder = []string{"admin", "inspector", "viewer", "contractor"}
+// RoleOrder lists the roles an admin can give. "contractor" remains in
+// RoleLabels only to name old accounts; contractors work in Maximo.
+var RoleOrder = []string{"admin", "inspector", "viewer"}
 
 var RoleLabels = map[string]string{
 	"admin":      "مدير النظام",

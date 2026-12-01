@@ -75,9 +75,6 @@ func woFilter(r *http.Request) gen.CountWorkOrdersParams {
 	if v := q.Get("sla"); v == domain.SLABreached || v == domain.SLAAtRisk {
 		f.Sla = &v
 	}
-	if scope := appctx.ContractorScope(r.Context()); scope != nil {
-		f.ContractorID = scope // contractor users see only their own work orders
-	}
 	return f
 }
 
@@ -248,9 +245,6 @@ func (s *Server) workOrderCreate(w http.ResponseWriter, r *http.Request) {
 	if err := s.linkAsset(ctx, s.q, wo); err != nil {
 		s.log.Warn("link asset", "work_order", wo.ID, "err", err)
 	}
-	if err := s.sampleNewWorkOrder(ctx, s.q, wo); err != nil {
-		s.log.Warn("sampling", "work_order", wo.ID, "err", err)
-	}
 	s.flash(ctx, appctx.T(ctx, "تم إنشاء أمر العمل ")+wo.Ref, "ok")
 	if r.PostFormValue("next") == "new" {
 		// "save and add another": keep type, site, system, asset group and contractor
@@ -276,10 +270,6 @@ func (s *Server) renderWorkOrderShow(w http.ResponseWriter, r *http.Request, id 
 	wo, err := s.q.GetWorkOrder(ctx, id)
 	if err != nil {
 		s.dbError(w, r, err)
-		return
-	}
-	if !canSeeContractor(ctx, wo.ContractorID) {
-		s.notFound(w, r)
 		return
 	}
 	ins, err := s.q.ListInspectionsByWorkOrder(ctx, id)
@@ -323,15 +313,13 @@ func (s *Server) renderWorkOrderShow(w http.ResponseWriter, r *http.Request, id 
 		d.CanApprove = canApprove(p)
 		d.HasSavedSig = appctx.User(ctx).SignatureKey != nil
 	}
-	if !appctx.IsContractor(ctx) {
-		hist, err := s.q.ListWorkOrderHistory(ctx, id)
-		if err != nil {
-			s.serverError(w, r, err)
-			return
-		}
-		for _, h := range hist {
-			d.History = append(d.History, views.HistoryEntry{Entity: h.Entity, EntityID: h.EntityID, Action: h.Action, User: h.UserName, Details: h.Details, At: h.CreatedAt})
-		}
+	hist, err := s.q.ListWorkOrderHistory(ctx, id)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	for _, h := range hist {
+		d.History = append(d.History, views.HistoryEntry{Entity: h.Entity, EntityID: h.EntityID, Action: h.Action, User: h.UserName, Details: h.Details, At: h.CreatedAt})
 	}
 	if appctx.CanEdit(ctx) {
 		if d.Assignees, err = s.assignees(r); err != nil {

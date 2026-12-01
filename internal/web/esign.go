@@ -356,8 +356,8 @@ func canApprove(p domain.ApprovalPayload) bool {
 	return p.Status == string(gen.WoStatusAccepted) && p.AfterInspectionID != 0 && p.AfterPassed && p.OpenFindings == 0
 }
 
-// revokeInspectionSignatures withdraws an inspection's signatures and any
-// pending remote request (e.g. when it is reopened for correction).
+// revokeInspectionSignatures withdraws an inspection's signatures
+// (e.g. when it is reopened for correction).
 func (s *Server) revokeInspectionSignatures(ctx context.Context, q *gen.Queries, inspID int64, reason string) error {
 	ids, err := q.RevokeInspectionSignatures(ctx, gen.RevokeInspectionSignaturesParams{
 		RevokedBy: currentUserID(ctx), Reason: reason, InspectionID: &inspID,
@@ -368,7 +368,7 @@ func (s *Server) revokeInspectionSignatures(ctx context.Context, q *gen.Queries,
 	for _, id := range ids {
 		s.audit(ctx, q, "signature", id, "revoked", map[string]any{"reason": reason})
 	}
-	return q.CancelSignatureRequests(ctx, gen.CancelSignatureRequestsParams{ClosedBy: currentUserID(ctx), InspectionID: inspID})
+	return nil
 }
 
 // revokeApproval withdraws a work order's quality approval.
@@ -445,13 +445,6 @@ func (s *Server) signatureImage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.dbError(w, r, err)
 		return
-	}
-	if appctx.IsContractor(ctx) {
-		wo, err := s.q.GetWorkOrder(ctx, sig.WorkOrderID)
-		if err != nil || !canSeeContractor(ctx, wo.ContractorID) {
-			s.notFound(w, r)
-			return
-		}
 	}
 	f, err := s.store.Open(ctx, sig.ImageKey)
 	if err != nil {

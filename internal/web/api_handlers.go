@@ -262,9 +262,6 @@ func (s *Server) apiPutWorkOrder(w http.ResponseWriter, r *http.Request) {
 		action := "updated"
 		if created {
 			action = "created"
-			if err := s.sampleNewWorkOrder(ctx, q, wo); err != nil {
-				return err
-			}
 		}
 		token, _ := ctx.Value(apiTokenKey{}).(string)
 		s.audit(ctx, q, "work_order", wo.ID, action, map[string]any{"via": "api", "token": token})

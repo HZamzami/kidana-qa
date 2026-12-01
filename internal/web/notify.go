@@ -10,26 +10,17 @@ import (
 	"github.com/HZamzami/kidana-quality/internal/appctx"
 	"github.com/HZamzami/kidana-quality/internal/dates"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
-	"github.com/HZamzami/kidana-quality/internal/domain"
 )
 
 // Notification kinds. Each has a message template in views.NotificationText,
 // rendered in the reader's language when shown.
 const (
-	notifyFindingRaised    = "finding_raised"
-	notifyFindingResponded = "finding_responded"
-	notifyFindingVerified  = "finding_verified"
-	notifyFindingRejected  = "finding_rejected"
-	notifyFindingDueSoon   = "finding_due_soon"
-	notifyFindingOverdue   = "finding_overdue"
-	notifyAssigned         = "assigned"
-	notifyReinspection     = "reinspection"
-	notifyResetRequest     = "reset_request"
-	notifyReportReady      = "report_ready"
-
-	notifySignatureRequested = "signature_requested"
-	notifySignatureCompleted = "signature_completed"
-	notifySignatureDeclined  = "signature_declined"
+	notifyFindingDueSoon = "finding_due_soon"
+	notifyFindingOverdue = "finding_overdue"
+	notifyAssigned       = "assigned"
+	notifyReinspection   = "reinspection"
+	notifyResetRequest   = "reset_request"
+	notifyReportReady    = "report_ready"
 )
 
 // note is one notification to send to several users.
@@ -137,39 +128,6 @@ func (s *Server) afterInspectionSubmitted(ctx context.Context, q *gen.Queries, i
 	})
 }
 
-// sampleNewWorkOrder books the inspections the sampling rules pick for a new
-// work order. They go to the pool for any inspector to claim.
-func (s *Server) sampleNewWorkOrder(ctx context.Context, q *gen.Queries, wo gen.WorkOrder) error {
-	rows, err := q.ListActiveSamplingRules(ctx)
-	if err != nil {
-		return err
-	}
-	rules := make([]domain.SamplingRule, len(rows))
-	for i, r := range rows {
-		rules[i] = domain.SamplingRule{Stage: domain.Stage(r.Stage), Percent: int(r.Percent)}
-		if r.WoType != nil {
-			rules[i].Type = string(*r.WoType)
-		}
-		if r.Priority != nil {
-			rules[i].Priority = string(*r.Priority)
-		}
-	}
-	for _, stage := range domain.SampleStages(rules, wo.Ref, string(wo.Type), string(wo.Priority)) {
-		due := wo.PlannedDate
-		if stage == domain.StageAfter && wo.ActualDate != nil {
-			d := wo.ActualDate.AddDate(0, 0, 2)
-			due = &d
-		}
-		if _, err := q.CreateAssignment(ctx, gen.CreateAssignmentParams{
-			WorkOrderID: wo.ID, Stage: gen.InspectionStage(stage), DueDate: due,
-			Reason: gen.AssignmentReasonSampling, CreatedBy: currentUserID(ctx),
-		}); err != nil && !isNoRows(err) {
-			return err
-		}
-	}
-	return nil
-}
-
 // RunScheduler sends reminders every hour until ctx ends: findings due within
 // two days, and overdue findings once a week. Dedupe keys make reruns safe.
 func (s *Server) RunScheduler(ctx context.Context) {
@@ -195,7 +153,7 @@ func (s *Server) runReminders(ctx context.Context) {
 	}
 	_, week := today.ISOWeek()
 	for _, f := range rows {
-		users := s.findingAudience(ctx, f.CreatedBy, f.ContractorID)
+		users := findingAudience(f.CreatedBy)
 		n := note{
 			link:   "/work-orders/" + idStr(f.WorkOrderID),
 			params: map[string]string{"ref": f.Ref, "due": dates.DMY(*f.DueDate), "desc": clip(f.Description, 80)},
@@ -210,14 +168,12 @@ func (s *Server) runReminders(ctx context.Context) {
 	s.runScheduledReports(ctx)
 }
 
-// findingAudience is who follows a finding: the inspector who raised it and
-// the contractor's users.
-func (s *Server) findingAudience(ctx context.Context, createdBy, contractorID *int64) []int64 {
-	var ids []int64
-	if createdBy != nil {
-		ids = append(ids, *createdBy)
+// findingAudience is who follows a finding: the inspector who raised it.
+func findingAudience(createdBy *int64) []int64 {
+	if createdBy == nil {
+		return nil
 	}
-	return append(ids, s.contractorUserIDs(ctx, contractorID)...)
+	return []int64{*createdBy}
 }
 
 func clip(s string, n int) string {
@@ -226,23 +182,6 @@ func clip(s string, n int) string {
 		return s
 	}
 	return string(r[:n-1]) + "…"
-}
-
-// contractorUserIDs lists the active users who belong to a contractor.
-func (s *Server) contractorUserIDs(ctx context.Context, contractorID *int64) []int64 {
-	if contractorID == nil {
-		return nil
-	}
-	users, err := s.q.ListContractorUsers(ctx, contractorID)
-	if err != nil {
-		s.log.Warn("contractor users", "err", err)
-		return nil
-	}
-	ids := make([]int64, len(users))
-	for i, u := range users {
-		ids[i] = u.ID
-	}
-	return ids
 }
 
 // runScheduledReports books last month's report once and tells admins.

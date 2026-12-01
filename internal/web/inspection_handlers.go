@@ -111,9 +111,6 @@ func (s *Server) loadInspection(ctx context.Context, id int64) (views.Inspection
 	if err != nil {
 		return d, err
 	}
-	if !canSeeContractor(ctx, wo.ContractorID) {
-		return d, pgx.ErrNoRows // another contractor's: answer as not found
-	}
 	items, err := s.q.ListInspectionItems(ctx, id)
 	if err != nil {
 		return d, err
@@ -361,10 +358,6 @@ func (s *Server) inspectionFindingCreate(w http.ResponseWriter, r *http.Request)
 				return err
 			}
 			s.audit(ctx, q, "finding", fd.ID, "created", map[string]any{"inspection": in.ID, "repeat_of": repeatOf})
-			s.notify(ctx, q, s.contractorUserIDs(ctx, wo.ContractorID), note{
-				kind: notifyFindingRaised, link: "/findings/" + idStr(fd.ID) + "/edit", dedupe: "raised:" + idStr(fd.ID),
-				params: map[string]string{"ref": wo.Ref, "desc": clip(desc, 80)},
-			})
 			return s.refreshWorkOrderStatus(ctx, q, in.WorkOrderID)
 		})
 		if err != nil {
@@ -501,7 +494,7 @@ func (s *Server) inspectionSubmit(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		s.audit(ctx, q, "inspection", in.ID, "submitted", map[string]any{"score": score, "passed": passed})
-		if err := s.signSubmitted(ctx, q, r, in, d.WO, sign, &files); err != nil {
+		if err := s.signSubmitted(ctx, q, r, in, sign, &files); err != nil {
 			return err
 		}
 		// A re-inspection is due when the latest finding should be fixed.
@@ -619,10 +612,6 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 		s.dbError(w, r, err)
 		return
 	}
-	if appctx.IsContractor(ctx) && !s.attachmentVisible(ctx, a) {
-		s.notFound(w, r)
-		return
-	}
 	f, err := s.store.Open(ctx, a.StorageKey)
 	if err != nil {
 		s.notFound(w, r)
@@ -667,34 +656,4 @@ func (s *Server) attachmentDelete(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.Delete(ctx, a.StorageKey)
 	s.audit(ctx, s.q, "attachment", id, "deleted", map[string]any{"inspection": in.ID})
 	s.renderPhotoStrip(w, r, in.ID, a.CriterionID)
-}
-
-// attachmentVisible checks a contractor user may see an attachment: it must
-// belong to one of their contractor's work orders.
-func (s *Server) attachmentVisible(ctx context.Context, a gen.Attachment) bool {
-	var woID int64
-	switch {
-	case a.InspectionID != nil:
-		in, err := s.q.GetInspection(ctx, *a.InspectionID)
-		if err != nil {
-			return false
-		}
-		woID = in.WorkOrderID
-	case a.FindingID != nil:
-		f, err := s.q.GetFinding(ctx, *a.FindingID)
-		if err != nil {
-			return false
-		}
-		woID = f.WorkOrderID
-	case a.IncidentID != nil:
-		n, err := s.q.GetIncident(ctx, *a.IncidentID)
-		if err != nil {
-			return false
-		}
-		woID = n.WorkOrderID
-	default:
-		return false
-	}
-	wo, err := s.q.GetWorkOrder(ctx, woID)
-	return err == nil && canSeeContractor(ctx, wo.ContractorID)
 }

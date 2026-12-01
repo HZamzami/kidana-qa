@@ -353,7 +353,7 @@ templ VerifyPage(d VerifyData) {
 									@CoordLink(*p)
 								}
 							}
-							if !appctx.IsContractor(ctx) && c.Sig.Ip != "" {
+							if c.Sig.Ip != "" {
 								@Fact(t(ctx, "عنوان IP")) {
 									<span class="num" dir="ltr">{ c.Sig.Ip }</span>
 								}
@@ -373,7 +373,7 @@ templ VerifyPage(d VerifyData) {
 								<div><dt class="text-ink-60">{ t(ctx, "بصمة المحتوى (SHA-256)") }</dt><dd class="num break-all" dir="ltr">{ c.Sig.ContentHash }</dd></div>
 								<div><dt class="text-ink-60">{ t(ctx, "بصمة صورة التوقيع (SHA-256)") }</dt><dd class="num break-all" dir="ltr">{ c.Sig.ImageSha256 }</dd></div>
 								<div><dt class="text-ink-60">{ t(ctx, "إصدار نص الإقرار") }</dt><dd class="num" dir="ltr">{ c.Sig.ConsentVersion }</dd></div>
-								if !appctx.IsContractor(ctx) && c.Sig.UserAgent != "" {
+								if c.Sig.UserAgent != "" {
 									<div><dt class="text-ink-60">{ t(ctx, "الجهاز والمتصفح") }</dt><dd class="break-all" dir="ltr">{ c.Sig.UserAgent }</dd></div>
 								}
 							</dl>

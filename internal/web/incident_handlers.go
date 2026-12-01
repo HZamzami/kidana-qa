@@ -233,10 +233,6 @@ func (s *Server) loadIncident(w http.ResponseWriter, r *http.Request) (gen.GetIn
 		s.dbError(w, r, err)
 		return n, false
 	}
-	if !canSeeContractor(r.Context(), n.WoContractorID) {
-		s.notFound(w, r)
-		return n, false
-	}
 	return n, true
 }
 
@@ -496,10 +492,6 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		s.audit(ctx, q, "finding", fd.ID, "created", map[string]any{"incident": n.Ref})
-		s.notify(ctx, q, s.contractorUserIDs(ctx, n.WoContractorID), note{
-			kind: notifyFindingRaised, link: "/findings/" + idStr(fd.ID) + "/edit", dedupe: "raised:" + idStr(fd.ID),
-			params: map[string]string{"ref": n.WoRef, "desc": clip(act.Description, 80)},
-		})
 		if n.Status == gen.IncidentStatusOpen {
 			if err := q.SetIncidentInvestigation(ctx, gen.SetIncidentInvestigationParams{
 				ID: n.ID, Status: gen.IncidentStatusInvestigating, RootCauseCategory: n.RootCauseCategory,
@@ -628,9 +620,6 @@ func incidentsFilter(r *http.Request) gen.ListIncidentsParams {
 		SiteID: queryID(r, "site"), ContractorID: queryID(r, "contractor"), Q: queryStr(r, "q"),
 		FromDate: queryDate(r, "from"), ToDate: queryDate(r, "to"),
 	}
-	if scope := appctx.ContractorScope(r.Context()); scope != nil {
-		p.ContractorID = scope
-	}
 	if k := gen.IncidentKind(q.Get("kind")); k.Valid() {
 		p.Kind = &k
 	}
@@ -657,8 +646,6 @@ func (s *Server) incidentsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := views.IncidentsListData{Rows: rows, Query: r.URL.Query(), Sites: lk.Sites}
-	if !appctx.IsContractor(ctx) {
-		d.Contractors = lk.Contractors
-	}
+	d.Contractors = lk.Contractors
 	s.render(w, r, http.StatusOK, views.IncidentsPage(d))
 }

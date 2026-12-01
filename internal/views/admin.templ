@@ -13,7 +13,7 @@ import (
 templ adminNav(active string) {
 	<nav class="mb-5 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 border-b border-ink-10" aria-label={ t(ctx, "أقسام الإعدادات") }>
 		<a href="/admin" class="whitespace-nowrap rounded-full px-3 py-2 text-sm text-ink-80 hover:bg-ink-5 inline-flex items-center gap-1">{ backArrow(ctx) } { t(ctx, "كل الإعدادات") }</a>
-		for _, it := range []Option{{"/admin/checklists", t(ctx, "قوائم الفحص")}, {"/admin/lookups/sites", t(ctx, "المواقع")}, {"/admin/lookups/systems", t(ctx, "المنظومات")}, {"/admin/lookups/asset-groups", t(ctx, "مجموعات الأصول")}, {"/admin/lookups/contractors", t(ctx, "المقاولون")}, {"/admin/users", t(ctx, "المستخدمون")}, {"/admin/sampling", t(ctx, "الاختيار التلقائي للفحوصات")}, {"/admin/sla", t(ctx, "مدة المعالجة والتقييم")}, {"/admin/audit", t(ctx, "سجل التغييرات")}, {"/admin/api", t(ctx, "الربط مع الأنظمة")}} {
+		for _, it := range []Option{{"/admin/checklists", t(ctx, "قوائم الفحص")}, {"/admin/lookups/sites", t(ctx, "المواقع")}, {"/admin/lookups/systems", t(ctx, "المنظومات")}, {"/admin/lookups/asset-groups", t(ctx, "مجموعات الأصول")}, {"/admin/lookups/contractors", t(ctx, "المقاولون")}, {"/admin/users", t(ctx, "المستخدمون")}, {"/admin/sla", t(ctx, "مدة المعالجة والتقييم")}, {"/admin/audit", t(ctx, "سجل التغييرات")}, {"/admin/api", t(ctx, "الربط مع الأنظمة")}} {
 			<a
 				href={ templ.URL(it.Value) }
 				class={ "whitespace-nowrap rounded-full px-3 py-2 text-sm min-h-10 inline-flex items-center",
@@ -37,7 +37,6 @@ templ AdminHome() {
 			@adminCard("/admin/lookups/asset-groups", t(ctx, "مجموعات الأصول"), t(ctx, "المبردات، المضخات، لوحات التوزيع…"))
 			@adminCard("/admin/lookups/contractors", t(ctx, "المقاولون"), t(ctx, "الجهات المنفذة وبيانات التواصل."))
 			@adminCard("/admin/users", t(ctx, "المستخدمون"), t(ctx, "الحسابات والصلاحيات: مدير، مدقق، مشاهد، مقاول."))
-			@adminCard("/admin/sampling", t(ctx, "الاختيار التلقائي للفحوصات"), t(ctx, "أي أوامر العمل الجديدة يُسند لها فحص تلقائياً، حسب النوع والأولوية."))
 			@adminCard("/admin/sla", t(ctx, "مدة المعالجة والتقييم"), t(ctx, "الأيام المستهدفة لحل أوامر العمل وإغلاق الملاحظات، وأوزان تقييم المقاولين."))
 			@adminCard("/admin/audit", t(ctx, "سجل التغييرات"), t(ctx, "من غيّر ماذا ومتى في كل أوامر العمل والفحوصات والإعدادات."))
 			@adminCard("/admin/api", t(ctx, "الربط مع الأنظمة"), t(ctx, "مفاتيح API لمزامنة أوامر العمل مع نظام إدارة الصيانة دون Excel."))

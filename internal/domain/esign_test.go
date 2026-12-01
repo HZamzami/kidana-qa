@@ -218,19 +218,18 @@ func TestValidateSign(t *testing.T) {
 func TestValidateRepChoice(t *testing.T) {
 	tests := []struct {
 		choice, reason string
-		canRemote, ok  bool
+		ok             bool
 	}{
-		{RepNow, "", false, true},
-		{RepRemote, "", true, true},
-		{RepRemote, "", false, false},
-		{RepAbsent, "غادر الموقع قبل نهاية الفحص", false, true},
-		{RepAbsent, " ", false, false},
-		{"", "", true, false},
-		{"maybe", "", true, false},
+		{RepNow, "", true},
+		{"remote", "", false}, // the portal is gone
+		{RepAbsent, "غادر الموقع قبل نهاية الفحص", true},
+		{RepAbsent, " ", false},
+		{"", "", false},
+		{"maybe", "", false},
 	}
 	for _, tt := range tests {
-		if got := ValidateRepChoice(tt.choice, tt.reason, tt.canRemote, i18n.AR); (got == "") != tt.ok {
-			t.Errorf("ValidateRepChoice(%q, %q, %v) = %q", tt.choice, tt.reason, tt.canRemote, got)
+		if got := ValidateRepChoice(tt.choice, tt.reason, i18n.AR); (got == "") != tt.ok {
+			t.Errorf("ValidateRepChoice(%q, %q) = %q", tt.choice, tt.reason, got)
 		}
 	}
 }

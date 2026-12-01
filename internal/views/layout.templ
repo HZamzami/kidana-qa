@@ -57,15 +57,14 @@ type navItem struct {
 }
 
 var nav = []navItem{
-	{"/", "لوحة المؤشرات", "staff", "home", "الرئيسية"},
+	{"/", "لوحة المؤشرات", "", "home", "الرئيسية"},
 	{"/my/tasks", "مهامي", "tasks", "tasks", ""},
 	{"/work-orders", "أوامر العمل", "", "orders", ""},
 	{"/findings", "الملاحظات", "", "findings", ""},
 	{"/incidents", "السلامة", "", "safety", ""},
-	{"/assets", "الأصول", "staff", "assets", ""},
-	{"/contractors", "أداء المقاولين", "staff", "contractors", ""},
-	{"/contractors", "أداء المقاول", "contractor", "contractors", ""},
-	{"/data", "البيانات والتقارير", "staff", "data", ""},
+	{"/assets", "الأصول", "", "assets", ""},
+	{"/contractors", "أداء المقاولين", "", "contractors", ""},
+	{"/data", "البيانات والتقارير", "", "data", ""},
 	{"/admin", "الإعدادات", "admin", "settings", ""},
 }
 
@@ -94,14 +93,10 @@ func (n navItem) phoneLabel() string {
 
 func navVisible(ctx context.Context, n navItem) bool {
 	switch n.who {
-	case "staff":
-		return !appctx.IsContractor(ctx)
 	case "tasks":
-		return appctx.CanEdit(ctx) || appctx.IsContractor(ctx)
+		return appctx.CanEdit(ctx)
 	case "admin":
 		return appctx.IsAdmin(ctx)
-	case "contractor":
-		return appctx.IsContractor(ctx)
 	}
 	return true
 }
