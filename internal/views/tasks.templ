@@ -225,7 +225,7 @@ templ assignmentList(rows []gen.ListOpenAssignmentsRow, claimable bool) {
 					}
 					if claimable {
 						<form method="post" action={ u("/assignments/%d/claim", a.ID) }>
-							<button type="submit" class="btn btn-outline btn-sm">{ t(ctx, "خذ التكليف") }</button>
+							<button type="submit" class="btn btn-outline btn-sm">{ t(ctx, "سأتولّاه") }</button>
 						</form>
 					} else {
 						<a href={ u("/work-orders/%d", a.WorkOrderID) } class="btn btn-primary btn-sm">{ t(ctx, "افتح للفحص") }</a>
@@ -239,7 +239,7 @@ templ assignmentList(rows []gen.ListOpenAssignmentsRow, claimable bool) {
 templ ReasonPill(reason string) {
 	switch reason {
 		case "sampling":
-			<span class="pill bg-sky-15 text-ink-80">{ t(ctx, "عينة") }</span>
+			<span class="pill bg-sky-15 text-ink-80">{ t(ctx, "اختيار تلقائي") }</span>
 		case "reinspection":
 			<span class="pill bg-fail-10 text-fail">{ t(ctx, "إعادة فحص") }</span>
 		default:
@@ -279,7 +279,7 @@ templ assignmentsCard(d WOShowData) {
 							<span class="ms-auto flex items-center gap-1">
 								if a.AssigneeID == nil {
 									<form method="post" action={ u("/assignments/%d/claim", a.ID) }>
-										<button type="submit" class="btn btn-ghost btn-sm">{ t(ctx, "خذ التكليف") }</button>
+										<button type="submit" class="btn btn-ghost btn-sm">{ t(ctx, "سأتولّاه") }</button>
 									</form>
 								}
 								@ConfirmPost(u("/assignments/%d/cancel", a.ID), t(ctx, "إلغاء التكليف"), t(ctx, "إلغاء هذا التكليف؟"), "btn btn-ghost btn-sm text-fail")

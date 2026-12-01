@@ -359,7 +359,7 @@ templ printSheet(d WOPrintData, c WOPrintCard) {
 					<tbody>
 						for _, n := range c.Incidents {
 							<tr class="print-avoid-break">
-								<td class="num">{ n.Ref }</td>
+								<td class="num whitespace-nowrap">{ n.Ref }</td>
 								<td>
 									<span class="block">{ t(ctx, domain.Label(domain.IncidentKindLabels, string(n.Kind))) }</span>
 									if n.Risk != "" {

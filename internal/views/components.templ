@@ -373,7 +373,7 @@ templ ErrorSummary(errs map[string]string) {
 	if len(errs) > 0 {
 		<div role="alert" class="mb-4 rounded-lg border border-fail-20 bg-fail-10 px-4 py-3 text-sm text-fail">
 			<p class="font-semibold">{ tf(ctx, "لم يُحفظ بعد — صحّح ما يلي (%d):", len(errs)) }</p>
-			<ul class="mt-1 list-disc ps-5 space-y-0.5">
+			<ul class="mt-1 list-disc ps-5 space-y-0.5" data-error-summary>
 				for _, k := range sortedKeys(errs) {
 					<li><a class="underline underline-offset-2" href={ templ.SafeURL("#f_" + k) }>{ t(ctx, errs[k]) }</a></li>
 				}

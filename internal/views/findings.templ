@@ -475,7 +475,7 @@ templ contractorTasks(d TasksData) {
 					<li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3">
 						@StagePill(string(r.Stage))
 						<span class="font-medium num">{ r.WoRef }</span>
-						<span class="text-sm min-w-0 flex-1">{ r.Description }</span>
+						<span class="text-sm w-full">{ r.Description }</span>
 						<span class="text-xs text-ink-80">
 							@DateInline(r.InspectedOn)
 							{ " · " + r.InspectorName }
@@ -497,7 +497,7 @@ templ contractorTasks(d TasksData) {
 						@FindingStatusPill(string(f.Status), f.DueDate != nil && isoDate(f.DueDate) < today())
 						@SeverityPill(string(f.Severity))
 						<a class="font-medium num underline decoration-gold-50 underline-offset-4" href={ u("/work-orders/%d", f.WorkOrderID) }>{ f.WoRef }</a>
-						<span class="text-sm min-w-0 flex-1">{ f.Description }</span>
+						<span class="text-sm w-full">{ f.Description }</span>
 						if f.DueDate != nil {
 							<span class="text-xs num">{ dmy(*f.DueDate) }</span>
 						}

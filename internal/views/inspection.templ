@@ -501,6 +501,12 @@ templ ReviewBody(d InspectionData) {
 	</div>
 	<div class="card p-4 sm:p-5 mt-3" id="sign">
 		@reviewStepTitle("2", t(ctx, "وقّع وأرسل"), t(ctx, "بعد التوقيع اضغط زر الإرسال الذهبي في الأسفل."))
+		if len(d.Sign.Errors) > 0 || len(d.Errors) > 0 {
+			<div role="alert" class="mt-4 rounded-lg border border-fail-20 bg-fail-10 px-4 py-3 text-sm text-fail">
+				<p class="font-semibold">{ t(ctx, "لم يُرسل الفحص بعد.") }</p>
+				<p>{ t(ctx, "صحّح ما هو معلّم بالأحمر في الأسفل، ثم اضغط «إرسال» مرة أخرى.") }</p>
+			</div>
+		}
 		<form method="post" action={ u("/inspections/%d/submit", d.I.ID) } class="mt-4" x-data="offlineGuard" novalidate>
 			<p class="text-sm text-ink-80 mb-3">{ t(ctx, "يوقّع المدقق على نتيجة الفحص، ويوقّع ممثل المقاول بالاطلاع. يُختم التوقيع مع محتوى الفحص، فأي تعديل لاحق يظهر عند التحقق.") }</p>
 			<div class="grid gap-3 lg:grid-cols-2">

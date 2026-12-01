@@ -161,10 +161,12 @@ templ OnboardingBanner() {
 				<p class="font-semibold">{ t(ctx, "جديد هنا؟") }</p>
 				<p class="text-sm text-ink-80">{ t(ctx, "تعرّف على النظام في دقيقتين: الخطوات، ومعنى الألوان، وماذا تفعل أنت.") }</p>
 			</div>
-			<a href="/help" class="btn btn-gold">{ t(ctx, "عرض الدليل") }</a>
-			<form method="post" action="/help/dismiss">
-				<button type="submit" class="btn btn-ghost">{ t(ctx, "إخفاء") }</button>
-			</form>
+			<div class="flex w-full gap-2 sm:w-auto">
+				<a href="/help" class="btn btn-gold flex-1 sm:flex-none">{ t(ctx, "عرض الدليل") }</a>
+				<form method="post" action="/help/dismiss">
+					<button type="submit" class="btn btn-ghost">{ t(ctx, "إخفاء") }</button>
+				</form>
+			</div>
 		</div>
 	}
 }

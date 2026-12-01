@@ -686,6 +686,22 @@ document.addEventListener("alpine:init", () => {
     cancel() { this.asking = false; },
   }));
 
+  // Client-side search over a list's rows (tr[data-search]), e.g. users.
+  Alpine.data("rowFilter", () => ({
+    hidden: 0, shown: 0,
+    filter(e) {
+      const q = e.target.value.trim().toLowerCase();
+      let hidden = 0, shown = 0;
+      this.$root.querySelectorAll("[data-search]").forEach((r) => {
+        const hit = !q || r.dataset.search.toLowerCase().includes(q);
+        r.hidden = !hit;
+        if (hit) shown++; else hidden++;
+      });
+      this.hidden = hidden; this.shown = shown;
+    },
+    get shownText() { return document.documentElement.lang === "en" ? `${this.shown} shown` : `المعروض: ${this.shown}`; },
+  }));
+
   // ------------------------------------------------------------------ safety incidents
   // Report form: shows the near-miss or LTA section for the chosen kind and
   // previews the near-miss risk (same 3×3 matrix as domain.IncidentRisk).
@@ -937,3 +953,24 @@ document.body.addEventListener("htmx:responseError", (e) => {
     if (e.target.matches('form[action="/logout"]') && window.caches) caches.keys().then((ks) => ks.forEach((k) => caches.delete(k)));
   });
 })();
+
+// Error summaries list problems in the order their fields appear on the
+// page (the server only knows field names, not the layout).
+function orderErrorSummaries(root) {
+  (root || document).querySelectorAll("[data-error-summary]").forEach((ul) => {
+    const pos = (li) => {
+      const id = (li.querySelector("a") || {}).hash || "";
+      const el = id && document.getElementById(id.slice(1));
+      return el ? el : null;
+    };
+    const items = [...ul.children];
+    items.sort((a, b) => {
+      const ea = pos(a), eb = pos(b);
+      if (!ea || !eb) return ea ? -1 : eb ? 1 : 0;
+      return ea.compareDocumentPosition(eb) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    });
+    items.forEach((li) => ul.appendChild(li));
+  });
+}
+document.addEventListener("DOMContentLoaded", () => orderErrorSummaries());
+document.body && document.body.addEventListener("htmx:afterSwap", (e) => orderErrorSummaries(e.target));

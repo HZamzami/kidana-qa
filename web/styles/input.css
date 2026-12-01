@@ -400,3 +400,21 @@ input[type="checkbox"]:not(.sr-only) {
 .btn[aria-pressed="true"] {
   @apply border-gold bg-gold-10 text-ink;
 }
+
+/* File pickers: a real button look instead of the bare browser control. */
+input[type="file"] {
+  font-size: 0.875rem;
+  color: var(--color-ink-80);
+}
+input[type="file"]::file-selector-button {
+  margin-inline-end: 0.75rem;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid var(--color-gold-50);
+  border-radius: 0.5rem;
+  background: var(--color-gold-10);
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}

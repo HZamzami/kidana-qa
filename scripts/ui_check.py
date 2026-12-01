@@ -441,7 +441,9 @@ with sync_playwright() as p:
     def s_print():
         # leave one open finding (on a during draft) so the report's findings table has a row
         page.goto(state["wo_url"])
-        page.click("text=بدء فحص أثناء التنفيذ"); page.wait_for_load_state("networkidle")
+        if page.locator("button:has-text('فحص إضافي')").is_visible():
+            page.click("button:has-text('فحص إضافي')"); page.wait_for_timeout(200)  # accepted orders fold the start cards
+        page.locator("button:has-text('بدء فحص أثناء التنفيذ')").locator("visible=true").first.click(); page.wait_for_load_state("networkidle")
         page.click("nav[aria-label='البنود'] >> text=مراجعة"); page.wait_for_timeout(1200)
         box = page.locator("#finding-box-general")
         box.locator("text=＋ تسجيل ملاحظة / عدم مطابقة").click()

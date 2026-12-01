@@ -11,9 +11,18 @@ import (
 )
 
 templ adminNav(active string) {
-	<nav class="flex flex-wrap gap-2 mb-5">
+	<nav class="mb-5 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 border-b border-ink-10" aria-label={ t(ctx, "أقسام الإعدادات") }>
+		<a href="/admin" class="whitespace-nowrap rounded-full px-3 py-2 text-sm text-ink-80 hover:bg-ink-5 inline-flex items-center gap-1">{ backArrow(ctx) } { t(ctx, "كل الإعدادات") }</a>
 		for _, it := range []Option{{"/admin/checklists", t(ctx, "قوائم الفحص")}, {"/admin/lookups/sites", t(ctx, "المواقع")}, {"/admin/lookups/systems", t(ctx, "المنظومات")}, {"/admin/lookups/asset-groups", t(ctx, "مجموعات الأصول")}, {"/admin/lookups/contractors", t(ctx, "المقاولون")}, {"/admin/users", t(ctx, "المستخدمون")}, {"/admin/sampling", t(ctx, "الاختيار التلقائي للفحوصات")}, {"/admin/sla", t(ctx, "مدة المعالجة والتقييم")}, {"/admin/audit", t(ctx, "سجل التغييرات")}, {"/admin/api", t(ctx, "الربط مع الأنظمة")}} {
-			<a href={ templ.URL(it.Value) } class={ "btn", templ.KV("btn-primary", active == it.Value), templ.KV("btn-outline", active != it.Value) }>{ t(ctx, it.Label) }</a>
+			<a
+				href={ templ.URL(it.Value) }
+				class={ "whitespace-nowrap rounded-full px-3 py-2 text-sm min-h-10 inline-flex items-center",
+					templ.KV("bg-gold-10 text-ink font-semibold ring-1 ring-gold", active == it.Value),
+					templ.KV("text-ink-80 hover:bg-ink-5", active != it.Value) }
+				if active == it.Value {
+					aria-current="page"
+				}
+			>{ t(ctx, it.Label) }</a>
 		}
 	</nav>
 }
@@ -211,17 +220,22 @@ templ UsersPage(d UsersData) {
 			@TextField("name", t(ctx, "الاسم"), d.New.Name, true, d.Errors, templ.Attributes{"maxlength": "80"})
 			@TextField("email", t(ctx, "البريد الإلكتروني"), d.New.Email, true, d.Errors, templ.Attributes{"type": "email", "dir": "ltr"})
 			@SelectField("role", t(ctx, "الصلاحية"), tern(d.New.Role == "", "inspector", d.New.Role), roleOptions(), "", true, d.Errors)
-			@SelectField("contractor_id", t(ctx, "المقاول (لحساب مقاول)"), d.New.ContractorID, d.Contractors, "—", false, d.Errors)
+			@SelectField("contractor_id", t(ctx, "المقاول (لحساب مقاول فقط)"), d.New.ContractorID, d.Contractors, "—", false, d.Errors)
 			@TextField("password", t(ctx, "كلمة مرور مؤقتة"), "", false, d.Errors, templ.Attributes{"type": "text", "dir": "ltr", "placeholder": t(ctx, "اتركها فارغة لتوليدها"), "autocomplete": "off"})
 			<button type="submit" class="btn btn-primary">{ t(ctx, "إضافة مستخدم") }</button>
 		</form>
-		<div class="card overflow-hidden">
+		<div class="card overflow-hidden" x-data="rowFilter">
+			<div class="flex flex-wrap items-center gap-3 border-b border-ink-10 p-3">
+				<label class="sr-only" for="user_q">{ t(ctx, "ابحث عن مستخدم") }</label>
+				<input class="input sm:max-w-sm" type="search" id="user_q" placeholder={ t(ctx, "ابحث بالاسم أو البريد أو الصلاحية…") } x-on:input="filter"/>
+				<span class="text-xs text-ink-80">{ count(ctx, len(d.Users), domain.NounUser) }</span>
+				<span class="text-xs text-ink-60" x-show="hidden > 0" x-cloak x-text="shownText"></span>
+			</div>
 			<div class="overflow-x-auto">
 				<table class="table">
-					<thead><tr><th>{ count(ctx, len(d.Users), domain.NounUser) }</th></tr></thead>
 					<tbody>
 						for _, usr := range d.Users {
-							<tr>
+							<tr data-search={ usr.Name + " " + usr.Email + " " + t(ctx, domain.Label(domain.RoleLabels, string(usr.Role))) }>
 								<td class="p-0">
 									<div class="flex flex-wrap items-center gap-2 px-3 py-2">
 										<form method="post" action={ u("/admin/users/%d", usr.ID) } class="flex flex-wrap items-center gap-2 flex-1">
