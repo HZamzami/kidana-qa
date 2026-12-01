@@ -1,0 +1,170 @@
+package views
+
+import (
+	"github.com/HZamzami/kidana-quality/internal/appctx"
+	"github.com/HZamzami/kidana-quality/internal/domain"
+)
+
+// The help page explains the app in plain words for people who are new to it
+// or not used to computers. It is written per role: what you will do here.
+
+templ helpStep(n, title, body string) {
+	<li class="relative flex gap-3 md:flex-col md:items-center md:text-center md:flex-1">
+		<span class="num grid place-items-center size-9 shrink-0 rounded-full bg-gold text-white font-semibold">{ n }</span>
+		<div>
+			<p class="font-semibold">{ title }</p>
+			<p class="text-sm text-ink-80">{ body }</p>
+		</div>
+	</li>
+}
+
+templ helpTask(title string) {
+	<section class="card p-5">
+		<h3 class="font-semibold">{ title }</h3>
+		<ol class="mt-2 list-decimal ps-5 space-y-1 text-sm">
+			{ children... }
+		</ol>
+	</section>
+}
+
+templ helpFAQ(q string) {
+	<details class="card p-4 group">
+		<summary class="cursor-pointer font-medium list-none flex items-center gap-2">
+			@Icon("plus", "size-4 text-gold transition-transform group-open:rotate-45")
+			{ q }
+		</summary>
+		<div class="mt-2 text-sm text-ink-80 ps-6">{ children... }</div>
+	</details>
+}
+
+templ HelpPage() {
+	@App(t(ctx, "كيف يعمل النظام؟")) {
+		@PageHeader(t(ctx, "كيف يعمل النظام؟"), t(ctx, "دليل مختصر بكلمات بسيطة. يمكنك العودة إليه في أي وقت من قائمة حسابك.")) {
+		}
+		<section class="card p-5">
+			<h2 class="text-lg font-semibold">{ t(ctx, "رحلة أمر العمل") }</h2>
+			<p class="text-sm text-ink-80 mt-1">{ t(ctx, "كل أمر عمل يمر بهذه الخطوات حتى يُعتمد:") }</p>
+			<ol class="mt-4 grid gap-4 md:flex md:gap-2">
+				@helpStep("1", t(ctx, "يُسجَّل أمر العمل"), t(ctx, "كما في نظام الصيانة: الموقع والأصل والمقاول والأولوية."))
+				@helpStep("2", t(ctx, "فحص أثناء التنفيذ"), t(ctx, "المدقق يرافق الفني ويتأكد أن العمل يتم بطريقة آمنة وصحيحة."))
+				@helpStep("3", t(ctx, "فحص بعد التنفيذ"), t(ctx, "بعد انتهاء العمل: هل النتيجة سليمة وآمنة؟"))
+				@helpStep("4", t(ctx, "معالجة الملاحظات"), t(ctx, "كل بند غير مطابق يصبح ملاحظة يعالجها المقاول ويتحقق منها المدقق."))
+				@helpStep("5", t(ctx, "معتمد"), t(ctx, "يُعتمد أمر العمل تلقائياً عند اجتياز فحص بعد التنفيذ وإغلاق كل الملاحظات."))
+			</ol>
+		</section>
+		<h2 class="mt-6 mb-3 text-lg font-semibold">{ t(ctx, "ماذا أفعل هنا؟") }</h2>
+		<div class="grid gap-4 md:grid-cols-2">
+			if appctx.IsContractor(ctx) {
+				@helpTask(t(ctx, "الرد على ملاحظة")) {
+					<li>{ t(ctx, "افتح «مهامي». ستجد الملاحظات التي تنتظر ردك.") }</li>
+					<li>{ t(ctx, "اضغط على رقم أمر العمل ثم «الرد على الملاحظة».") }</li>
+					<li>{ t(ctx, "اكتب ما تم، واختر السبب، وأرفق صورة بعد الإصلاح.") }</li>
+					<li>{ t(ctx, "يتحقق المدقق من ردك ثم يُغلق الملاحظة، وتصلك رسالة في التنبيهات.") }</li>
+				}
+				@helpTask(t(ctx, "التوقيع على فحص")) {
+					<li>{ t(ctx, "افتح «مهامي» ثم «فحوصات بانتظار توقيعك».") }</li>
+					<li>{ t(ctx, "راجع النتيجة، ثم وقّع باسمك. يمكنك رفض التوقيع مع ذكر السبب.") }</li>
+				}
+			} else if appctx.CanEdit(ctx) {
+				@helpTask(t(ctx, "إجراء فحص على الجوال")) {
+					<li>{ t(ctx, "افتح «مهامي» واضغط «افتح للفحص»، أو افتح أمر العمل واضغط «بدء فحص».") }</li>
+					<li>{ t(ctx, "لكل بند اختر: مطابق، أو مطابق جزئياً، أو غير مطابق، أو لا ينطبق. يُحفظ اختيارك فوراً.") }</li>
+					<li>{ t(ctx, "إن كان البند غير مطابق، سجّل ملاحظة واكتب الإجراء المطلوب. صوّر إن أمكن.") }</li>
+					<li>{ t(ctx, "في المراجعة: وقّع، ودع ممثل المقاول يوقّع أو اذكر سبب غيابه، ثم «إرسال الفحص».") }</li>
+				}
+				@helpTask(t(ctx, "التحقق من رد المقاول")) {
+					<li>{ t(ctx, "افتح «مهامي» ثم قسم «بانتظار تحققي».") }</li>
+					<li>{ t(ctx, "راجع الرد والصور. اقبل لإغلاق الملاحظة، أو أعدها للمقاول مع السبب.") }</li>
+				}
+				@helpTask(t(ctx, "الإبلاغ عن حادث")) {
+					<li>{ t(ctx, "في مراجعة الفحص أجب عن «هل وقع حادث أو حادث وشيك؟»، أو اضغط «الإبلاغ عن حادث» في صفحة أمر العمل.") }</li>
+					<li>{ t(ctx, "اختر النوع: «حادث وشيك» إن لم يُصب أحد، أو «إصابة مضيّعة للوقت» إن غاب المصاب عن العمل.") }</li>
+					<li>{ t(ctx, "اضغط على الخيارات المناسبة واكتب جملة عمّا حدث. البلاغ لا يغيّر نتيجة الفحص.") }</li>
+				}
+				@helpTask(t(ctx, "إضافة أمر عمل")) {
+					<li>{ t(ctx, "من «أوامر العمل» اضغط «أمر عمل جديد»، أو استورد عدة أوامر من ملف Excel في «البيانات والتقارير».") }</li>
+					<li>{ t(ctx, "الحقول المعلّمة بـ * مطلوبة فقط. موعد الاستحقاق يُحسب من الأولوية إن تركته فارغاً.") }</li>
+				}
+			} else {
+				@helpTask(t(ctx, "متابعة الأداء")) {
+					<li>{ t(ctx, "«لوحة المؤشرات» تعرض النتائج والاتجاه وما يحتاج انتباهك.") }</li>
+					<li>{ t(ctx, "اضغط على أي أمر عمل أو ملاحظة لرؤية التفاصيل والصور.") }</li>
+					<li>{ t(ctx, "حسابك للاطلاع فقط، فلا تظهر لك أزرار التعديل.") }</li>
+				}
+			}
+		</div>
+		<section class="mt-6 card p-5">
+			<h2 class="text-lg font-semibold">{ t(ctx, "معنى الألوان") }</h2>
+			<p class="text-sm text-ink-80 mt-1">{ t(ctx, "الأخضر يعني سليم، والأحمر الهادئ يعني مشكلة تحتاج إجراء. كل لون مكتوب بجانبه معناه.") }</p>
+			<dl class="mt-4 grid gap-3 sm:grid-cols-2 text-sm">
+				<div class="flex flex-wrap items-center gap-2">
+					@StagePill(string(domain.StageDuring))
+					@StagePill(string(domain.StageAfter))
+					<span class="text-ink-80">{ t(ctx, "نوع الفحص") }</span>
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					@RatingPill("C")
+					@RatingPill("P")
+					@RatingPill("N")
+					@RatingPill("NA")
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					@FindingStatusPill("open", false)
+					@FindingStatusPill("responded", false)
+					@FindingStatusPill("closed", false)
+					@FindingStatusPill("open", true)
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					@WOStatusPill("in_progress")
+					@WOStatusPill("accepted")
+					<span class="text-ink-80">{ t(ctx, "حالة أمر العمل") }</span>
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					@SLAPill("met")
+					@SLAPill("at_risk")
+					@SLAPill("breached")
+				</div>
+				<div class="flex flex-wrap items-center gap-2">
+					@IncidentKindPill(domain.IncidentNearMiss)
+					@IncidentKindPill(domain.IncidentLTA)
+				</div>
+			</dl>
+		</section>
+		<h2 class="mt-6 mb-3 text-lg font-semibold">{ t(ctx, "أسئلة شائعة") }</h2>
+		<div class="space-y-2">
+			@helpFAQ(t(ctx, "انقطع الاتصال أثناء الفحص، هل ضاع عملي؟")) {
+				{ t(ctx, "لا. تُحفظ اختياراتك على الجوال وتُرسل تلقائياً عند عودة الاتصال. يظهر أعلى الصفحة «محفوظ على الجوال».") }
+			}
+			@helpFAQ(t(ctx, "أرسلت الفحص وأريد تعديله.")) {
+				{ t(ctx, "بعد الإرسال يُختم الفحص بالتوقيع. اطلب من مدير النظام إعادة فتحه، ثم صحّحه وأرسله من جديد.") }
+			}
+			@helpFAQ(t(ctx, "لماذا لم يُعتمد أمر العمل؟")) {
+				{ t(ctx, "يُعتمد فقط عندما يجتاز آخر فحص بعد التنفيذ ولا تبقى ملاحظة مفتوحة. افتح أمر العمل لترى ما ينقصه.") }
+			}
+			@helpFAQ(t(ctx, "ضغطت زراً بالخطأ.")) {
+				{ t(ctx, "أزرار الحذف والإلغاء تسألك أولاً، فاضغط «تراجع». وإن غيّرت تقييماً بالخطأ فاختر التقييم الصحيح، يُحفظ فوراً.") }
+			}
+			@helpFAQ(t(ctx, "ما الفرق بين «حادث وشيك» و«إصابة مضيّعة للوقت»؟")) {
+				{ t(ctx, "الحادث الوشيك: لم يُصب أحد لكن كان يمكن أن يحدث. الإصابة المضيّعة للوقت: أُصيب شخص وغاب عن عمله وردية أو أكثر. الإبلاغ عن الاثنين يساعد على منع التكرار.") }
+			}
+		</div>
+		<p class="mt-6 text-sm text-ink-80">{ t(ctx, "لم تجد ما تبحث عنه؟ تواصل مع مدير النظام في إدارة جودة العمليات.") }</p>
+	}
+}
+
+// OnboardingBanner greets a new user once and points to the help page.
+templ OnboardingBanner() {
+	if u := appctx.User(ctx); u != nil && u.OnboardedAt == nil && appctx.Path(ctx) != "/help" {
+		<div class="mb-4 card border-gold-50 bg-gold-10 p-4 flex flex-wrap items-center gap-3 no-print">
+			@Icon("help", "size-6 text-gold")
+			<div class="min-w-0 flex-1">
+				<p class="font-semibold">{ t(ctx, "جديد هنا؟") }</p>
+				<p class="text-sm text-ink-80">{ t(ctx, "تعرّف على النظام في دقيقتين: الخطوات، ومعنى الألوان، وماذا تفعل أنت.") }</p>
+			</div>
+			<a href="/help" class="btn btn-gold">{ t(ctx, "عرض الدليل") }</a>
+			<form method="post" action="/help/dismiss">
+				<button type="submit" class="btn btn-ghost">{ t(ctx, "إخفاء") }</button>
+			</form>
+		</div>
+	}
+}

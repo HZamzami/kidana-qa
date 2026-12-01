@@ -202,6 +202,10 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /findings/{id}/reopen", edit(s.findingReopen))
 	mux.HandleFunc("POST /findings/{id}/delete", edit(s.findingDelete))
 
+	// help: a plain-language guide, and the first-visit banner
+	mux.HandleFunc("GET /help", s.helpPage)
+	mux.HandleFunc("POST /help/dismiss", s.helpDismiss)
+
 	// safety incidents (near miss / LTA): staff report; contractors read their own
 	mux.HandleFunc("GET /incidents", s.incidentsList)
 	mux.HandleFunc("GET /work-orders/{id}/incidents/new", edit(s.incidentNew))

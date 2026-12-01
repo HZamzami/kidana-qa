@@ -52,19 +52,44 @@ type navItem struct {
 	href  string
 	label string
 	who   string
+	icon  string // name in Icon
+	short string // shorter label for the phone bar ("" = label)
 }
 
 var nav = []navItem{
-	{"/", "لوحة المؤشرات", "staff"},
-	{"/my/tasks", "مهامي", "tasks"},
-	{"/work-orders", "أوامر العمل", ""},
-	{"/findings", "الملاحظات", ""},
-	{"/incidents", "السلامة", ""},
-	{"/assets", "الأصول", "staff"},
-	{"/contractors", "أداء المقاولين", "staff"},
-	{"/contractors", "أداء المقاول", "contractor"},
-	{"/data", "البيانات والتقارير", "staff"},
-	{"/admin", "الإعدادات", "admin"},
+	{"/", "لوحة المؤشرات", "staff", "home", "الرئيسية"},
+	{"/my/tasks", "مهامي", "tasks", "tasks", ""},
+	{"/work-orders", "أوامر العمل", "", "orders", ""},
+	{"/findings", "الملاحظات", "", "findings", ""},
+	{"/incidents", "السلامة", "", "safety", ""},
+	{"/assets", "الأصول", "staff", "assets", ""},
+	{"/contractors", "أداء المقاولين", "staff", "contractors", ""},
+	{"/contractors", "أداء المقاول", "contractor", "contractors", ""},
+	{"/data", "البيانات والتقارير", "staff", "data", ""},
+	{"/admin", "الإعدادات", "admin", "settings", ""},
+}
+
+// phoneItems are the first four navigation items this user can see; the
+// phone bar shows them and «المزيد» holds the rest, so no slot is ever empty.
+func phoneItems(ctx context.Context) (bar, more []navItem) {
+	for _, n := range nav {
+		if !navVisible(ctx, n) {
+			continue
+		}
+		if len(bar) < 4 {
+			bar = append(bar, n)
+		} else {
+			more = append(more, n)
+		}
+	}
+	return bar, more
+}
+
+func (n navItem) phoneLabel() string {
+	if n.short != "" {
+		return n.short
+	}
+	return n.label
 }
 
 func navVisible(ctx context.Context, n navItem) bool {
@@ -102,6 +127,9 @@ templ App(title string) {
 							<svg viewBox="0 0 20 20" class="size-5" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="9" r="5.5"></circle><path d="M13 13l4 4"></path></svg>
 						</a>
 						@LangToggle()
+						<a href="/help" class="btn btn-ghost px-2 hidden md:inline-flex" aria-label={ t(ctx, "كيف يعمل النظام؟") }>
+							@Icon("help", "size-5")
+						</a>
 						@bellSlot()
 						@userMenu()
 					</div>
@@ -111,13 +139,16 @@ templ App(title string) {
 						if navVisible(ctx, n) {
 							<a
 								href={ templ.URL(n.href) }
-								class={ "whitespace-nowrap px-3 py-2.5 text-sm border-b-2 transition-colors",
+								class={ "inline-flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm border-b-2 transition-colors",
 									templ.KV("border-gold text-ink font-semibold", isActive(appctx.Path(ctx), n.href)),
 									templ.KV("border-transparent text-ink-80 hover:text-ink", !isActive(appctx.Path(ctx), n.href)) }
 								if isActive(appctx.Path(ctx), n.href) {
 									aria-current="page"
 								}
-							>{ t(ctx, n.label) }</a>
+							>
+								@Icon(n.icon, "size-4")
+								{ t(ctx, n.label) }
+							</a>
 						}
 					}
 				</nav>
@@ -125,6 +156,7 @@ templ App(title string) {
 		</header>
 		<main class="mx-auto max-w-7xl px-4 sm:px-6 py-6 pb-24 md:pb-6">
 			@flashBanner()
+			@OnboardingBanner()
 			{ children... }
 		</main>
 		<footer class="mx-auto max-w-7xl px-4 sm:px-6 pb-8 pt-2 text-xs text-ink-60 no-print">
@@ -152,6 +184,10 @@ templ userMenu() {
 				</span>
 			</button>
 			<div x-show="open" x-cloak class="absolute end-0 mt-2 w-52 card shadow-lg p-1 z-30">
+				<a href="/help" class="flex items-center gap-2 rounded-md px-3 py-2 hover:bg-ink-5">
+					@Icon("help", "size-4 text-ink-80")
+					{ t(ctx, "كيف يعمل النظام؟") }
+				</a>
 				<a href="/account/security" class="block rounded-md px-3 py-2 hover:bg-ink-5">{ t(ctx, "الأمان والتحقق بخطوتين") }</a>
 				<a href="/account/password" class="block rounded-md px-3 py-2 hover:bg-ink-5">{ t(ctx, "تغيير كلمة المرور") }</a>
 				<form method="post" action="/logout">
@@ -239,57 +275,43 @@ templ OfflinePage() {
 	}
 }
 
-// phoneTab is a bottom-bar tab on phones.
-type phoneTab struct {
-	href, label, icon, who string
-}
-
-var phoneTabs = []phoneTab{
-	{"/", "لوحة المؤشرات", "M3 10.5 10 4l7 6.5V17h-4.5v-4h-5v4H3z", "staff"},
-	{"/my/tasks", "مهامي", "M5 5h10M5 10h10M5 15h6M3 5h.01M3 10h.01M3 15h.01", "tasks"},
-	{"/work-orders", "أوامر العمل", "M6 3h8l2 2v12H4V3zM7 8h6M7 11h6M7 14h4", ""},
-	{"/findings", "الملاحظات", "M10 3 2.5 16.5h15zM10 8v4M10 14.5h.01", ""},
-}
-
 // phoneNav is the fixed bottom tab bar on phones; «المزيد» opens the rest.
 templ phoneNav() {
+	{{ bar, more := phoneItems(ctx) }}
 	<nav class="md:hidden no-print fixed bottom-0 inset-x-0 z-30 bg-white border-t border-ink-10 pb-[env(safe-area-inset-bottom)]" aria-label={ t(ctx, "القائمة الرئيسية") } x-data="disclosure">
 		<div class="grid grid-cols-5">
-			for _, tb := range phoneTabs {
-				if navVisible(ctx, navItem{href: tb.href, who: tb.who}) {
-					<a
-						href={ templ.URL(tb.href) }
-						class={ "flex flex-col items-center gap-0.5 py-2 text-[11px]", templ.KV("text-gold font-semibold", isActive(appctx.Path(ctx), tb.href)), templ.KV("text-ink-80", !isActive(appctx.Path(ctx), tb.href)) }
-						if isActive(appctx.Path(ctx), tb.href) {
-							aria-current="page"
-						}
-					>
-						<svg viewBox="0 0 20 20" class="size-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={ tb.icon }></path></svg>
-						<span class="truncate max-w-full px-1">{ t(ctx, tb.label) }</span>
-					</a>
-				}
+			for _, tb := range bar {
+				<a
+					href={ templ.URL(tb.href) }
+					class={ "flex flex-col items-center gap-0.5 py-2 text-xs", templ.KV("text-gold font-semibold", isActive(appctx.Path(ctx), tb.href)), templ.KV("text-ink-80", !isActive(appctx.Path(ctx), tb.href)) }
+					if isActive(appctx.Path(ctx), tb.href) {
+						aria-current="page"
+					}
+				>
+					@Icon(tb.icon, "size-6")
+					<span class="truncate max-w-full px-1">{ t(ctx, tb.phoneLabel()) }</span>
+				</a>
 			}
-			<button type="button" class="flex flex-col items-center gap-0.5 py-2 text-[11px] text-ink-80" x-on:click="toggle" x-bind:aria-expanded="open">
-				<svg viewBox="0 0 20 20" class="size-5" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.5"></circle><circle cx="10" cy="10" r="1.5"></circle><circle cx="15.5" cy="10" r="1.5"></circle></svg>
+			<button type="button" class="flex flex-col items-center gap-0.5 py-2 text-xs text-ink-80" x-on:click="toggle" x-bind:aria-expanded="open">
+				<svg viewBox="0 0 20 20" class="size-6" fill="currentColor" aria-hidden="true"><circle cx="4.5" cy="10" r="1.5"></circle><circle cx="10" cy="10" r="1.5"></circle><circle cx="15.5" cy="10" r="1.5"></circle></svg>
 				<span>{ t(ctx, "المزيد") }</span>
 			</button>
 		</div>
 		<div x-show="open" x-cloak x-on:click.outside="close" class="absolute bottom-full inset-x-0 mb-1 mx-2 card shadow-lg p-1">
-			for _, n := range nav {
-				if navVisible(ctx, n) && !onPhoneBar(n.href) {
-					<a href={ templ.URL(n.href) } class="block rounded-md px-3 py-2.5 hover:bg-ink-5">{ t(ctx, n.label) }</a>
-				}
+			for _, n := range more {
+				<a href={ templ.URL(n.href) } class="flex items-center gap-3 rounded-md px-3 py-3 hover:bg-ink-5">
+					@Icon(n.icon, "size-5 text-ink-80")
+					{ t(ctx, n.label) }
+				</a>
 			}
-			<a href="/notifications" class="block rounded-md px-3 py-2.5 hover:bg-ink-5">{ t(ctx, "التنبيهات") }</a>
+			<a href="/notifications" class="flex items-center gap-3 rounded-md px-3 py-3 hover:bg-ink-5">
+				<svg viewBox="0 0 20 20" class="size-5 text-ink-80" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M5 8a5 5 0 0 1 10 0c0 4 1.5 5.5 1.5 5.5h-13S5 12 5 8zM8.5 16a1.6 1.6 0 0 0 3 0"></path></svg>
+				{ t(ctx, "التنبيهات") }
+			</a>
+			<a href="/help" class="flex items-center gap-3 rounded-md px-3 py-3 hover:bg-ink-5">
+				@Icon("help", "size-5 text-ink-80")
+				{ t(ctx, "كيف يعمل النظام؟") }
+			</a>
 		</div>
 	</nav>
-}
-
-func onPhoneBar(href string) bool {
-	for _, tb := range phoneTabs {
-		if tb.href == href {
-			return true
-		}
-	}
-	return false
 }

@@ -71,3 +71,6 @@ UPDATE password_resets SET used_at = now() WHERE id = $1 AND used_at IS NULL AND
 -- Active users of a contractor (the contractor portal).
 -- name: ListContractorUsers :many
 SELECT * FROM users WHERE contractor_id = $1 AND active ORDER BY name;
+
+-- name: SetUserOnboarded :exec
+UPDATE users SET onboarded_at = COALESCE(onboarded_at, now()) WHERE id = $1;

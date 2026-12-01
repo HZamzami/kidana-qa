@@ -1241,6 +1241,7 @@ type User struct {
 	ContractorID       *int64
 	SignatureKey       *string
 	SignatureUpdatedAt *time.Time
+	OnboardedAt        *time.Time
 }
 
 type WorkOrder struct {
