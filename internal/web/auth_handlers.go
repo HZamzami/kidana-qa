@@ -72,7 +72,16 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, u gen.Use
 	s.sm.Put(ctx, sessionUserID, u.ID)
 	s.sm.Put(ctx, sessionVer, int64(u.SessionVersion))
 	s.audit(appctx.WithUser(ctx, &u), s.q, "user", u.ID, how, nil)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, homeFor(u), http.StatusSeeOther)
+}
+
+// homeFor is where a user starts after signing in: people who do the work
+// (inspectors, contractors) start at their tasks, managers at the dashboard.
+func homeFor(u gen.User) string {
+	if u.Role == gen.UserRoleInspector || u.Role == gen.UserRoleContractor {
+		return "/my/tasks"
+	}
+	return "/"
 }
 
 // twoFactorPage asks for the authenticator or recovery code.

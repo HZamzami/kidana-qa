@@ -59,7 +59,7 @@ func TestTwoFactor(t *testing.T) {
 		t.Fatalf("wrong code: %d", res.StatusCode)
 	}
 	code, _ = totp.GenerateCode(secret[1], time.Now())
-	if res := e.post(c2, "/login/2fa", url.Values{"code": {code}}); res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/" {
+	if res := e.post(c2, "/login/2fa", url.Values{"code": {code}}); res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/my/tasks" {
 		t.Fatalf("right code: %d", res.StatusCode)
 	}
 	if res, _ := e.get(c2, "/"); res.StatusCode != http.StatusOK {
