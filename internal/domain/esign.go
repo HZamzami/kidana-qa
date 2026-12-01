@@ -36,15 +36,17 @@ const (
 const (
 	MethodDrawn    = "drawn"
 	MethodTyped    = "typed"
-	MethodUploaded = "uploaded"
+	MethodUploaded = "uploaded" // only on old records; no longer offered
 	MethodSaved    = "saved"
 	MethodLegacy   = "legacy" // made before signatures were sealed
 )
 
-// ValidSignMethod reports whether m is a method a signer can choose.
+// ValidSignMethod reports whether m is a method a signer can choose: draw,
+// type the name, or a saved signature. Uploading an image was dropped: it
+// was rarely used and is the weakest proof that the signer meant it.
 func ValidSignMethod(m string) bool {
 	switch m {
-	case MethodDrawn, MethodTyped, MethodUploaded, MethodSaved:
+	case MethodDrawn, MethodTyped, MethodSaved:
 		return true
 	}
 	return false

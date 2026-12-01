@@ -156,7 +156,6 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, views.Dashboard(views.DashboardData{
 		S: rep.Summary, Insights: domain.InsightsIn(appctx.Lang(ctx), rep.Summary), F: sc.F, Query: sc.query(), Trend: rep.Trend,
-		Views: s.savedViews(r, "dashboard", r.URL.Query()),
 		Sites: lk.Sites, Systems: lk.Systems, AssetGroups: lk.AssetGroups, Contractors: lk.Contractors,
 	}))
 }

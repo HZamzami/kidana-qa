@@ -40,12 +40,6 @@ func TestFieldWork(t *testing.T) {
 	if wo.AssetID == nil {
 		t.Fatal("work order must be linked to the asset register")
 	}
-	if res, body := e.get(c, "/a/CH-01"); res.StatusCode != http.StatusSeeOther || body != "" && !strings.Contains(res.Header.Get("Location"), "/assets/") {
-		t.Fatalf("QR link: %d %s", res.StatusCode, res.Header.Get("Location"))
-	}
-	if res, _ := e.get(c, "/assets/"+idStr(*wo.AssetID)+"/qr.png"); res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" {
-		t.Fatal("asset QR image")
-	}
 
 	e.post(c, "/work-orders/"+idStr(wo.ID)+"/inspections", url.Values{"stage": {"after"}})
 	in := must(e.q.ListInspectionsByWorkOrder(ctx, wo.ID))[0]

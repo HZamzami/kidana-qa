@@ -98,7 +98,6 @@ func run(log *slog.Logger, n int, reset bool) error {
 			for _, q := range []string{
 				`DELETE FROM work_orders`, // inspections, findings, photos and assignments go with them
 				`DELETE FROM audit_log`,
-				`DELETE FROM report_runs`,
 				`DELETE FROM users WHERE email LIKE '%@` + demoDomain + `'`,
 				`DELETE FROM contractors WHERE id NOT IN (SELECT contractor_id FROM users WHERE contractor_id IS NOT NULL)`, // old portal accounts keep theirs
 				`DELETE FROM assets`,
@@ -213,11 +212,6 @@ func (s *seeder) seed(ctx context.Context, n int) error {
 		if err := s.workOrder(ctx, planned, seq); err != nil {
 			return err
 		}
-	}
-	// Last month's report, as the scheduler would have made it.
-	first := time.Date(s.today.Year(), s.today.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
-	if _, err := s.q.CreateReportRun(ctx, gen.CreateReportRunParams{Kind: "monthly", Period: first}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
 	}
 	return nil
 }

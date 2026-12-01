@@ -1493,4 +1493,6 @@ var en = map[string]string{
 	"عندما يسند إليك المشرف فحصاً يظهر هنا.":              "When your supervisor assigns you an inspection, it appears here.",
 	"اختر المدقق":                   "Choose the inspector",
 	"اختر المدقق الذي سيقوم بالفحص": "Choose the inspector who will do the inspection",
+	"سجل يُبنى تلقائياً من أوامر العمل: تاريخ كل أصل وأعطاله المتكررة.": "Built automatically from work orders: each asset's history and repeat failures.",
+	"تقرير كل شهر جاهز عند فتحه، من البيانات الحالية.":                  "Each month's report is built when you open it, from current data.",
 }

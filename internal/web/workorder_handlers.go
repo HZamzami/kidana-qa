@@ -50,7 +50,6 @@ func (s *Server) workOrdersList(w http.ResponseWriter, r *http.Request) {
 	d := views.WOListData{
 		Rows: rows, Total: total, Page: page, PageSize: woPageSize, Query: q,
 		Sites: lk.Sites, Systems: lk.Systems, AssetGroups: lk.AssetGroups, Contractors: lk.Contractors, Statuses: woStatusOptions(true), Priorities: priorityOptions(),
-		Views: s.savedViews(r, "work-orders", q),
 	}
 	s.render(w, r, http.StatusOK, views.WorkOrdersPage(d))
 }

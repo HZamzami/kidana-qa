@@ -33,7 +33,6 @@ type DashboardData struct {
 	AssetGroups []Option
 	Contractors []Option
 	Trend       []domain.MonthPoint
-	Views       ViewsBar
 }
 
 var StageOptions = []Option{{"during", "أثناء التنفيذ"}, {"after", "بعد التنفيذ"}}
@@ -49,7 +48,6 @@ templ Dashboard(d DashboardData) {
 			<a class="btn btn-outline" href={ templ.URL("/reports/print?" + d.Query) } target="_blank" rel="noopener">{ t(ctx, "تقرير للطباعة") }</a>
 			<a class="btn btn-gold" href={ templ.URL("/reports/export.xlsx?" + d.Query) }>{ t(ctx, "تنزيل ملف Excel") }</a>
 		}
-		@SavedViewsBar(d.Views)
 		<form
 			class="card p-3 mb-5 grid grid-cols-1 items-end gap-3 no-print"
 			method="get"

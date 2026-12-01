@@ -5,7 +5,6 @@ import (
 	"context"
 	"image/png"
 	"net/http"
-	"net/url"
 
 	"github.com/boombuler/barcode"
 	"github.com/boombuler/barcode/qr"
@@ -15,9 +14,6 @@ import (
 	"github.com/HZamzami/kidana-quality/internal/domain"
 	"github.com/HZamzami/kidana-quality/internal/views"
 )
-
-// assetLabelCap bounds a QR label sheet print.
-const assetLabelCap = 600
 
 func assetFilter(r *http.Request, lim int32) gen.ListAssetsParams {
 	return gen.ListAssetsParams{
@@ -71,7 +67,7 @@ func (s *Server) renderAsset(w http.ResponseWriter, r *http.Request, id int64, s
 		s.serverError(w, r, err)
 		return
 	}
-	d := views.AssetData{A: a, WorkOrders: wos, Findings: fs, Link: s.assetLink(r, a.Code), Errors: errs}
+	d := views.AssetData{A: a, WorkOrders: wos, Findings: fs, Errors: errs}
 	d.Lat, d.Lng = views.PinValues(a.Lat, a.Lng)
 	if edit != nil { // keep what was typed
 		d.A.Name, d.A.NameEn, d.A.Location, d.A.Active = edit.Name, edit.NameEn, edit.Location, edit.Active
@@ -131,65 +127,7 @@ func (s *Server) assetUpdate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/assets/"+idStr(id), http.StatusSeeOther)
 }
 
-// assetByCode is where a scanned QR label lands.
-func (s *Server) assetByCode(w http.ResponseWriter, r *http.Request) {
-	a, err := s.q.GetAssetByCode(r.Context(), r.PathValue("code"))
-	if err != nil {
-		s.dbError(w, r, err)
-		return
-	}
-	http.Redirect(w, r, "/assets/"+idStr(a.ID), http.StatusSeeOther)
-}
-
-// assetQR serves the QR code (PNG) that opens the asset page.
-func (s *Server) assetQR(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return
-	}
-	a, err := s.q.GetAsset(r.Context(), id)
-	if err != nil {
-		s.dbError(w, r, err)
-		return
-	}
-	img, err := qrPNG(s.assetLink(r, a.Code), 360)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	w.Header().Set("Content-Type", "image/png")
-	w.Header().Set("Cache-Control", "private, max-age=86400")
-	_, _ = w.Write(img)
-}
-
-// assetLabels prints QR labels for the filtered assets (A4, 3 × 8).
-func (s *Server) assetLabels(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	rows, err := s.q.ListAssets(ctx, assetFilter(r, assetLabelCap))
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	if id := queryID(r, "id"); id != nil {
-		kept := rows[:0]
-		for _, a := range rows {
-			if a.ID == *id {
-				kept = append(kept, a)
-			}
-		}
-		rows = kept
-	}
-	q := r.URL.Query()
-	q.Del("id")
-	s.render(w, r, http.StatusOK, views.AssetLabels(views.AssetLabelsData{Rows: rows, Back: "/assets?" + q.Encode()}))
-}
-
-// assetLink is the URL a QR label encodes.
-func (s *Server) assetLink(r *http.Request, code string) string {
-	return baseURL(r) + "/a/" + url.PathEscape(code)
-}
-
+// qrPNG draws a QR code (the signature-verification code on printed records).
 func qrPNG(content string, size int) ([]byte, error) {
 	code, err := qr.Encode(content, qr.M, qr.Auto)
 	if err != nil {

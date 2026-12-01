@@ -44,7 +44,7 @@ func (o SignFieldOpts) savedFlag() string {
 	return ""
 }
 
-// SignField is a signing pad: draw, type the name, upload an image or use
+// SignField is a signing pad: draw, type the name, or use
 // the saved signature; then the consent statement to tick.
 templ SignField(o SignFieldOpts) {
 	<fieldset
@@ -66,7 +66,6 @@ templ SignField(o SignFieldOpts) {
 		<div class="flex flex-wrap gap-1 rounded-lg bg-ink-5 p-1 text-sm" role="tablist" aria-label={ t(ctx, "طريقة التوقيع") }>
 			<button type="button" role="tab" class="sig-tab" data-mode="drawn" x-on:click="pick" x-bind:aria-selected="isDraw">{ t(ctx, "رسم") }</button>
 			<button type="button" role="tab" class="sig-tab" data-mode="typed" x-on:click="pick" x-bind:aria-selected="isType">{ t(ctx, "كتابة الاسم") }</button>
-			<button type="button" role="tab" class="sig-tab" data-mode="uploaded" x-on:click="pick" x-bind:aria-selected="isUpload">{ t(ctx, "رفع صورة") }</button>
 			if o.AllowSaved {
 				<button type="button" role="tab" class="sig-tab" data-mode="saved" x-on:click="pick" x-bind:aria-selected="isSaved">{ t(ctx, "توقيعي المحفوظ") }</button>
 			}
@@ -80,17 +79,11 @@ templ SignField(o SignFieldOpts) {
 					x-text="hint"
 					data-draw={ t(ctx, "وقّع هنا بإصبعك أو بالفأرة") }
 					data-type={ t(ctx, "يُكتب الاسم بخط التوقيع") }
-					data-upload={ t(ctx, "اختر صورة توقيع على خلفية فاتحة") }
 				></p>
 			</div>
 			<div class="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-				<label class="btn btn-outline h-9 cursor-pointer" x-show="isUpload">
-					{ t(ctx, "اختيار صورة") }
-					<input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" x-on:change="upload"/>
-				</label>
 				<button type="button" class="btn btn-ghost h-9 px-2" x-show="isDraw" x-on:click="undo">{ t(ctx, "تراجع") }</button>
 				<button type="button" class="btn btn-ghost h-9 px-2" x-on:click="clear">{ t(ctx, "مسح") }</button>
-				<span class="text-fail" x-show="uploadError" x-cloak>{ t(ctx, "تعذّر قراءة الصورة. جرّب صورة أخرى.") }</span>
 			</div>
 		</div>
 		if o.AllowSaved {

@@ -1109,23 +1109,6 @@ type PasswordResetRequest struct {
 	HandledBy *int64
 }
 
-type ReportRun struct {
-	ID        int64
-	Kind      string
-	Period    time.Time
-	CreatedAt time.Time
-}
-
-type SavedView struct {
-	ID        int64
-	UserID    int64
-	Page      string
-	Name      string
-	Query     string
-	Shared    bool
-	CreatedAt time.Time
-}
-
 type Session struct {
 	Token  string
 	Data   []byte

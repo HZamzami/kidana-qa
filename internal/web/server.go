@@ -138,21 +138,16 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// search and saved views
 	mux.HandleFunc("GET /search", s.search)
-	mux.HandleFunc("POST /views", s.savedViewCreate)
-	mux.HandleFunc("POST /views/{id}/delete", s.savedViewDelete)
 
 	// contractor performance
 	mux.HandleFunc("GET /contractors", s.contractorsPage)
 	mux.HandleFunc("GET /contractors/{id}", s.contractorPage)
 	mux.HandleFunc("GET /reports/contractor/{id}", s.contractorReport)
 
-	// assets (QR labels open /a/{code})
+	// assets (built from work orders)
 	mux.HandleFunc("GET /assets", s.assetsList)
-	mux.HandleFunc("GET /assets/labels", s.assetLabels)
 	mux.HandleFunc("GET /assets/{id}", s.assetShow)
 	mux.HandleFunc("POST /assets/{id}", edit(s.assetUpdate))
-	mux.HandleFunc("GET /assets/{id}/qr.png", s.assetQR)
-	mux.HandleFunc("GET /a/{code}", s.assetByCode)
 
 	// tasks, assignments and notifications
 	mux.HandleFunc("GET /my/tasks", s.tasksPage)
@@ -186,7 +181,6 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /findings", s.findingsList)
 	mux.HandleFunc("GET /findings/export.xlsx", s.findingsExport)
 	mux.HandleFunc("GET /findings/print", s.findingsPrint)
-	mux.HandleFunc("POST /findings/bulk", edit(s.findingsBulk))
 	mux.HandleFunc("POST /findings/{id}/photos", edit(s.findingPhotoUpload))
 	mux.HandleFunc("GET /findings/{id}/edit", s.findingEdit)
 	mux.HandleFunc("POST /findings/{id}", edit(s.findingUpdate))

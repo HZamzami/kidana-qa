@@ -131,68 +131,6 @@ func (q *Queries) ContractorInspectionStats(ctx context.Context, arg ContractorI
 	return items, nil
 }
 
-const createReportRun = `-- name: CreateReportRun :one
-INSERT INTO report_runs (kind, period) VALUES ($1, $2) ON CONFLICT (kind, period) DO NOTHING RETURNING id, kind, period, created_at
-`
-
-type CreateReportRunParams struct {
-	Kind   string
-	Period time.Time
-}
-
-// ---------------------------------------------------------------- report runs
-func (q *Queries) CreateReportRun(ctx context.Context, arg CreateReportRunParams) (ReportRun, error) {
-	row := q.db.QueryRow(ctx, createReportRun, arg.Kind, arg.Period)
-	var i ReportRun
-	err := row.Scan(
-		&i.ID,
-		&i.Kind,
-		&i.Period,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const createSavedView = `-- name: CreateSavedView :exec
-INSERT INTO saved_views (user_id, page, name, query, shared) VALUES ($1, $2, $3, $4, $5)
-`
-
-type CreateSavedViewParams struct {
-	UserID int64
-	Page   string
-	Name   string
-	Query  string
-	Shared bool
-}
-
-func (q *Queries) CreateSavedView(ctx context.Context, arg CreateSavedViewParams) error {
-	_, err := q.db.Exec(ctx, createSavedView,
-		arg.UserID,
-		arg.Page,
-		arg.Name,
-		arg.Query,
-		arg.Shared,
-	)
-	return err
-}
-
-const deleteSavedView = `-- name: DeleteSavedView :execrows
-DELETE FROM saved_views WHERE id = $1 AND user_id = $2
-`
-
-type DeleteSavedViewParams struct {
-	ID     int64
-	UserID int64
-}
-
-func (q *Queries) DeleteSavedView(ctx context.Context, arg DeleteSavedViewParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSavedView, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const findingsByMonth = `-- name: FindingsByMonth :many
 SELECT to_char(m, 'YYYY-MM') AS month,
        (SELECT count(*) FROM findings f JOIN work_orders w ON w.id = f.work_order_id
@@ -250,35 +188,6 @@ func (q *Queries) GetSetting(ctx context.Context, key string) (string, error) {
 	return value, err
 }
 
-const listReportRuns = `-- name: ListReportRuns :many
-SELECT id, kind, period, created_at FROM report_runs ORDER BY period DESC LIMIT 24
-`
-
-func (q *Queries) ListReportRuns(ctx context.Context) ([]ReportRun, error) {
-	rows, err := q.db.Query(ctx, listReportRuns)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ReportRun{}
-	for rows.Next() {
-		var i ReportRun
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.Period,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listSLATargets = `-- name: ListSLATargets :many
 SELECT key, days FROM sla_targets ORDER BY key
 `
@@ -294,58 +203,6 @@ func (q *Queries) ListSLATargets(ctx context.Context) ([]SlaTarget, error) {
 	for rows.Next() {
 		var i SlaTarget
 		if err := rows.Scan(&i.Key, &i.Days); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSavedViews = `-- name: ListSavedViews :many
-SELECT v.id, v.user_id, v.page, v.name, v.query, v.shared, v.created_at, u.name AS owner_name FROM saved_views v JOIN users u ON u.id = v.user_id
-WHERE v.page = $2 AND (v.user_id = $1 OR v.shared)
-ORDER BY v.user_id <> $1, v.name
-`
-
-type ListSavedViewsParams struct {
-	UserID int64
-	Page   string
-}
-
-type ListSavedViewsRow struct {
-	ID        int64
-	UserID    int64
-	Page      string
-	Name      string
-	Query     string
-	Shared    bool
-	CreatedAt time.Time
-	OwnerName string
-}
-
-// ---------------------------------------------------------------- saved views
-func (q *Queries) ListSavedViews(ctx context.Context, arg ListSavedViewsParams) ([]ListSavedViewsRow, error) {
-	rows, err := q.db.Query(ctx, listSavedViews, arg.UserID, arg.Page)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListSavedViewsRow{}
-	for rows.Next() {
-		var i ListSavedViewsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Page,
-			&i.Name,
-			&i.Query,
-			&i.Shared,
-			&i.CreatedAt,
-			&i.OwnerName,
-		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

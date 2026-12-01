@@ -170,16 +170,6 @@ document.addEventListener("alpine:init", () => {
     print() { window.print(); },
   }));
 
-  // Row selection for bulk actions in a list: checkboxes carry
-  // x-on:change="recount", the header box x-on:change="toggleAll".
-  Alpine.data("bulkSelect", () => ({
-    count: 0,
-    boxes() { return [...this.$root.querySelectorAll('input[name="ids"]')]; },
-    recount() { this.count = this.boxes().filter((b) => b.checked).length; },
-    toggleAll(ev) { for (const b of this.boxes()) b.checked = ev.target.checked; this.recount(); },
-    get selectedText() { return (document.documentElement.lang === "en" ? "Selected: " : "المحدد: ") + this.count; },
-  }));
-
   // ---------------------------------------------------------------- field work
   // Proof of presence: asks for the location once when an inspection opens,
   // stores it on the inspection, and keeps it for photos taken afterwards.
@@ -198,20 +188,20 @@ document.addEventListener("alpine:init", () => {
   }));
 
   // ---------------------------------------------------------------- e-signatures
-  // A signing pad: draw with a finger or mouse, type the name, upload an
-  // image, or use the saved signature. The PNG (cropped to the ink) goes
+  // A signing pad: draw with a finger or mouse, type the name, or use the
+  // saved signature. The PNG (cropped to the ink) goes
   // into the hidden "<prefix>_data" input and the method into "_method".
   // The server checks the image again (not blank, size) and seals it.
   // Every property is declared here: a property first set in a method would
   // land on the outermost component (Alpine's merged scope) and be shared.
   Alpine.data("signCapture", () => ({
-    mode: "drawn", hasSaved: false, ink: false, uploadError: false,
+    mode: "drawn", hasSaved: false, ink: false,
     root: null, pad: null, out: null, methodEl: null, nameEl: null,
     strokes: [], current: null, img: null, dpr: 1, cssW: 0, cssH: 0,
     init() {
       const ds = this.$el.dataset;
       this.hasSaved = ds.saved === "1";
-      const modes = ["drawn", "typed", "uploaded"].concat(this.hasSaved ? ["saved"] : []);
+      const modes = ["drawn", "typed"].concat(this.hasSaved ? ["saved"] : []);
       this.mode = modes.includes(ds.method) ? ds.method : (this.hasSaved ? "saved" : "drawn");
       // Direct references found inside this pad only ($refs isn't reliably
       // scoped while several pads initialise), kept for observers that may
@@ -253,13 +243,12 @@ document.addEventListener("alpine:init", () => {
     },
     get isDraw() { return this.mode === "drawn"; },
     get isType() { return this.mode === "typed"; },
-    get isUpload() { return this.mode === "uploaded"; },
     get isSaved() { return this.mode === "saved"; },
     get hintVisible() { return !this.ink && !this.isSaved; },
     get hint() {
       const el = this.root.querySelector("[data-draw]");
       if (!el) return "";
-      return this.isType ? el.dataset.type : this.isUpload ? el.dataset.upload : el.dataset.draw;
+      return this.isType ? el.dataset.type : el.dataset.draw;
     },
     // Keep the drawing when the pad changes size (rotating a phone).
     fit() {
@@ -284,7 +273,7 @@ document.addEventListener("alpine:init", () => {
       if (m === "typed") this.renderTyped();
     },
     reset() {
-      this.strokes = []; this.current = null; this.img = null; this.ink = false; this.uploadError = false;
+      this.strokes = []; this.current = null; this.img = null; this.ink = false;
       this.out.value = "";
       this.redraw();
     },
@@ -329,37 +318,6 @@ document.addEventListener("alpine:init", () => {
       g.fillStyle = "#4C4F53"; g.textAlign = "center"; g.textBaseline = "middle";
       g.fillText(text, this.cssW / 2, this.cssH / 2);
       this.export();
-    },
-    // Upload: scale the image into the pad and make the paper transparent.
-    upload(ev) {
-      const file = ev.target.files && ev.target.files[0];
-      ev.target.value = "";
-      this.uploadError = false;
-      if (!file) return;
-      if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 10 * 1024 * 1024) { this.uploadError = true; return; }
-      const url = URL.createObjectURL(file);
-      const im = new Image();
-      im.onload = () => {
-        URL.revokeObjectURL(url);
-        const k = Math.min(1200 / im.width, 600 / im.height, 1);
-        const w = Math.max(1, Math.round(im.width * k)), h = Math.max(1, Math.round(im.height * k));
-        const off = document.createElement("canvas");
-        off.width = w; off.height = h;
-        const og = off.getContext("2d", { willReadFrequently: true });
-        og.drawImage(im, 0, 0, w, h);
-        const d = og.getImageData(0, 0, w, h), px = d.data;
-        let dark = 0;
-        for (let i = 0; i < px.length; i += 4) {
-          const lum = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
-          if (lum > 190) px[i + 3] = 0; else { px[i + 3] = 255; dark++; }
-        }
-        if (dark < 150) { this.uploadError = true; return; }
-        og.putImageData(d, 0, 0);
-        this.strokes = []; this.img = off; this.ink = true;
-        this.redraw(); this.export();
-      };
-      im.onerror = () => { URL.revokeObjectURL(url); this.uploadError = true; };
-      im.src = url;
     },
     // The PNG sent to the server: the ink only, with a small margin.
     export() {

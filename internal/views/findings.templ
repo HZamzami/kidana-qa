@@ -17,7 +17,6 @@ type FindingsListData struct {
 	AssetGroups []Option
 	Contractors []Option
 	Today       string
-	Views       ViewsBar
 }
 
 func (d FindingsListData) query() string { return d.Query.Encode() }
@@ -36,7 +35,6 @@ templ FindingsPage(d FindingsListData) {
 		@PageHeader(t(ctx, "الملاحظات والإجراءات التصحيحية"), t(ctx, "متابعة عدم المطابقة حتى الإغلاق. لا يُعتمد أمر العمل وفيه ملاحظة مفتوحة.")) {
 			<a href="/findings" class="btn btn-ghost">{ t(ctx, "إعادة ضبط الفلاتر") }</a>
 		}
-		@SavedViewsBar(d.Views)
 		@QuickTabs("/findings", d.Query, findingTabs)
 		<form
 			class="card p-3 mb-4 grid grid-cols-1 items-end gap-3"
@@ -65,7 +63,7 @@ templ FindingsPage(d FindingsListData) {
 			}
 			<noscript><button class="btn btn-primary">{ t(ctx, "تطبيق") }</button></noscript>
 		</form>
-		<div id="findings-results" class="card overflow-hidden" x-data="bulkSelect">
+		<div id="findings-results" class="card overflow-hidden">
 			if len(d.Rows) == 0 {
 				@EmptyState(t(ctx, "لا توجد ملاحظات ضمن هذا العرض"), "")
 			} else {
@@ -79,24 +77,6 @@ templ FindingsPage(d FindingsListData) {
 						<a class="btn btn-gold" href={ templ.URL("/findings/export.xlsx?" + d.query()) }>{ t(ctx, "تنزيل ملف Excel") }</a>
 					</span>
 				</div>
-				if appctx.CanEdit(ctx) {
-					<form id="bulk" method="post" action="/findings/bulk" class="flex flex-wrap items-end gap-2 px-3 py-2.5 border-b border-ink-10 bg-ink-5" x-show="count > 0" x-cloak>
-						<span class="text-sm font-medium self-center" x-text="selectedText"></span>
-						<div>
-							<label class="label" for="bulk_due">{ t(ctx, "تاريخ الإغلاق المستهدف") }</label>
-							<input class="input h-9" type="date" id="bulk_due" name="due_date"/>
-						</div>
-						<div>
-							<label class="label" for="bulk_owner">{ t(ctx, "مسؤول المعالجة") }</label>
-							<input class="input h-9" id="bulk_owner" name="owner" maxlength="80"/>
-						</div>
-						<label class="flex items-center gap-1.5 text-sm h-9">
-							<input type="checkbox" name="in_progress" value="on" class="size-4"/>
-							{ t(ctx, "تحويل إلى «قيد المعالجة»") }
-						</label>
-						<button type="submit" class="btn btn-primary h-9">{ t(ctx, "تطبيق على المحدد") }</button>
-					</form>
-				}
 				<ul class="md:hidden divide-y divide-ink-10">
 					for _, f := range d.Rows {
 						<li>
@@ -121,9 +101,6 @@ templ FindingsPage(d FindingsListData) {
 					<table class="table">
 						<thead>
 							<tr>
-								if appctx.CanEdit(ctx) {
-									<th class="w-0"><input type="checkbox" class="size-4" aria-label={ t(ctx, "تحديد الكل") } x-on:change="toggleAll"/></th>
-								}
 								<th>{ t(ctx, "الحالة") }</th>
 								<th>{ t(ctx, "أمر العمل") }</th>
 								<th>{ t(ctx, "الموقع") }</th>
@@ -137,13 +114,6 @@ templ FindingsPage(d FindingsListData) {
 						<tbody>
 							for _, f := range d.Rows {
 								<tr>
-									if appctx.CanEdit(ctx) {
-										<td>
-											if f.Status != gen.FindingStatusClosed {
-												<input type="checkbox" form="bulk" name="ids" value={ idStr(f.ID) } class="size-4" aria-label={ t(ctx, "تحديد") } x-on:change="recount"/>
-											}
-										</td>
-									}
 									<td class="whitespace-nowrap">
 										@FindingStatusPill(string(f.Status), f.Status != gen.FindingStatusClosed && f.DueDate != nil && isoDate(f.DueDate) < d.Today)
 										@SeverityPill(string(f.Severity))

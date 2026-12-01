@@ -10,36 +10,6 @@ import (
 	"time"
 )
 
-const bulkUpdateFindings = `-- name: BulkUpdateFindings :execrows
-UPDATE findings SET
-    due_date = COALESCE($1, due_date),
-    owner = COALESCE($2, owner),
-    status = CASE WHEN $3::boolean AND status = 'open' THEN 'in_progress'::finding_status ELSE status END,
-    updated_at = now()
-WHERE id = ANY($4::bigint[]) AND status <> 'closed'
-`
-
-type BulkUpdateFindingsParams struct {
-	DueDate        *time.Time
-	Owner          *string
-	MarkInProgress bool
-	Ids            []int64
-}
-
-// Bulk changes from the findings list. NULL leaves a field as it is.
-func (q *Queries) BulkUpdateFindings(ctx context.Context, arg BulkUpdateFindingsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, bulkUpdateFindings,
-		arg.DueDate,
-		arg.Owner,
-		arg.MarkInProgress,
-		arg.Ids,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const closeFinding = `-- name: CloseFinding :exec
 UPDATE findings SET status = 'closed', closure_note = $2, closed_at = now(), closed_by = $3, updated_at = now()
 WHERE id = $1

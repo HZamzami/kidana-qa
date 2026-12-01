@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"time"
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
@@ -20,7 +19,6 @@ const (
 	notifyAssigned       = "assigned"
 	notifyReinspection   = "reinspection"
 	notifyResetRequest   = "reset_request"
-	notifyReportReady    = "report_ready"
 )
 
 // note is one notification to send to several users.
@@ -165,7 +163,6 @@ func (s *Server) runReminders(ctx context.Context) {
 		}
 		s.notify(ctx, s.q, users, n)
 	}
-	s.runScheduledReports(ctx)
 }
 
 // findingAudience is who follows a finding: the inspector who raised it.
@@ -182,38 +179,4 @@ func clip(s string, n int) string {
 		return s
 	}
 	return string(r[:n-1]) + "…"
-}
-
-// runScheduledReports books last month's report once and tells admins.
-func (s *Server) runScheduledReports(ctx context.Context) {
-	today := dates.Today()
-	period := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
-	run, err := s.q.CreateReportRun(ctx, gen.CreateReportRunParams{Kind: "monthly", Period: period})
-	if err != nil {
-		if !isNoRows(err) {
-			s.log.Warn("report run", "err", err)
-		}
-		return // already done for this month
-	}
-	admins, err := s.q.ListAdmins(ctx)
-	if err != nil {
-		return
-	}
-	ids := make([]int64, len(admins))
-	for i, a := range admins {
-		ids[i] = a.ID
-	}
-	s.notify(ctx, s.q, ids, note{
-		kind: notifyReportReady, link: "/data", dedupe: "report:" + idStr(run.ID),
-		params: map[string]string{"period": period.Format("01/2006")},
-	})
-}
-
-// reportRuns lists generated monthly reports for the data page.
-func (s *Server) reportRuns(r *http.Request) []gen.ReportRun {
-	runs, err := s.q.ListReportRuns(r.Context())
-	if err != nil {
-		s.log.Warn("report runs", "err", err)
-	}
-	return runs
 }

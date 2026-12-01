@@ -85,22 +85,3 @@ SELECT to_char(m, 'YYYY-MM') AS month,
            AND (sqlc.narg(contractor_id)::bigint IS NULL OR w.contractor_id = sqlc.narg(contractor_id)))::int AS closed
 FROM generate_series(date_trunc('month', sqlc.arg(date_from)::date), date_trunc('month', sqlc.arg(date_to)::date), interval '1 month') AS m
 ORDER BY m;
-
--- ---------------------------------------------------------------- saved views
--- name: ListSavedViews :many
-SELECT v.*, u.name AS owner_name FROM saved_views v JOIN users u ON u.id = v.user_id
-WHERE v.page = $2 AND (v.user_id = $1 OR v.shared)
-ORDER BY v.user_id <> $1, v.name;
-
--- name: CreateSavedView :exec
-INSERT INTO saved_views (user_id, page, name, query, shared) VALUES ($1, $2, $3, $4, $5);
-
--- name: DeleteSavedView :execrows
-DELETE FROM saved_views WHERE id = $1 AND user_id = $2;
-
--- ---------------------------------------------------------------- report runs
--- name: CreateReportRun :one
-INSERT INTO report_runs (kind, period) VALUES ($1, $2) ON CONFLICT (kind, period) DO NOTHING RETURNING *;
-
--- name: ListReportRuns :many
-SELECT * FROM report_runs ORDER BY period DESC LIMIT 24;

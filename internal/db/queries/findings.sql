@@ -99,12 +99,3 @@ SELECT f.id FROM findings f JOIN work_orders w ON w.id = f.work_order_id
 WHERE w.asset <> '' AND lower(w.asset) = lower(sqlc.arg(asset)::text) AND f.criterion_id = sqlc.arg(criterion_id)
   AND f.work_order_id <> sqlc.arg(work_order_id) AND f.created_at >= sqlc.arg(since)::timestamptz
 ORDER BY f.created_at DESC LIMIT 1;
-
--- Bulk changes from the findings list. NULL leaves a field as it is.
--- name: BulkUpdateFindings :execrows
-UPDATE findings SET
-    due_date = COALESCE(sqlc.narg(due_date), due_date),
-    owner = COALESCE(sqlc.narg(owner), owner),
-    status = CASE WHEN sqlc.arg(mark_in_progress)::boolean AND status = 'open' THEN 'in_progress'::finding_status ELSE status END,
-    updated_at = now()
-WHERE id = ANY(sqlc.arg(ids)::bigint[]) AND status <> 'closed';

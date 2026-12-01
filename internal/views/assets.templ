@@ -20,12 +20,8 @@ type AssetsData struct {
 
 templ AssetsPage(d AssetsData) {
 	@App(t(ctx, "الأصول")) {
-		@PageHeader(t(ctx, "الأصول"), t(ctx, "سجل الأصول وتاريخ كل أصل. امسح رمز QR الملصق على الأصل لفتح صفحته في الموقع.")) {
+		@PageHeader(t(ctx, "الأصول"), t(ctx, "سجل يُبنى تلقائياً من أوامر العمل: تاريخ كل أصل وأعطاله المتكررة.")) {
 			<a href="/assets" class="btn btn-ghost">{ t(ctx, "إعادة ضبط الفلاتر") }</a>
-			<a href={ templ.URL("/assets/labels?" + d.Query.Encode()) } class="btn btn-outline" target="_blank" rel="noopener">
-				@PrintIcon()
-				{ t(ctx, "طباعة ملصقات الأصول (QR)") }
-			</a>
 		}
 		<form
 			class="card p-3 mb-4 grid grid-cols-2 md:grid-cols-5 items-end gap-3"
@@ -113,7 +109,6 @@ type AssetData struct {
 	A                           gen.GetAssetRow
 	WorkOrders                  []gen.ListWorkOrdersByAssetRow
 	Findings                    []gen.ListFindingsByAssetRow
-	Link                        string // what the QR label encodes
 	Sites, Systems, AssetGroups []Option
 	Lat, Lng                    string // pin inputs
 	SiteCenters                 string // JSON site id → pin for the map
@@ -177,13 +172,6 @@ templ AssetPage(d AssetData) {
 				if wo := d.openWorkOrder(); wo != 0 && appctx.CanEdit(ctx) {
 					<a href={ u("/work-orders/%d", wo) } class="btn btn-primary mt-4">{ t(ctx, "افتح أمر العمل الجاري للفحص") }</a>
 				}
-			</div>
-			<div class="text-center">
-				<img src={ path("/assets/%d/qr.png", d.A.ID) } alt={ t(ctx, "رمز QR للأصل") } class="size-36 mx-auto rounded-lg border border-ink-10 bg-white p-1"/>
-				<a href={ templ.URL("/assets/labels?all=1&id=" + idStr(d.A.ID)) } target="_blank" rel="noopener" class="btn btn-ghost btn-sm mt-2">
-					@PrintIcon()
-					{ t(ctx, "طباعة الملصق") }
-				</a>
 			</div>
 		</section>
 		<div class="mt-5 grid gap-5 lg:grid-cols-5">
@@ -275,44 +263,4 @@ func idPtrStr(p *int64) string {
 		return ""
 	}
 	return idStr(*p)
-}
-
-// ---------------------------------------------------------------- QR label sheet (A4, 3 × 8)
-
-type AssetLabelsData struct {
-	Rows []gen.ListAssetsRow
-	Back string
-}
-
-templ AssetLabels(d AssetLabelsData) {
-	@Base(t(ctx, "ملصقات QR للأصول")) {
-		<div class="print-root" x-data="printPage" data-auto={ tern(len(d.Rows) > 0, "1", "0") }>
-			<div class="no-print sticky top-0 z-10 bg-white border-b border-ink-10 shadow-sm">
-				<div class="mx-auto max-w-[210mm] px-4 py-3 flex flex-wrap items-center gap-3">
-					<p class="font-semibold">{ t(ctx, "ملصقات QR للأصول") } <span class="text-ink-60 text-sm num">{ itoa(len(d.Rows)) }</span></p>
-					<div class="ms-auto flex gap-2">
-						<a href={ templ.SafeURL(d.Back) } class="btn btn-ghost">{ t(ctx, "رجوع") }</a>
-						<button type="button" class="btn btn-primary" @click="print">{ t(ctx, "طباعة / حفظ PDF") }</button>
-					</div>
-				</div>
-			</div>
-			<div class="sheets">
-				<div class="sheet labels">
-					for _, a := range d.Rows {
-						<div class="label-cell">
-							<img src={ path("/assets/%d/qr.png", a.ID) } alt="" class="size-[26mm]"/>
-							<div class="min-w-0">
-								<p class="font-bold num text-[10pt] leading-tight break-all" dir="ltr">{ a.Code }</p>
-								if n := nm(ctx, a.Name, a.NameEn); n != "" {
-									<p class="text-[7.5pt] leading-tight">{ n }</p>
-								}
-								<p class="text-[7pt] text-ink-60 leading-tight">{ nm(ctx, a.SiteName, a.SiteNameEn) }</p>
-								<p class="text-[6.5pt] text-ink-60 mt-1">{ t(ctx, "كدانة · امسح لفتح سجل الأصل") }</p>
-							</div>
-						</div>
-					}
-				</div>
-			</div>
-		</div>
-	}
 }

@@ -24,7 +24,6 @@ type WOListData struct {
 	Contractors []Option
 	Statuses    []Option
 	Priorities  []Option
-	Views       ViewsBar
 }
 
 func (d WOListData) val(k string) string { return d.Query.Get(k) }
@@ -62,7 +61,6 @@ templ WorkOrdersPage(d WOListData) {
 				<a href="/work-orders/new" class="btn btn-primary">{ t(ctx, "＋ أمر عمل جديد") }</a>
 			}
 		}
-		@SavedViewsBar(d.Views)
 		@QuickTabs("/work-orders", d.Query, woTabs)
 		<form
 			class="card p-3 mb-4 grid grid-cols-1 items-end gap-3"

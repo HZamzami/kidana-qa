@@ -6,7 +6,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -62,7 +61,7 @@ func (s *Server) findingsList(w http.ResponseWriter, r *http.Request) {
 	}
 	s.render(w, r, http.StatusOK, views.FindingsPage(views.FindingsListData{
 		Rows: rows, Query: r.URL.Query(), Sites: lk.Sites, Systems: lk.Systems, AssetGroups: lk.AssetGroups,
-		Contractors: lk.Contractors, Today: time.Now().Format(time.DateOnly), Views: s.savedViews(r, "findings", r.URL.Query()),
+		Contractors: lk.Contractors, Today: time.Now().Format(time.DateOnly),
 	}))
 }
 
@@ -302,36 +301,6 @@ func (s *Server) photoError(w http.ResponseWriter, r *http.Request, err error, c
 		msg = appctx.T(ctx, "الملف ليس صورة مدعومة (JPG أو PNG أو WEBP)")
 	}
 	s.renderFinding(w, r, http.StatusUnprocessableEntity, cur, findingValues(cur), map[string]string{"photos": msg})
-}
-
-// findingsBulk applies one change to the selected findings (staff).
-func (s *Server) findingsBulk(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	_ = r.ParseForm()
-	var ids []int64
-	for _, v := range r.PostForm["ids"] {
-		if id, err := strconv.ParseInt(v, 10, 64); err == nil && id > 0 {
-			ids = append(ids, id)
-		}
-	}
-	f := newForm(r)
-	p := gen.BulkUpdateFindingsParams{Ids: ids, DueDate: f.OptDate("due_date"), MarkInProgress: f.Bool("in_progress")}
-	if o := f.Str("owner"); o != "" {
-		p.Owner = &o
-	}
-	if len(ids) == 0 || (p.DueDate == nil && p.Owner == nil && !p.MarkInProgress) {
-		s.flash(ctx, appctx.T(ctx, "اختر ملاحظة واحدة على الأقل وتعديلاً واحداً"), "warn")
-		http.Redirect(w, r, backTo(r), http.StatusSeeOther)
-		return
-	}
-	n, err := s.q.BulkUpdateFindings(ctx, p)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	s.audit(ctx, s.q, "finding", 0, "bulk_updated", map[string]any{"ids": ids, "due_date": fmtDate(p.DueDate), "owner": p.Owner, "in_progress": p.MarkInProgress})
-	s.flash(ctx, appctx.Tf(ctx, "تم تحديث %d ملاحظة", n), "ok")
-	http.Redirect(w, r, backTo(r), http.StatusSeeOther)
 }
 
 func (s *Server) findingReopen(w http.ResponseWriter, r *http.Request) {

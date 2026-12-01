@@ -1,7 +1,6 @@
 package views
 
 import (
-	"github.com/HZamzami/kidana-quality/internal/appctx"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 )
 
@@ -69,54 +68,4 @@ templ SearchPage(d SearchData) {
 			</div>
 		}
 	}
-}
-
-// ---------------------------------------------------------------- saved views
-
-type ViewsBar struct {
-	Page, Base, Query string
-	Views             []gen.ListSavedViewsRow
-	Me                int64
-}
-
-// SavedViewsBar shows saved filter views as chips and a form to save the
-// current filters.
-templ SavedViewsBar(v ViewsBar) {
-	<div class="mb-3 flex flex-wrap items-center gap-2" x-data="disclosure">
-		for _, sv := range v.Views {
-			<span class={ "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs", templ.KV("border-gold bg-gold-10", sv.Query == v.Query), templ.KV("border-ink-10 bg-white", sv.Query != v.Query) }>
-				<a href={ templ.URL(v.Base + "?" + sv.Query) } class="hover:underline">{ sv.Name }</a>
-				if sv.Shared {
-					<span class="text-ink-60 inline-flex items-center gap-0.5 text-xs">
-						@Icon("users", "size-3.5")
-						{ t(ctx, "مشترك") }
-					</span>
-				}
-				if sv.UserID == v.Me {
-					<span x-data="confirmAction" class="inline-flex items-center gap-1">
-						<button type="button" class="grid place-items-center size-7 rounded-full text-ink-60 hover:text-fail hover:bg-fail-10" aria-label={ t(ctx, "حذف العرض") } x-on:click="ask" x-show="!asking">
-							@Icon("x", "size-3.5")
-						</button>
-						<form method="post" action={ u("/views/%d/delete", sv.ID) } x-show="asking" x-cloak class="inline-flex items-center gap-1">
-							<button type="submit" class="btn btn-danger btn-sm">{ t(ctx, "حذف") }</button>
-							<button type="button" class="btn btn-ghost btn-sm" x-on:click="cancel">{ t(ctx, "تراجع") }</button>
-						</form>
-					</span>
-				}
-			</span>
-		}
-		<button type="button" class="btn btn-ghost btn-sm" x-on:click="toggle">{ t(ctx, "＋ حفظ العرض الحالي") }</button>
-		<form method="post" action="/views" class="flex flex-wrap items-center gap-2" x-show="open" x-cloak>
-			<input type="hidden" name="page" value={ v.Page }/>
-			<input type="hidden" name="query" value={ v.Query }/>
-			<input class="input h-8 w-48 text-xs" name="name" maxlength="60" required placeholder={ t(ctx, "اسم العرض") } aria-label={ t(ctx, "اسم العرض") }/>
-			if appctx.CanEdit(ctx) {
-				<label class="flex items-center gap-1 text-xs">
-					<input type="checkbox" name="shared" value="on" class="size-3.5"/>
-					{ t(ctx, "مشترك مع الجميع") }
-				</label>
-			}
-			<button type="submit" class="btn btn-primary btn-sm">{ t(ctx, "حفظ") }</button>
-		</form>
-	</div>
 }

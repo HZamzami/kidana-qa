@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/HZamzami/kidana-quality/internal/dates"
+
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
@@ -21,27 +23,38 @@ type ImportOutcome struct {
 	Error     string
 }
 
-templ DataPage(out *ImportOutcome, runs []gen.ReportRun) {
+// recentMonths are the last n full months, newest first, for the monthly
+// report links (the report is built on demand; nothing is stored).
+func recentMonths(n int) []time.Time {
+	t := dates.Today()
+	first := time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	out := make([]time.Time, n)
+	for i := range out {
+		out[i] = first.AddDate(0, -(i + 1), 0)
+	}
+	return out
+}
+
+templ DataPage(out *ImportOutcome) {
 	@App(t(ctx, "البيانات والتقارير")) {
 		@PageHeader(t(ctx, "البيانات والتقارير"), t(ctx, "تصدير التقارير واستيراد أوامر العمل"))
-		if len(runs) > 0 {
-			<section class="card overflow-hidden mb-4">
-				<h2 class="px-4 pt-4 pb-1 font-semibold">{ t(ctx, "التقارير الشهرية") }</h2>
-				<p class="px-4 pb-2 text-xs text-ink-60">{ t(ctx, "يُجهَّز تقرير كل شهر تلقائياً في أوله، ويصل تنبيه لمديري النظام.") }</p>
-				<ul class="divide-y divide-ink-10">
-					for _, rn := range runs {
-						<li class="flex flex-wrap items-center gap-2 px-4 py-2.5">
-							<span class="font-medium num">{ rn.Period.Format("01/2006") }</span>
-							<span class="ms-auto flex flex-wrap gap-2">
-								<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href={ templ.URL("/reports/print?" + monthQuery(rn.Period)) }>{ t(ctx, "تقرير للطباعة") }</a>
-								<a class="btn btn-ghost btn-sm" href={ templ.URL("/reports/export.xlsx?" + monthQuery(rn.Period)) }>{ t(ctx, "تنزيل ملف Excel") }</a>
-								<a class="btn btn-ghost btn-sm" href={ templ.URL("/contractors?" + monthQuery(rn.Period)) }>{ t(ctx, "أداء المقاولين") }</a>
-							</span>
-						</li>
-					}
-				</ul>
-			</section>
-		}
+		{{ months := recentMonths(6) }}
+		<section class="card overflow-hidden mb-4">
+			<h2 class="px-4 pt-4 pb-1 font-semibold">{ t(ctx, "التقارير الشهرية") }</h2>
+			<p class="px-4 pb-2 text-xs text-ink-60">{ t(ctx, "تقرير كل شهر جاهز عند فتحه، من البيانات الحالية.") }</p>
+			<ul class="divide-y divide-ink-10">
+				for _, period := range months {
+					<li class="flex flex-wrap items-center gap-2 px-4 py-2.5">
+						<span class="font-medium num">{ period.Format("01/2006") }</span>
+						<span class="ms-auto flex flex-wrap gap-2">
+							<a class="btn btn-outline btn-sm" target="_blank" rel="noopener" href={ templ.URL("/reports/print?" + monthQuery(period)) }>{ t(ctx, "تقرير للطباعة") }</a>
+							<a class="btn btn-ghost btn-sm" href={ templ.URL("/reports/export.xlsx?" + monthQuery(period)) }>{ t(ctx, "تنزيل ملف Excel") }</a>
+							<a class="btn btn-ghost btn-sm" href={ templ.URL("/contractors?" + monthQuery(period)) }>{ t(ctx, "أداء المقاولين") }</a>
+						</span>
+					</li>
+				}
+			</ul>
+		</section>
 		<div class="grid gap-4 lg:grid-cols-3">
 			<section class="card p-5">
 				<h2 class="font-semibold">{ t(ctx, "تصدير") }</h2>

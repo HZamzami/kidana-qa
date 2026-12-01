@@ -61,15 +61,6 @@ func TestInsights(t *testing.T) {
 		t.Fatal("partial search")
 	}
 
-	// Saved views.
-	e.post(c, "/views", url.Values{"page": {"work-orders"}, "name": {"طارئ"}, "query": {"priority=emergency"}})
-	if _, body := e.get(c, "/work-orders"); !strings.Contains(body, "priority=emergency") {
-		t.Fatal("saved view chip missing")
-	}
-	if _, body := e.get(admin, "/work-orders"); strings.Contains(body, ">طارئ</a>") {
-		t.Fatal("a private view must not show for others")
-	}
-
 	// SLA filter, scorecards, targets.
 	if res, _ := e.get(c, "/work-orders?sla=at_risk"); res.StatusCode != http.StatusOK {
 		t.Fatal("sla filter")
