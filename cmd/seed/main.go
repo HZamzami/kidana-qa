@@ -126,7 +126,7 @@ func run(log *slog.Logger, n int, reset bool) error {
 		return err
 	}
 	log.Info("seeded dummy data",
-		slog.Int("work_orders", n), slog.Int("inspections", s.inspections), slog.Int("findings", s.findings),
+		slog.Int("work_orders", n), slog.Int("inspections", s.inspections), slog.Int("findings", s.findings), slog.Int("incidents", s.incidents),
 		slog.Int("signatures", s.signatures),
 		slog.String("inspector_login", "insp1@"+demoDomain), slog.String("password", demoPassword))
 	return nil
@@ -197,7 +197,7 @@ type seeder struct {
 	woPins    map[int64]domain.Pin // where each work order's asset is
 	signFiles []string             // stored images, removed if seeding fails
 
-	inspections, findings, signatures int
+	inspections, findings, signatures, incidents int
 }
 
 func (s *seeder) seed(ctx context.Context, n int) error {
@@ -671,7 +671,87 @@ func (s *seeder) inspect(ctx context.Context, woID int64, stage gen.InspectionSt
 	if err := s.signOff(ctx, woID, in.ID, inspector, c, day, gLat, gLng); err != nil {
 		return false, err
 	}
+	// Now and then the inspector reports a near miss, rarely an injury;
+	// weaker contractors have more.
+	risk := 1.6 - c.Quality
+	switch {
+	case stage == gen.InspectionStageDuring && s.chance(0.025*risk):
+		err = s.incident(ctx, woID, in.ID, stage, day, inspector, gen.IncidentKindLta)
+	case s.chance(tern(stage == gen.InspectionStageDuring, 0.12, 0.04) * risk):
+		err = s.incident(ctx, woID, in.ID, stage, day, inspector, gen.IncidentKindNearMiss)
+	}
+	if err != nil {
+		return false, err
+	}
 	return passed, nil
+}
+
+func tern[T any](c bool, a, b T) T {
+	if c {
+		return a
+	}
+	return b
+}
+
+// Demo near misses and lost-time accidents, as inspectors would describe them.
+var nearMisses = []struct{ event, desc, sev, like string }{
+	{"struck_by", "سقط مفتاح ربط من السقالة على بعد متر من فني يعمل في الأسفل", "serious", "possible"},
+	{"slip_trip", "أرضية غرفة المضخات مبللة بتسرب ماء دون علامة تحذير", "minor", "likely"},
+	{"electric", "لوحة كهربائية مفتوحة دون عزل أثناء العمل على الدائرة المجاورة", "major", "possible"},
+	{"fall_height", "فني يعمل على سطح المبنى دون حزام أمان قرب الحافة", "major", "likely"},
+	{"heat", "فني ظهرت عليه علامات إجهاد حراري وقت الظهيرة فأُوقف وأُعطي ماء وظلاً", "serious", "likely"},
+	{"manual_handling", "رفع ضاغط ثقيل يدوياً دون رافعة", "minor", "possible"},
+	{"vehicle", "رافعة شوكية تحركت للخلف دون منبّه صوتي قرب المشاة", "serious", "unlikely"},
+}
+
+var injuries = []struct{ event, desc, injury, body, treat string }{
+	{"cut", "جرح في اليد أثناء فك غطاء معدني حاد دون قفازات", "cut", "hand", "clinic"},
+	{"slip_trip", "تعثّر فني بكابل على الأرض وأصيب في الكاحل", "sprain", "leg", "hospital"},
+	{"burn", "حرق في الذراع من أنبوب ساخن لم يُعزل", "burn", "arm", "clinic"},
+}
+
+var factorSets = [][]string{{"ppe"}, {"housekeeping"}, {"procedure", "supervision"}, {"permit"}, {"environment"}, {"training", "ppe"}}
+
+func (s *seeder) incident(ctx context.Context, woID, inID int64, stage gen.InspectionStage, day time.Time, by int64, kind gen.IncidentKind) error {
+	at := day.Add(time.Duration(8+s.rng.IntN(8))*time.Hour + time.Duration(s.rng.IntN(60))*time.Minute - 3*time.Hour) // Riyadh working hours
+	p := gen.CreateIncidentParams{
+		WorkOrderID: woID, InspectionID: &inID, Stage: &stage, Kind: kind, OccurredAt: at,
+		WorkStopped: s.chance(0.6), Factors: factorSets[s.rng.IntN(len(factorSets))], ReportedBy: &by,
+		ImmediateAction: "أُوقف العمل وأُزيل مصدر الخطر وأُبلغ مشرف المقاول",
+	}
+	if kind == gen.IncidentKindLta {
+		x := injuries[s.rng.IntN(len(injuries))]
+		days := int32(1 + s.rng.IntN(6)) //nolint:gosec // small
+		ret := day.AddDate(0, 0, int(days)+1)
+		p.EventType, p.Description, p.InjuryType, p.BodyPart, p.Treatment = x.event, x.desc, x.injury, x.body, x.treat
+		p.PersonName, p.Employer, p.JobTitle, p.DaysLost, p.ReturnDate = repNames[s.rng.IntN(len(repNames))], "contractor", "فني صيانة", &days, &ret
+		p.WorkStopped = true
+	} else {
+		x := nearMisses[s.rng.IntN(len(nearMisses))]
+		p.EventType, p.Description, p.PotentialSeverity, p.Likelihood = x.event, x.desc, x.sev, x.like
+		p.Risk = domain.IncidentRisk(x.sev, x.like)
+	}
+	n, err := s.q.CreateIncident(ctx, p)
+	if err != nil {
+		return err
+	}
+	s.incidents++
+	// Older reports are investigated and closed; recent ones are still open.
+	status := "open"
+	if age := s.today.Sub(day).Hours() / 24; age > 30 || (age > 7 && s.chance(0.5)) {
+		status = "closed"
+	} else if age > 2 {
+		status = "investigating"
+	}
+	causes := []string{"people", "procedure", "supervision", "equipment"}
+	_, err = s.tx.Exec(ctx, `UPDATE incidents SET status = $2::incident_status, created_at = $3, updated_at = $3,
+		root_cause_category = CASE WHEN $2 = 'open' THEN NULL ELSE $4::root_cause END,
+		root_cause = CASE WHEN $2 = 'open' THEN '' ELSE 'لم يُتّبع الإجراء الآمن ولم يُراجع المشرف الموقع قبل البدء' END,
+		closure_note = CASE WHEN $2 = 'closed' THEN 'نُفذت التوعية وأُضيف البند لاجتماع السلامة الصباحي' ELSE '' END,
+		closed_at = CASE WHEN $2 = 'closed' THEN $3::timestamptz + interval '5 days' END,
+		closed_by = CASE WHEN $2 = 'closed' THEN $5::bigint END
+		WHERE id = $1`, n.ID, status, at.Add(time.Hour), causes[s.rng.IntN(len(causes))], s.admin.ID)
+	return err
 }
 
 var repNames = []string{"سالم العتيبي", "مازن الحربي", "هاني الشمري", "فيصل القرني", "بدر السبيعي", "عادل المطيري"}
