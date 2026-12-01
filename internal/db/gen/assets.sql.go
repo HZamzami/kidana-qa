@@ -11,8 +11,8 @@ import (
 )
 
 const ensureAsset = `-- name: EnsureAsset :one
-INSERT INTO assets (code, site_id, system_id, asset_group_id, location, lat, lng)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO assets (code, site_id, system_id, asset_group_id, location)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (code) DO UPDATE SET code = assets.code
 RETURNING id
 `
@@ -23,12 +23,10 @@ type EnsureAssetParams struct {
 	SystemID     *int64
 	AssetGroupID *int64
 	Location     string
-	Lat          *float64
-	Lng          *float64
 }
 
 // Finds or creates the asset for a work order's asset code; a new asset takes
-// the work order's site, system, group, location and pin.
+// the work order's site, system, group and location.
 func (q *Queries) EnsureAsset(ctx context.Context, arg EnsureAssetParams) (int64, error) {
 	row := q.db.QueryRow(ctx, ensureAsset,
 		arg.Code,
@@ -36,8 +34,6 @@ func (q *Queries) EnsureAsset(ctx context.Context, arg EnsureAssetParams) (int64
 		arg.SystemID,
 		arg.AssetGroupID,
 		arg.Location,
-		arg.Lat,
-		arg.Lng,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -45,10 +41,9 @@ func (q *Queries) EnsureAsset(ctx context.Context, arg EnsureAssetParams) (int64
 }
 
 const getAsset = `-- name: GetAsset :one
-SELECT a.id, a.code, a.name, a.name_en, a.site_id, a.system_id, a.asset_group_id, a.location, a.active, a.created_at, a.lat, a.lng, COALESCE(s.name, '')::text AS site_name, COALESCE(s.name_en, '')::text AS site_name_en,
+SELECT a.id, a.code, a.name, a.name_en, a.site_id, a.system_id, a.asset_group_id, a.location, a.active, a.created_at, COALESCE(s.name, '')::text AS site_name, COALESCE(s.name_en, '')::text AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
-       COALESCE(ag.name, '')::text AS asset_group_name, COALESCE(ag.name_en, '')::text AS asset_group_name_en,
-       s.lat AS site_lat, s.lng AS site_lng
+       COALESCE(ag.name, '')::text AS asset_group_name, COALESCE(ag.name_en, '')::text AS asset_group_name_en
 FROM assets a
 LEFT JOIN sites s ON s.id = a.site_id
 LEFT JOIN systems sy ON sy.id = a.system_id
@@ -67,16 +62,12 @@ type GetAssetRow struct {
 	Location         string
 	Active           bool
 	CreatedAt        time.Time
-	Lat              *float64
-	Lng              *float64
 	SiteName         string
 	SiteNameEn       string
 	SystemName       string
 	SystemNameEn     string
 	AssetGroupName   string
 	AssetGroupNameEn string
-	SiteLat          *float64
-	SiteLng          *float64
 }
 
 func (q *Queries) GetAsset(ctx context.Context, id int64) (GetAssetRow, error) {
@@ -93,22 +84,18 @@ func (q *Queries) GetAsset(ctx context.Context, id int64) (GetAssetRow, error) {
 		&i.Location,
 		&i.Active,
 		&i.CreatedAt,
-		&i.Lat,
-		&i.Lng,
 		&i.SiteName,
 		&i.SiteNameEn,
 		&i.SystemName,
 		&i.SystemNameEn,
 		&i.AssetGroupName,
 		&i.AssetGroupNameEn,
-		&i.SiteLat,
-		&i.SiteLng,
 	)
 	return i, err
 }
 
 const getAssetByCode = `-- name: GetAssetByCode :one
-SELECT id, code, name, name_en, site_id, system_id, asset_group_id, location, active, created_at, lat, lng FROM assets WHERE code = $1
+SELECT id, code, name, name_en, site_id, system_id, asset_group_id, location, active, created_at FROM assets WHERE code = $1
 `
 
 func (q *Queries) GetAssetByCode(ctx context.Context, code string) (Asset, error) {
@@ -125,8 +112,6 @@ func (q *Queries) GetAssetByCode(ctx context.Context, code string) (Asset, error
 		&i.Location,
 		&i.Active,
 		&i.CreatedAt,
-		&i.Lat,
-		&i.Lng,
 	)
 	return i, err
 }
@@ -161,7 +146,7 @@ func (q *Queries) ListAssetCodes(ctx context.Context) ([]ListAssetCodesRow, erro
 }
 
 const listAssets = `-- name: ListAssets :many
-SELECT a.id, a.code, a.name, a.name_en, a.site_id, a.system_id, a.asset_group_id, a.location, a.active, a.created_at, a.lat, a.lng, COALESCE(s.name, '')::text AS site_name, COALESCE(s.name_en, '')::text AS site_name_en,
+SELECT a.id, a.code, a.name, a.name_en, a.site_id, a.system_id, a.asset_group_id, a.location, a.active, a.created_at, COALESCE(s.name, '')::text AS site_name, COALESCE(s.name_en, '')::text AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
        COALESCE(ag.name, '')::text AS asset_group_name, COALESCE(ag.name_en, '')::text AS asset_group_name_en,
        (SELECT count(*) FROM work_orders w WHERE w.asset_id = a.id)::int AS work_orders,
@@ -205,8 +190,6 @@ type ListAssetsRow struct {
 	Location         string
 	Active           bool
 	CreatedAt        time.Time
-	Lat              *float64
-	Lng              *float64
 	SiteName         string
 	SiteNameEn       string
 	SystemName       string
@@ -246,8 +229,6 @@ func (q *Queries) ListAssets(ctx context.Context, arg ListAssetsParams) ([]ListA
 			&i.Location,
 			&i.Active,
 			&i.CreatedAt,
-			&i.Lat,
-			&i.Lng,
 			&i.SiteName,
 			&i.SiteNameEn,
 			&i.SystemName,
@@ -397,22 +378,6 @@ func (q *Queries) ListWorkOrdersByAsset(ctx context.Context, arg ListWorkOrdersB
 	return items, nil
 }
 
-const setAssetPinIfEmpty = `-- name: SetAssetPinIfEmpty :exec
-UPDATE assets SET lat = $1, lng = $2 WHERE id = $3 AND lat IS NULL
-`
-
-type SetAssetPinIfEmptyParams struct {
-	Lat *float64
-	Lng *float64
-	ID  int64
-}
-
-// An existing asset without a pin takes the first work order pin it sees.
-func (q *Queries) SetAssetPinIfEmpty(ctx context.Context, arg SetAssetPinIfEmptyParams) error {
-	_, err := q.db.Exec(ctx, setAssetPinIfEmpty, arg.Lat, arg.Lng, arg.ID)
-	return err
-}
-
 const setWorkOrderAsset = `-- name: SetWorkOrderAsset :exec
 UPDATE work_orders SET asset_id = $2 WHERE id = $1
 `
@@ -428,8 +393,7 @@ func (q *Queries) SetWorkOrderAsset(ctx context.Context, arg SetWorkOrderAssetPa
 }
 
 const updateAsset = `-- name: UpdateAsset :exec
-UPDATE assets SET name = $2, name_en = $3, site_id = $4, system_id = $5, asset_group_id = $6, location = $7, active = $8,
-    lat = $9, lng = $10
+UPDATE assets SET name = $2, name_en = $3, site_id = $4, system_id = $5, asset_group_id = $6, location = $7, active = $8
 WHERE id = $1
 `
 
@@ -442,8 +406,6 @@ type UpdateAssetParams struct {
 	AssetGroupID *int64
 	Location     string
 	Active       bool
-	Lat          *float64
-	Lng          *float64
 }
 
 func (q *Queries) UpdateAsset(ctx context.Context, arg UpdateAssetParams) error {
@@ -456,8 +418,6 @@ func (q *Queries) UpdateAsset(ctx context.Context, arg UpdateAssetParams) error 
 		arg.AssetGroupID,
 		arg.Location,
 		arg.Active,
-		arg.Lat,
-		arg.Lng,
 	)
 	return err
 }

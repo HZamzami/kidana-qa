@@ -1,15 +1,14 @@
 -- name: CreateWorkOrder :one
 INSERT INTO work_orders (ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id,
-                         technician, priority, description, planned_date, actual_date, created_by, reported_on, lat, lng)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE(sqlc.narg(reported_on)::date, CURRENT_DATE),
-        sqlc.narg(lat), sqlc.narg(lng))
+                         technician, priority, description, planned_date, actual_date, created_by, reported_on)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE(sqlc.narg(reported_on)::date, CURRENT_DATE))
 RETURNING *;
 
 -- name: UpdateWorkOrder :one
 UPDATE work_orders SET
     ref = $2, type = $3, site_id = $4, location = $5, system_id = $6, asset_group_id = $7, asset = $8,
     contractor_id = $9, technician = $10, priority = $11, description = $12,
-    planned_date = $13, actual_date = $14, status = $15, lat = sqlc.narg(lat), lng = sqlc.narg(lng),
+    planned_date = $13, actual_date = $14, status = $15,
     reported_on = COALESCE(sqlc.narg(reported_on)::date, reported_on), updated_at = now()
 WHERE id = $1
 RETURNING *;
@@ -27,9 +26,8 @@ SELECT * FROM work_orders WHERE lower(ref) = lower($1);
 SELECT w.*, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
        COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en,
        COALESCE(u.name, '')::text AS created_by_name,
-       a.lat AS asset_lat, a.lng AS asset_lng, s.lat AS site_lat, s.lng AS site_lng
+       s.lat AS site_lat, s.lng AS site_lng
 FROM work_orders w
-LEFT JOIN assets a ON a.id = w.asset_id
 JOIN sites s ON s.id = w.site_id
 JOIN systems sy ON sy.id = w.system_id
 JOIN asset_groups ag ON ag.id = w.asset_group_id
@@ -112,10 +110,8 @@ DELETE FROM work_orders WHERE id = $1;
 -- first, capped by lim. Inspections and findings are loaded in batches below.
 -- name: ListWorkOrdersForPrint :many
 SELECT w.*, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
-       COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en,
-       a.lat AS asset_lat, a.lng AS asset_lng
+       COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en
 FROM work_orders w
-LEFT JOIN assets a ON a.id = w.asset_id
 JOIN sites s ON s.id = w.site_id
 JOIN systems sy ON sy.id = w.system_id
 JOIN asset_groups ag ON ag.id = w.asset_group_id

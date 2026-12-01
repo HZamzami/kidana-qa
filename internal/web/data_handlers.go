@@ -157,9 +157,6 @@ func (s *Server) exportExcel(w http.ResponseWriter, r *http.Request) {
 		if d, ok := domain.DelayDays(row.PlannedDate, row.ActualDate); ok {
 			e.DelayDays = &d
 		}
-		if p := domain.PinOf(row.WoLat, row.WoLng); p != nil {
-			e.Coords = p.String()
-		}
 		rows = append(rows, e)
 	}
 
@@ -421,7 +418,6 @@ func (s *Server) importWorkOrders(ctx context.Context, res *excel.Result, out *v
 				Ref: row.Ref, Type: gen.WoType(row.Type), SiteID: siteID, Location: row.Location, SystemID: systemID, AssetGroupID: assetGroupID,
 				Asset: row.Asset, ContractorID: contractorID, Technician: row.Technician, Priority: gen.WoPriority(row.Priority),
 				Description: row.Description, PlannedDate: row.PlannedDate, ActualDate: row.ActualDate, CreatedBy: currentUserID(ctx),
-				Lat: row.Lat, Lng: row.Lng,
 			})
 			if err != nil {
 				return err

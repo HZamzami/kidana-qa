@@ -378,17 +378,13 @@ document.addEventListener("alpine:init", () => {
   // seconds are understood (mirrors domain.ParseLatLng on the server).
   Alpine.data("locationPicker", () => ({
     hasPin: false, mapFailed: false, locating: false, locateError: false, pasteError: false, lat: 0, lng: 0,
-    root: null, els: null, fallback: null, hasFallback: false, sites: null, siteSel: null, writing: false,
+    root: null, els: null, fallback: null, writing: false,
     init() {
       this.root = this.$el; // in methods $el is the element that fired the event
       const ref = (n) => this.root.querySelector('[x-ref="' + n + '"]');
       this.els = { map: ref("map"), lat: ref("lat"), lng: ref("lng"), paste: ref("paste") };
       const ds = this.$el.dataset;
-      this.fallback = [parseFloat(ds.fallbackLat), parseFloat(ds.fallbackLng)];
-      this.hasFallback = ds.hasFallback === "1";
-      try { this.sites = JSON.parse(ds.sites || "{}"); } catch { this.sites = {}; }
-      this.siteSel = ds.siteFor ? document.getElementById(ds.siteFor) : null;
-      if (this.siteSel) this.siteSel.addEventListener("change", () => this.siteChanged());
+      this.fallback = [parseFloat(ds.fallbackLat), parseFloat(ds.fallbackLng)]; // where the map starts without a pin
       this.readInputs();
       if (!window.L) { this.mapFailed = true; return; }
       // The map may start hidden (a closed <details>): build it once it has a size.
@@ -410,18 +406,8 @@ document.addEventListener("alpine:init", () => {
       osmTiles(this.root.dataset.attribution, (failed) => { this.mapFailed = failed; }).addTo(lf(this.root).map);
       lf(this.root).map.on("click", (e) => { const p = e.latlng.wrap(); this.setPin(p.lat, p.lng, true); });
       if (this.hasPin) { lf(this.root).map.setView([this.lat, this.lng], 17); this.placeMarker(); } else {
-        const c = this.siteCenter() || (this.hasFallback ? this.fallback : null);
-        lf(this.root).map.setView(c || this.fallback, c ? 15 : 12);
+        lf(this.root).map.setView(this.fallback, 12);
       }
-    },
-    siteCenter() {
-      if (!this.siteSel) return null;
-      return this.sites[this.siteSel.value] || null;
-    },
-    siteChanged() {
-      if (this.hasPin || !lf(this.root).map) return;
-      const c = this.siteCenter();
-      if (c) lf(this.root).map.setView(c, 15);
     },
     placeMarker() {
       if (!lf(this.root).map) return;

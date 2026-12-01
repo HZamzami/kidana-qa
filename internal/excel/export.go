@@ -35,7 +35,6 @@ type InspectionExport struct {
 	DelayDays                                                                    *int
 	Ratings                                                                      map[string]domain.Rating // by criterion code
 	Notes                                                                        string
-	Coords                                                                       string // "lat, lng" of the work order's pin, or ""
 }
 
 // CriterionColumn is one criterion column in the inspections sheet.
@@ -283,7 +282,7 @@ func inspectionsSheet(l i18n.Lang, f *excelize.File, st styles, rows []Inspectio
 	rtl := l != i18n.EN
 	_ = f.SetSheetView(sh, 0, &excelize.ViewOptions{RightToLeft: &rtl})
 	headers := []string{i18n.T(l, "رقم أمر العمل"), i18n.T(l, "النوع"), i18n.T(l, "الموقع"), i18n.T(l, "الموقع التفصيلي"), i18n.T(l, "المنظومة"), i18n.T(l, "مجموعة الأصل"), i18n.T(l, "الأصل / المعدة"), i18n.T(l, "المقاول"), i18n.T(l, "الفني"),
-		i18n.T(l, "المرحلة"), i18n.T(l, "المحاولة"), i18n.T(l, "تاريخ الفحص"), i18n.T(l, "التاريخ الهجري"), i18n.T(l, "المدقق"), i18n.T(l, "قائمة الفحص"), i18n.T(l, "النتيجة %"), i18n.T(l, "التقدير"), i18n.T(l, "الحالة"), i18n.T(l, "بند حرج"), i18n.T(l, "التأخير (يوم)"), i18n.T(l, "ملاحظات"), i18n.T(l, "الإحداثيات")}
+		i18n.T(l, "المرحلة"), i18n.T(l, "المحاولة"), i18n.T(l, "تاريخ الفحص"), i18n.T(l, "التاريخ الهجري"), i18n.T(l, "المدقق"), i18n.T(l, "قائمة الفحص"), i18n.T(l, "النتيجة %"), i18n.T(l, "التقدير"), i18n.T(l, "الحالة"), i18n.T(l, "بند حرج"), i18n.T(l, "التأخير (يوم)"), i18n.T(l, "ملاحظات")}
 	base := len(headers)
 	for _, c := range crits {
 		headers = append(headers, c.Code+" - "+c.Label)
@@ -316,7 +315,7 @@ func inspectionsSheet(l i18n.Lang, f *excelize.File, st styles, rows []Inspectio
 			delay = *r.DelayDays
 		}
 		vals := []any{r.Ref, i18n.T(l, domain.Label(domain.WOTypeLabels, r.Type)), r.Site, r.Location, r.System, r.AssetGroup, r.Asset, r.Contractor, r.Technician,
-			i18n.T(l, domain.Stage(r.Stage).Label()), r.Attempt, r.Date, dates.HijriIn(l, r.Date), r.Inspector, r.Template, r.Score, i18n.T(l, domain.GradeFor(r.Score)), result, critical, delay, r.Notes, r.Coords}
+			i18n.T(l, domain.Stage(r.Stage).Label()), r.Attempt, r.Date, dates.HijriIn(l, r.Date), r.Inspector, r.Template, r.Score, i18n.T(l, domain.GradeFor(r.Score)), result, critical, delay, r.Notes}
 		for _, c := range crits {
 			vals = append(vals, i18n.T(l, r.Ratings[c.Code].Label()))
 		}

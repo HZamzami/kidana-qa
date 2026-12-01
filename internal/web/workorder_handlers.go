@@ -88,32 +88,7 @@ func (s *Server) woFormData(r *http.Request, id int64, v views.WOFormValues, err
 		Sites: lk.Sites, Systems: lk.Systems, AssetGroups: lk.AssetGroups, Contractors: lk.Contractors,
 		Priorities: priorityOptions(), Statuses: woStatusOptions(false),
 	}
-	if d.SiteCenters, err = s.siteCenters(ctx); err != nil {
-		return d, err
-	}
-	if id != 0 {
-		wo, err := s.q.GetWorkOrder(ctx, id)
-		if err != nil {
-			return d, err
-		}
-		d.Fallback = domain.PinOf(wo.AssetLat, wo.AssetLng)
-	}
 	return d, nil
-}
-
-// siteCenters is the JSON of site pins for the map pickers.
-func (s *Server) siteCenters(ctx context.Context) (string, error) {
-	sites, err := s.q.ListActiveSites(ctx)
-	if err != nil {
-		return "", err
-	}
-	pins := map[int64]domain.Pin{}
-	for _, st := range sites {
-		if p := domain.PinOf(st.Lat, st.Lng); p != nil {
-			pins[st.ID] = *p
-		}
-	}
-	return views.SiteCentersJSON(pins), nil
 }
 
 // workOrderNew shows an empty form, or one prefilled from another work order:
@@ -135,7 +110,6 @@ func (s *Server) workOrderNew(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("keep") != "ctx" {
 			v.Location, v.Asset, v.Technician, v.Description = wo.Location, wo.Asset, wo.Technician, wo.Description
 			v.Priority = string(wo.Priority)
-			v.Lat, v.Lng = views.PinValues(wo.Lat, wo.Lng)
 		}
 	}
 	d, err := s.woFormData(r, 0, v, nil)
@@ -155,7 +129,6 @@ type woInput struct {
 	Priority                                      gen.WoPriority
 	PlannedDate, ActualDate, ReportedOn           *time.Time
 	Status                                        gen.WoStatus
-	Pin                                           *domain.Pin
 }
 
 func (s *Server) parseWO(r *http.Request, id int64) (woInput, views.WOFormValues, map[string]string, error) {
@@ -166,7 +139,6 @@ func (s *Server) parseWO(r *http.Request, id int64) (woInput, views.WOFormValues
 		SystemID: f.Str("system_id"), AssetGroupID: f.Str("asset_group_id"), Asset: f.Str("asset"), ContractorID: f.Str("contractor_id"),
 		Technician: f.Str("technician"), Priority: f.Str("priority"), Description: f.Str("description"),
 		PlannedDate: f.Str("planned_date"), ActualDate: f.Str("actual_date"), Status: f.Str("status"), ReportedOn: f.Str("reported_on"),
-		Lat: f.Str("lat"), Lng: f.Str("lng"),
 	}
 	in := woInput{
 		Ref:          f.Required("ref", appctx.T(r.Context(), "رقم أمر العمل")),
@@ -185,7 +157,6 @@ func (s *Server) parseWO(r *http.Request, id int64) (woInput, views.WOFormValues
 	for name, n := range map[string]int{"ref": 60, "location": 120, "asset": 120, "technician": 80, "description": 2000} {
 		f.MaxLen(name, n)
 	}
-	in.Pin = f.Pin("lat", "lng")
 	in.Type = gen.WoType(v.Type)
 	if !in.Type.Valid() {
 		f.Errors["type"] = appctx.T(r.Context(), "اختر النوع")
@@ -229,12 +200,10 @@ func (s *Server) workOrderCreate(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusUnprocessableEntity, views.WorkOrderForm(d))
 		return
 	}
-	lat, lng := in.Pin.Ptrs()
 	wo, err := s.q.CreateWorkOrder(ctx, gen.CreateWorkOrderParams{
 		Ref: in.Ref, Type: in.Type, SiteID: in.SiteID, Location: in.Location, SystemID: in.SystemID, AssetGroupID: in.AssetGroupID,
 		Asset: in.Asset, ContractorID: in.ContractorID, Technician: in.Technician, Priority: in.Priority,
 		Description: in.Description, PlannedDate: s.dueDate(ctx, in), ActualDate: in.ActualDate, CreatedBy: currentUserID(ctx), ReportedOn: in.ReportedOn,
-		Lat: lat, Lng: lng,
 	})
 	if err != nil {
 		s.serverError(w, r, err)
@@ -346,7 +315,6 @@ func (s *Server) workOrderEdit(w http.ResponseWriter, r *http.Request) {
 		Priority: string(wo.Priority), Description: wo.Description, Status: string(wo.Status),
 		PlannedDate: fmtDate(wo.PlannedDate), ActualDate: fmtDate(wo.ActualDate), ReportedOn: fmtDate(&wo.ReportedOn),
 	}
-	v.Lat, v.Lng = views.PinValues(wo.Lat, wo.Lng)
 	if wo.ContractorID != nil {
 		v.ContractorID = idStr(*wo.ContractorID)
 	}
@@ -389,12 +357,10 @@ func (s *Server) workOrderUpdate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
-		lat, lng := in.Pin.Ptrs()
 		wo, err := q.UpdateWorkOrder(ctx, gen.UpdateWorkOrderParams{
 			ID: id, Ref: in.Ref, Type: in.Type, SiteID: in.SiteID, Location: in.Location, SystemID: in.SystemID, AssetGroupID: in.AssetGroupID,
 			Asset: in.Asset, ContractorID: in.ContractorID, Technician: in.Technician, Priority: in.Priority,
 			Description: in.Description, PlannedDate: s.dueDate(ctx, in), ActualDate: in.ActualDate, Status: in.Status, ReportedOn: in.ReportedOn,
-			Lat: lat, Lng: lng,
 		})
 		if err != nil {
 			return err
@@ -487,21 +453,13 @@ func woDiff(b gen.GetWorkOrderRow, a gen.WorkOrder) map[string]any {
 		"ref": b.Ref, "type": string(b.Type), "site": idStr(b.SiteID), "location": b.Location, "system": idStr(b.SystemID),
 		"asset_group": idStr(b.AssetGroupID), "asset": b.Asset, "contractor": idp(b.ContractorID), "technician": b.Technician,
 		"priority": string(b.Priority), "description": b.Description, "planned_date": fmtDate(b.PlannedDate),
-		"actual_date": fmtDate(b.ActualDate), "status": string(b.Status), "lat": fmtPin(b.Lat), "lng": fmtPin(b.Lng),
+		"actual_date": fmtDate(b.ActualDate), "status": string(b.Status),
 	}, map[string]string{
 		"ref": a.Ref, "type": string(a.Type), "site": idStr(a.SiteID), "location": a.Location, "system": idStr(a.SystemID),
 		"asset_group": idStr(a.AssetGroupID), "asset": a.Asset, "contractor": idp(a.ContractorID), "technician": a.Technician,
 		"priority": string(a.Priority), "description": a.Description, "planned_date": fmtDate(a.PlannedDate),
-		"actual_date": fmtDate(a.ActualDate), "status": string(a.Status), "lat": fmtPin(a.Lat), "lng": fmtPin(a.Lng),
+		"actual_date": fmtDate(a.ActualDate), "status": string(a.Status),
 	})
-}
-
-// fmtPin formats one nullable coordinate for the change history.
-func fmtPin(v *float64) string {
-	if v == nil {
-		return ""
-	}
-	return domain.FmtCoord(*v)
 }
 
 // dueDate is the entered due date, or for a work order (WO) the report date

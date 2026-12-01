@@ -110,8 +110,6 @@ type AssetData struct {
 	WorkOrders                  []gen.ListWorkOrdersByAssetRow
 	Findings                    []gen.ListFindingsByAssetRow
 	Sites, Systems, AssetGroups []Option
-	Lat, Lng                    string // pin inputs
-	SiteCenters                 string // JSON site id → pin for the map
 	Errors                      map[string]string
 }
 
@@ -159,16 +157,6 @@ templ AssetPage(d AssetData) {
 						<span class="num">{ itoa(len(d.WorkOrders)) }</span>
 					}
 				</dl>
-				if p := domain.PinOf(d.A.Lat, d.A.Lng); p != nil {
-					<div class="mt-4 space-y-2">
-						<dl>
-							@Fact(t(ctx, "الموقع على الخريطة")) {
-								@CoordLink(*p)
-							}
-						</dl>
-						@LocationView([]MapMarker{{Lat: p.Lat, Lng: p.Lng, Label: d.A.Code, Kind: "pin"}})
-					</div>
-				}
 				if wo := d.openWorkOrder(); wo != 0 && appctx.CanEdit(ctx) {
 					<a href={ u("/work-orders/%d", wo) } class="btn btn-primary mt-4">{ t(ctx, "افتح أمر العمل الجاري للفحص") }</a>
 				}
@@ -242,10 +230,6 @@ templ AssetPage(d AssetData) {
 						@SelectField("system_id", t(ctx, "المنظومة"), idPtrStr(d.A.SystemID), d.Systems, "—", false, d.Errors)
 						@SelectField("asset_group_id", t(ctx, "مجموعة الأصل"), idPtrStr(d.A.AssetGroupID), d.AssetGroups, "—", false, d.Errors)
 						@TextField("location", t(ctx, "الموقع التفصيلي"), d.A.Location, false, d.Errors, templ.Attributes{"maxlength": "120"})
-						<div>
-							<p class="label">{ t(ctx, "الموقع على الخريطة") }</p>
-							@LocationPicker(PickerOpts{ID: "asset", Lat: d.Lat, Lng: d.Lng, Errors: d.Errors, Fallback: domain.PinOf(d.A.SiteLat, d.A.SiteLng), Sites: d.SiteCenters, SiteFor: "f_site_id", Compact: true})
-						</div>
 						<label class="flex items-center gap-2 text-sm">
 							<input type="checkbox" name="active" value="on" checked?={ d.A.Active } class="size-4"/>
 							{ t(ctx, "مفعّل") }

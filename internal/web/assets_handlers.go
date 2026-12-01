@@ -68,11 +68,9 @@ func (s *Server) renderAsset(w http.ResponseWriter, r *http.Request, id int64, s
 		return
 	}
 	d := views.AssetData{A: a, WorkOrders: wos, Findings: fs, Errors: errs}
-	d.Lat, d.Lng = views.PinValues(a.Lat, a.Lng)
 	if edit != nil { // keep what was typed
 		d.A.Name, d.A.NameEn, d.A.Location, d.A.Active = edit.Name, edit.NameEn, edit.Location, edit.Active
 		d.A.SiteID, d.A.SystemID, d.A.AssetGroupID = edit.SiteID, edit.SystemID, edit.AssetGroupID
-		d.Lat, d.Lng = r.PostFormValue("lat"), r.PostFormValue("lng")
 	}
 	if appctx.CanEdit(ctx) {
 		lk, err := s.lookupOptions(ctx, true)
@@ -81,10 +79,6 @@ func (s *Server) renderAsset(w http.ResponseWriter, r *http.Request, id int64, s
 			return
 		}
 		d.Sites, d.Systems, d.AssetGroups = lk.Sites, lk.Systems, lk.AssetGroups
-		if d.SiteCenters, err = s.siteCenters(ctx); err != nil {
-			s.serverError(w, r, err)
-			return
-		}
 	}
 	s.render(w, r, status, views.AssetPage(d))
 }
@@ -104,7 +98,6 @@ func (s *Server) assetUpdate(w http.ResponseWriter, r *http.Request) {
 	for name, n := range map[string]int{"name": 120, "name_en": 120, "location": 120} {
 		f.MaxLen(name, n)
 	}
-	pin := f.Pin("lat", "lng")
 	if !f.Valid() {
 		s.renderAsset(w, r, id, http.StatusUnprocessableEntity, &p, f.Errors)
 		return
@@ -114,14 +107,13 @@ func (s *Server) assetUpdate(w http.ResponseWriter, r *http.Request) {
 		s.dbError(w, r, err)
 		return
 	}
-	p.Lat, p.Lng = pin.Ptrs()
 	if err := s.q.UpdateAsset(ctx, p); err != nil {
 		s.dbError(w, r, err)
 		return
 	}
 	s.audit(ctx, s.q, "asset", id, "updated", domain.Diff(
-		map[string]string{"location": before.Location, "lat": fmtPin(before.Lat), "lng": fmtPin(before.Lng)},
-		map[string]string{"location": p.Location, "lat": fmtPin(p.Lat), "lng": fmtPin(p.Lng)},
+		map[string]string{"location": before.Location, "name": before.Name},
+		map[string]string{"location": p.Location, "name": p.Name},
 	))
 	s.flash(ctx, appctx.T(ctx, "تم الحفظ"), "ok")
 	http.Redirect(w, r, "/assets/"+idStr(id), http.StatusSeeOther)
@@ -152,16 +144,9 @@ func (s *Server) linkAsset(ctx context.Context, q *gen.Queries, wo gen.WorkOrder
 	}
 	id, err := q.EnsureAsset(ctx, gen.EnsureAssetParams{
 		Code: wo.Asset, SiteID: &wo.SiteID, SystemID: &wo.SystemID, AssetGroupID: &wo.AssetGroupID, Location: wo.Location,
-		Lat: wo.Lat, Lng: wo.Lng,
 	})
 	if err != nil {
 		return err
-	}
-	// An asset registered without a pin takes the first one a work order gives.
-	if wo.Lat != nil && wo.Lng != nil {
-		if err := q.SetAssetPinIfEmpty(ctx, gen.SetAssetPinIfEmptyParams{ID: id, Lat: wo.Lat, Lng: wo.Lng}); err != nil {
-			return err
-		}
 	}
 	return q.SetWorkOrderAsset(ctx, gen.SetWorkOrderAssetParams{ID: wo.ID, AssetID: &id})
 }

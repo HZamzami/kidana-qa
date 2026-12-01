@@ -181,28 +181,6 @@ func (p Pin) OSMURL() string {
 	return fmt.Sprintf("https://www.openstreetmap.org/?mlat=%s&mlon=%s#map=18/%s/%s", la, lo, la, lo)
 }
 
-// DistanceM is the great-circle distance between two pins in metres.
-func DistanceM(a, b Pin) float64 {
-	const r = 6371008.8 // mean Earth radius
-	rad := math.Pi / 180
-	dLat := (b.Lat - a.Lat) * rad
-	dLng := (b.Lng - a.Lng) * rad
-	h := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(a.Lat*rad)*math.Cos(b.Lat*rad)*math.Sin(dLng/2)*math.Sin(dLng/2)
-	return 2 * r * math.Asin(math.Min(1, math.Sqrt(h)))
-}
-
-// PresenceRadiusM is how far from the pinned location an inspector may be
-// and still count as on site, before the GPS accuracy is added.
-const PresenceRadiusM = 200
-
-// OnSite reports whether a GPS fix (with its accuracy in metres) is close
-// enough to the pinned location. Accuracy counts up to 500 m only, so a
-// very poor fix can't make any distance look fine.
-func OnSite(distanceM float64, accuracyM float32) bool {
-	acc := math.Min(math.Max(float64(accuracyM), 0), 500)
-	return distanceM <= PresenceRadiusM+acc
-}
-
 // FmtDistance is a short distance for people: "35 م" / "1.2 كم".
 func FmtDistance(lang i18n.Lang, m float64) string {
 	if m < 1000 {

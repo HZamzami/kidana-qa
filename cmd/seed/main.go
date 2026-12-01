@@ -191,7 +191,7 @@ type seeder struct {
 	admin     lookup           // signs quality approvals
 	names     map[int64]string // inspector names
 	sitePins  map[int64]domain.Pin
-	woPins    map[int64]domain.Pin // where each work order's asset is
+	woPins    map[int64]domain.Pin // where each job is (for inspection GPS fixes)
 	signFiles []string             // stored images, removed if seeding fails
 
 	inspections, findings, signatures, incidents int
@@ -440,30 +440,25 @@ func (s *seeder) workOrder(ctx context.Context, planned time.Time, seq map[gen.W
 		actual = nil
 	}
 
-	// The asset sits within ~400 m of its site's centre. Most work orders
-	// carry the pin themselves; the rest show the asset's.
+	// The job sits within ~400 m of its site's centre; inspection GPS fixes
+	// are drawn around it.
 	centre := s.sitePins[site.ID]
 	pin := domain.Pin{
 		Lat: math.Round((centre.Lat+(s.rng.Float64()-0.5)*0.008)*1e6) / 1e6,
 		Lng: math.Round((centre.Lng+(s.rng.Float64()-0.5)*0.008)*1e6) / 1e6,
-	}
-	var woLat, woLng *float64
-	if s.chance(0.6) {
-		woLat, woLng = pin.Ptrs()
 	}
 	wo, err := s.q.CreateWorkOrder(ctx, gen.CreateWorkOrderParams{
 		Ref: fmt.Sprintf("%s-%d-%04d", typ, planned.Year(), 1000+seq[typ]), Type: typ,
 		SiteID: site.ID, Location: fmt.Sprintf("مخيم %d — الوحدة %d", 100+s.rng.IntN(400), 1+s.rng.IntN(8)),
 		SystemID: system.ID, AssetGroupID: group.ID, Asset: s.assetCode(group.Name, site.Name),
 		ContractorID: &c.ID, Technician: technicians[s.rng.IntN(len(technicians))], Priority: priority,
-		Description: task, PlannedDate: &planned, ActualDate: actual, Lat: woLat, Lng: woLng,
+		Description: task, PlannedDate: &planned, ActualDate: actual,
 	})
 	if err != nil {
 		return err
 	}
-	aLat, aLng := pin.Ptrs()
 	assetID, err := s.q.EnsureAsset(ctx, gen.EnsureAssetParams{
-		Code: wo.Asset, SiteID: &wo.SiteID, SystemID: &wo.SystemID, AssetGroupID: &wo.AssetGroupID, Location: wo.Location, Lat: aLat, Lng: aLng,
+		Code: wo.Asset, SiteID: &wo.SiteID, SystemID: &wo.SystemID, AssetGroupID: &wo.AssetGroupID, Location: wo.Location,
 	})
 	if err != nil {
 		return err
@@ -471,14 +466,7 @@ func (s *seeder) workOrder(ctx context.Context, planned time.Time, seq map[gen.W
 	if err := s.q.SetWorkOrderAsset(ctx, gen.SetWorkOrderAssetParams{ID: wo.ID, AssetID: &assetID}); err != nil {
 		return err
 	}
-	// An asset seen before keeps its first pin.
-	var al, an *float64
-	if err := s.tx.QueryRow(ctx, "SELECT lat, lng FROM assets WHERE id = $1", assetID).Scan(&al, &an); err != nil {
-		return err
-	}
-	if p := domain.PinOf(al, an); p != nil {
-		s.woPins[wo.ID] = *p
-	}
+	s.woPins[wo.ID] = pin
 	// Registered a few days before it was due, as it would be in the CMMS.
 	registered := planned.AddDate(0, 0, -1-s.rng.IntN(6)).Add(8*time.Hour + time.Duration(s.rng.IntN(9*60))*time.Minute)
 	if _, err := s.tx.Exec(ctx, "UPDATE work_orders SET created_at = $2::timestamptz, updated_at = $2::timestamptz, reported_on = ($2::timestamptz)::date WHERE id = $1", wo.ID, registered); err != nil {

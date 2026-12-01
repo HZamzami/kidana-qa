@@ -41,11 +41,11 @@ func (d InspectionData) repChoice() string {
 	return domain.RepNow
 }
 
-// gpsMarkers are the inspector's GPS fix and the pinned location, for the map.
+// gpsMarkers are the inspector's GPS fix and the site's pin, for the map.
 func (d InspectionData) gpsMarkers(ctx context.Context) []MapMarker {
 	var ms []MapMarker
-	if p := d.pinned(); p != nil {
-		ms = append(ms, MapMarker{Lat: p.Lat, Lng: p.Lng, Label: t(ctx, "الموقع المحدد لأمر العمل"), Kind: "pin"})
+	if p := domain.PinOf(d.WO.SiteLat, d.WO.SiteLng); p != nil {
+		ms = append(ms, MapMarker{Lat: p.Lat, Lng: p.Lng, Label: nm(ctx, d.WO.SiteName, d.WO.SiteNameEn), Kind: "pin"})
 	}
 	if d.I.Lat != nil && d.I.Lng != nil {
 		var acc float32
@@ -55,28 +55,6 @@ func (d InspectionData) gpsMarkers(ctx context.Context) []MapMarker {
 		ms = append(ms, MapMarker{Lat: *d.I.Lat, Lng: *d.I.Lng, Label: t(ctx, "موقع المدقق عند الفحص"), Kind: "gps", Accuracy: acc})
 	}
 	return ms
-}
-
-// pinned is the work order's pin, else its asset's.
-func (d InspectionData) pinned() *domain.Pin {
-	if p := domain.PinOf(d.WO.Lat, d.WO.Lng); p != nil {
-		return p
-	}
-	return domain.PinOf(d.WO.AssetLat, d.WO.AssetLng)
-}
-
-// presence compares the inspector's GPS fix with the pinned location.
-func (d InspectionData) presence() (dist float64, onSite, ok bool) {
-	p := d.pinned()
-	if p == nil || d.I.Lat == nil || d.I.Lng == nil {
-		return 0, false, false
-	}
-	var acc float32
-	if d.I.Accuracy != nil {
-		acc = *d.I.Accuracy
-	}
-	dist = domain.DistanceM(*p, domain.Pin{Lat: *d.I.Lat, Lng: *d.I.Lng})
-	return dist, domain.OnSite(dist, acc), true
 }
 
 func (d InspectionData) photosFor(cid int64) []gen.Attachment {
@@ -721,7 +699,7 @@ templ signOffSection(d InspectionData) {
 	</section>
 }
 
-// gpsSection shows where the inspector was, against the pinned location.
+// gpsSection shows where the inspector was, with the site's pin for reference.
 templ gpsSection(d InspectionData, ms []MapMarker) {
 	<section class="card p-5 mt-4">
 		<h2 class="font-semibold mb-2">{ t(ctx, "موقع الفحص") }</h2>
@@ -731,20 +709,6 @@ templ gpsSection(d InspectionData, ms []MapMarker) {
 				@CoordLink(domain.Pin{Lat: *d.I.Lat, Lng: *d.I.Lng})
 				if d.I.Accuracy != nil && *d.I.Accuracy > 0 {
 					<span class="block text-xs text-ink-60 font-normal">{ tf(ctx, "دقة GPS: ±%s", domain.FmtDistance(appctx.Lang(ctx), float64(*d.I.Accuracy))) }</span>
-				}
-			}
-			if dist, near, ok := d.presence(); ok {
-				@Fact(t(ctx, "البعد عن الموقع المحدد")) {
-					<span class="num">{ domain.FmtDistance(appctx.Lang(ctx), dist) }</span>
-					if near {
-						<span class="pill bg-green-10 text-green ms-1">{ t(ctx, "في الموقع") }</span>
-					} else {
-						<span class="pill bg-gold-20 text-ink ms-1">{ t(ctx, "بعيد عن الموقع") }</span>
-					}
-				}
-			} else {
-				@Fact(t(ctx, "البعد عن الموقع المحدد")) {
-					<span class="text-ink-60 font-normal">{ t(ctx, "لم يُحدَّد موقع أمر العمل على الخريطة") }</span>
 				}
 			}
 		</dl>

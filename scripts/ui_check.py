@@ -183,18 +183,9 @@ with sync_playwright() as p:
         page.fill("#f_planned_date", "2026-11-20")
         page.fill("#f_actual_date", "2026-11-21")
         page.fill("#f_description", "صيانة تصحيحية لوحدة تكييف لا تبرد")
-        # Pin on the map → the coordinates fill in; typed or pasted coordinates move the pin.
-        page.locator("[x-ref=map]").scroll_into_view_if_needed(); page.wait_for_timeout(1500)
-        page.locator("[x-ref=map]").click(position={"x": 200, "y": 120}); page.wait_for_timeout(300)
-        assert page.input_value("#wo_lat") != "" and page.input_value("#wo_lng") != "", "a map tap fills lat/lng"
-        assert page.locator(".kq-pin").count() == 1, "the pin is on the map"
-        page.fill("#wo_paste", "https://www.google.com/maps/place/x/@21.40,39.80,17z/data=!3d21.4133!4d39.8933"); page.wait_for_timeout(400)
-        assert page.input_value("#wo_lat") == "21.413300" and page.input_value("#wo_lng") == "39.893300", "a pasted Google Maps link is read"
-        page.fill("#wo_lng", "39.8940"); page.wait_for_timeout(300)
         shot(page, "work-order-form-filled")
         page.click("main button[type=submit]"); page.wait_for_load_state("networkidle")
         state["wo_url"] = page.url
-        assert "21.413300, 39.894000" in page.content(), "the work order shows its pin"
         shot(page, "work-order-created")
         pp.goto(page.url); shot(pp, "phone-work-order")
     s_wo_create()
@@ -531,6 +522,12 @@ with sync_playwright() as p:
         page.goto(BASE + "/admin/lookups/sites"); shot(page, "admin-sites")
         page.locator("tbody details summary").first.click(); page.wait_for_timeout(1500)
         assert page.locator("tbody details .leaflet-container").count() >= 1, "the site's map opens"
+        # Pin on the map → the coordinates fill in; a pasted Google Maps link moves the pin (not saved).
+        site = page.locator("tbody details[open]").first
+        site.locator("[x-ref=map]").click(position={"x": 200, "y": 100}); page.wait_for_timeout(300)
+        assert site.locator("input[name=lat]").input_value() != "", "a map tap fills lat/lng"
+        site.locator("[x-ref=paste]").fill("https://www.google.com/maps/place/x/@21.40,39.80,17z/data=!3d21.4133!4d39.8933"); page.wait_for_timeout(400)
+        assert site.locator("input[name=lat]").input_value() == "21.413300", "a pasted Google Maps link is read"
         shot(page, "admin-site-map", full=False)
         page.click("main form button:has-text('إضافة')"); page.wait_for_load_state("networkidle")
         shot(page, "admin-site-required", full=False)

@@ -3,7 +3,7 @@
 -- name: ListSubmittedInspections :many
 SELECT i.id, i.stage, i.attempt, i.inspected_on, i.score, i.passed, i.critical_failed, i.notes,
        u.name AS inspector_name, t.name AS template_name,
-       w.id AS work_order_id, w.ref, w.type, w.asset, w.location, w.technician, w.priority, w.lat AS wo_lat, w.lng AS wo_lng,
+       w.id AS work_order_id, w.ref, w.type, w.asset, w.location, w.technician, w.priority,
        w.planned_date, w.actual_date, w.status AS wo_status,
        s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en, COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en
 FROM inspections i

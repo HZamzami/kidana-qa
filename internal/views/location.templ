@@ -18,49 +18,12 @@ func fmtPtr(v *float64) string {
 	return domain.FmtCoord(*v)
 }
 
-// PinValues formats a pin for the latitude/longitude inputs.
-func PinValues(lat, lng *float64) (string, string) { return fmtPtr(lat), fmtPtr(lng) }
-
-// PickerOpts configures a map picker.
+// PickerOpts configures a map picker (site pins in Settings).
 type PickerOpts struct {
 	ID       string // unique on the page; prefixes element ids
 	Lat, Lng string // current values of the lat/lng inputs
 	Errors   map[string]string
-	Fallback *domain.Pin // where the map starts when there is no pin (site, asset)
-	Sites    string      // optional JSON {"siteID":[lat,lng]}: the map follows the site select
-	SiteFor  string      // id of that site <select>
-	Compact  bool        // smaller map (settings rows)
-}
-
-func (o PickerOpts) fallbackLat() string {
-	if o.Fallback != nil {
-		return domain.FmtCoord(o.Fallback.Lat)
-	}
-	return strconv.FormatFloat(defaultLat, 'f', -1, 64)
-}
-
-func (o PickerOpts) fallbackLng() string {
-	if o.Fallback != nil {
-		return domain.FmtCoord(o.Fallback.Lng)
-	}
-	return strconv.FormatFloat(defaultLng, 'f', -1, 64)
-}
-
-func (o PickerOpts) hasFallback() string {
-	if o.Fallback != nil {
-		return "1"
-	}
-	return ""
-}
-
-// SiteCentersJSON maps site ids to their pins for the picker.
-func SiteCentersJSON(pins map[int64]domain.Pin) string {
-	m := map[string][2]float64{}
-	for id, p := range pins {
-		m[strconv.FormatInt(id, 10)] = [2]float64{p.Lat, p.Lng}
-	}
-	b, _ := json.Marshal(m)
-	return string(b)
+	Compact  bool // smaller map (settings rows)
 }
 
 // LocationPicker lets people pin a location on the map or type its
@@ -68,11 +31,8 @@ func SiteCentersJSON(pins map[int64]domain.Pin) string {
 templ LocationPicker(o PickerOpts) {
 	<div
 		x-data="locationPicker"
-		data-fallback-lat={ o.fallbackLat() }
-		data-fallback-lng={ o.fallbackLng() }
-		data-has-fallback={ o.hasFallback() }
-		data-sites={ o.Sites }
-		data-site-for={ o.SiteFor }
+		data-fallback-lat={ strconv.FormatFloat(defaultLat, 'f', -1, 64) }
+		data-fallback-lng={ strconv.FormatFloat(defaultLng, 'f', -1, 64) }
 		data-attribution="© OpenStreetMap contributors"
 		class="space-y-2"
 	>

@@ -242,7 +242,6 @@ templ WorkOrdersResults(d WOListData) {
 type WOFormValues struct {
 	Ref, Type, SiteID, Location, SystemID, AssetGroupID, Asset, ContractorID, Technician string
 	Priority, Description, PlannedDate, ActualDate, Status, ReportedOn                   string
-	Lat, Lng                                                                             string
 }
 
 type WOFormData struct {
@@ -255,8 +254,6 @@ type WOFormData struct {
 	Contractors []Option
 	Priorities  []Option
 	Statuses    []Option
-	SiteCenters string      // JSON site id → pin, so the map starts at the chosen site
-	Fallback    *domain.Pin // the asset's pin, where the map starts when the order has none
 }
 
 templ WorkOrderForm(d WOFormData) {
@@ -299,11 +296,6 @@ templ WorkOrderForm(d WOFormData) {
 				@TextField("planned_date", t(ctx, "التاريخ المجدول / موعد الاستحقاق"), d.V.PlannedDate, false, d.Errors, templ.Attributes{"type": "date", "data-hint": t(ctx, "اتركه فارغاً ليُحسب تلقائياً من الأولوية.")})
 				@TextField("actual_date", t(ctx, "تاريخ التنفيذ الفعلي"), d.V.ActualDate, false, d.Errors, templ.Attributes{"type": "date", "data-hint": t(ctx, "عند انتهاء العمل.")})
 			}
-			<fieldset class="mt-6 border-t border-ink-10 pt-5">
-				<legend class="font-semibold">{ t(ctx, "5. الموقع على الخريطة") } <span class="text-xs font-normal text-ink-60">{ t(ctx, "(اختياري)") }</span></legend>
-				<p class="text-xs text-ink-80 mt-1 mb-3">{ t(ctx, "إن تُرك فارغاً يُستخدم موقع الأصل من سجل الأصول.") }</p>
-				@LocationPicker(PickerOpts{ID: "wo", Lat: d.V.Lat, Lng: d.V.Lng, Errors: d.Errors, Fallback: d.Fallback, Sites: d.SiteCenters, SiteFor: "f_site_id"})
-			</fieldset>
 			if d.ID != 0 {
 				<p class="mt-3 text-xs text-ink-60">{ t(ctx, "«معتمد» يُحدَّد تلقائياً عندما ينجح آخر فحص بعد التنفيذ ولا توجد ملاحظات مفتوحة.") }</p>
 			}
@@ -346,17 +338,6 @@ type WOShowData struct {
 	CanApprove  bool            // admin, accepted, not yet approved
 	HasSavedSig bool
 	Incidents   []gen.Incident // safety reports (near miss / LTA)
-}
-
-// pin is the work order's own pin, else its asset's; fromAsset tells which.
-func (d WOShowData) pin() (p *domain.Pin, fromAsset bool) {
-	if p := domain.PinOf(d.WO.Lat, d.WO.Lng); p != nil {
-		return p, false
-	}
-	if p := domain.PinOf(d.WO.AssetLat, d.WO.AssetLng); p != nil {
-		return p, true
-	}
-	return nil, false
 }
 
 func (d WOShowData) approval() *gen.Signature {
@@ -589,19 +570,6 @@ templ WorkOrderShow(d WOShowData) {
 					}
 				}
 			</dl>
-			if p, fromAsset := d.pin(); p != nil {
-				<div class="mt-5 grid gap-3 border-t border-ink-10 pt-4 md:grid-cols-[1fr_2fr] md:items-start">
-					<dl>
-						@Fact(t(ctx, "الموقع على الخريطة")) {
-							@CoordLink(*p)
-							if fromAsset {
-								<span class="block text-xs text-ink-60 font-normal">{ t(ctx, "من سجل الأصل") }</span>
-							}
-						}
-					</dl>
-					@LocationView([]MapMarker{{Lat: p.Lat, Lng: p.Lng, Label: d.WO.Ref, Kind: "pin"}})
-				</div>
-			}
 			if appctx.IsAdmin(ctx) && d.deletable() {
 				<div class="mt-5 border-t border-ink-10 pt-3" x-data="confirmAction">
 					<button type="button" class="btn btn-ghost text-fail px-2" x-on:click="ask" x-show="!asking">{ t(ctx, "حذف أمر العمل") }</button>

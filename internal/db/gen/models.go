@@ -879,16 +879,6 @@ func AllWoTypeValues() []WoType {
 	}
 }
 
-type ApiToken struct {
-	ID         int64
-	Name       string
-	TokenHash  string
-	CreatedBy  *int64
-	CreatedAt  time.Time
-	LastUsedAt *time.Time
-	RevokedAt  *time.Time
-}
-
 type Asset struct {
 	ID           int64
 	Code         string
@@ -900,8 +890,6 @@ type Asset struct {
 	Location     string
 	Active       bool
 	CreatedAt    time.Time
-	Lat          *float64
-	Lng          *float64
 }
 
 type AssetGroup struct {
@@ -1225,6 +1213,4 @@ type WorkOrder struct {
 	UpdatedAt    time.Time
 	AssetID      *int64
 	ReportedOn   time.Time
-	Lat          *float64
-	Lng          *float64
 }

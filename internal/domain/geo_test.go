@@ -77,30 +77,7 @@ func TestParsePin(t *testing.T) {
 	}
 }
 
-func TestDistanceAndPresence(t *testing.T) {
-	// Masjid al-Haram to Masjid an-Nabawi is about 339 km in a straight line.
-	if d := DistanceM(Pin{21.4225, 39.8262}, Pin{24.4672, 39.6111}); math.Abs(d-339_000) > 3_000 {
-		t.Fatalf("Makkah–Madinah = %.0f m", d)
-	}
-	if d := DistanceM(Pin{21.4133, 39.8933}, Pin{21.4133, 39.8933}); d != 0 {
-		t.Fatalf("same point = %v", d)
-	}
-	// 0.001° of latitude is ~111 m.
-	if d := DistanceM(Pin{21.4133, 39.8933}, Pin{21.4143, 39.8933}); math.Abs(d-111.2) > 1 {
-		t.Fatalf("0.001° = %.1f m", d)
-	}
-	cases := []struct {
-		d    float64
-		acc  float32
-		want bool
-	}{
-		{50, 10, true}, {200, 0, true}, {250, 60, true}, {250, 20, false}, {5000, 4000, false},
-	}
-	for _, c := range cases {
-		if got := OnSite(c.d, c.acc); got != c.want {
-			t.Fatalf("OnSite(%v, %v) = %v", c.d, c.acc, got)
-		}
-	}
+func TestFmtDistance(t *testing.T) {
 	if got := FmtDistance(i18n.EN, 1234); got != "1.2 km" {
 		t.Fatalf("FmtDistance = %q", got)
 	}
