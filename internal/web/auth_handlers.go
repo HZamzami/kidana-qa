@@ -36,7 +36,7 @@ func (s *Server) loginSubmit(w http.ResponseWriter, r *http.Request) {
 	var hash *string
 	u, err := s.q.GetUserByEmail(ctx, email)
 	switch {
-	case err == nil && u.Active:
+	case err == nil && userActive(u):
 		hash = &u.PasswordHash
 	case err != nil && !errors.Is(err, pgx.ErrNoRows):
 		s.serverError(w, r, err)
@@ -78,8 +78,11 @@ func (s *Server) completeLogin(w http.ResponseWriter, r *http.Request, u gen.Use
 // homeFor is where a user starts after signing in: inspectors at their
 // tasks, managers and viewers at the dashboard.
 func homeFor(u gen.User) string {
-	if u.Role == gen.UserRoleInspector {
+	switch u.Role {
+	case gen.UserRoleInspector:
 		return "/my/tasks"
+	case gen.UserRoleDrillEvaluator:
+		return "/drills/mine"
 	}
 	return "/"
 }
@@ -105,7 +108,7 @@ func (s *Server) twoFactorSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.q.GetUser(ctx, id)
-	if err != nil || !u.Active || !u.TotpEnabled {
+	if err != nil || !userActive(u) || !u.TotpEnabled {
 		s.sm.Remove(ctx, sessionTwoFA)
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
 		return

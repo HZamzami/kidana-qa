@@ -1,7 +1,7 @@
 // Kidana Quality service worker: makes the app installable and keeps the
 // pages an inspector opened usable without a connection. Saves made offline
 // are queued by app.js (IndexedDB) and sent when the connection returns.
-const VERSION = "kq-v4";
+const VERSION = "kq-v5";
 const SHELL = [
   "/offline",
   "/static/css/app.css",

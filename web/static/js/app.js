@@ -514,6 +514,23 @@ document.addEventListener("alpine:init", () => {
   }));
 
   // Confirmation step built into the page (no window.confirm in the flow).
+  // Live time since the contractor was told (فرضية clock card): m:ss, then h:mm:ss.
+  Alpine.data("elapsed", () => ({
+    text: "",
+    timer: null,
+    init() {
+      const since = Number(this.$el.dataset.since);
+      const tick = () => {
+        const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+        const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0");
+        this.text = h > 0 ? h + ":" + String(m).padStart(2, "0") + ":" + sec : m + ":" + sec;
+      };
+      tick();
+      this.timer = setInterval(tick, 1000);
+    },
+    destroy() { clearInterval(this.timer); },
+  }));
+
   Alpine.data("confirmAction", () => ({
     asking: false,
     ask() { this.asking = true; },
@@ -739,7 +756,8 @@ document.body.addEventListener("htmx:responseError", (e) => {
   }); };
   const queue = window.kqQueue = { count: 0 };
   const announce = async () => { queue.count = await tx("readonly", (s) => s.count()) || 0; window.dispatchEvent(new Event("kq:queue")); };
-  const queueable = (path) => /^\/inspections\/\d+\/(items\/\d+|header|photos)$/.test(path);
+  const queueable = (path) =>
+    /^\/inspections\/\d+\/(items\/\d+|header|photos)$/.test(path) || /^\/drills\/\d+\/(times|results\/\d+|details|photos)$/.test(path);
 
   queue.add = async (path, form) => {
     const entries = [];
@@ -770,6 +788,11 @@ document.body.addEventListener("htmx:responseError", (e) => {
     if (cfg.verb !== "post" || !queueable(cfg.path)) { showToast(message("offline"), "warn"); return; }
     const form = cfg.formData instanceof FormData ? cfg.formData : new FormData(e.detail.elt.closest("form") || undefined);
     queue.add(cfg.path, form);
+  });
+  // A فرضية time stamp carries the moment of the tap, so one saved offline
+  // keeps the real time.
+  document.body.addEventListener("htmx:configRequest", (e) => {
+    if (/^\/drills\/\d+\/times$/.test(e.detail.path)) e.detail.parameters.now_ms = String(Date.now());
   });
   // Photos carry the location and device time when known.
   document.body.addEventListener("htmx:configRequest", (e) => {

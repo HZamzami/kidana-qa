@@ -612,6 +612,16 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 		s.dbError(w, r, err)
 		return
 	}
+	if appctx.DrillsOnly(ctx) { // a فرضيات evaluator sees only their own فرضيات' photos
+		if a.DrillID == nil {
+			s.notFound(w, r)
+			return
+		}
+		if d, err := s.q.GetDrill(ctx, *a.DrillID); err != nil || !canSeeDrill(ctx, d) {
+			s.notFound(w, r)
+			return
+		}
+	}
 	f, err := s.store.Open(ctx, a.StorageKey)
 	if err != nil {
 		s.notFound(w, r)

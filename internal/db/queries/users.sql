@@ -11,12 +11,12 @@ SELECT * FROM users WHERE email = $1;
 SELECT * FROM users ORDER BY active DESC, name;
 
 -- name: CreateUser :one
-INSERT INTO users (email, name, role, password_hash)
-VALUES ($1, $2, $3, $4)
+INSERT INTO users (email, name, role, password_hash, active_until)
+VALUES ($1, $2, $3, $4, sqlc.narg(active_until))
 RETURNING *;
 
 -- name: UpdateUser :one
-UPDATE users SET email = $2, name = $3, role = $4, active = $5, updated_at = now()
+UPDATE users SET email = $2, name = $3, role = $4, active = $5, active_until = sqlc.narg(active_until), updated_at = now()
 WHERE id = $1
 RETURNING *;
 

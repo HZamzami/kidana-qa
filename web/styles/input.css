@@ -248,6 +248,20 @@ input[type="checkbox"]:not(.sr-only) {
 .chip input:checked + span {
   @apply border-gold bg-gold-10 text-ink;
 }
+/* فرضية criterion results: pass green, fail red; the reason chips show only
+   while «لم يتم» is chosen. */
+.chip-pass input:checked + span {
+  @apply border-green bg-green-10 text-green;
+}
+.chip-fail input:checked + span {
+  @apply border-fail bg-fail-10 text-fail;
+}
+.drill-reasons {
+  display: none;
+}
+.drill-crit:has(.chip-fail input:checked) .drill-reasons {
+  display: block;
+}
 .chip-group[aria-invalid="true"] .chip > span {
   @apply border-fail-20;
 }

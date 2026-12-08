@@ -55,7 +55,7 @@ func (s *Server) scoreWeights(r *http.Request) domain.ScoreWeights {
 	w := domain.DefaultScoreWeights
 	if v, err := s.q.GetSetting(r.Context(), "scorecard_weights"); err == nil {
 		var saved domain.ScoreWeights
-		if json.Unmarshal([]byte(v), &saved) == nil && domain.WeightGap(saved.After, saved.During, saved.SLA, saved.Findings) == 0 {
+		if json.Unmarshal([]byte(v), &saved) == nil && domain.WeightGap(saved.After, saved.During, saved.SLA, saved.Findings, saved.Drills) == 0 {
 			w = saved // never use weights that don't total 100
 		}
 	}
@@ -75,6 +75,7 @@ func (s *Server) slaPage(w http.ResponseWriter, r *http.Request) {
 	ws := s.scoreWeights(r)
 	d.Weights["after"], d.Weights["during"] = strconv.Itoa(ws.After), strconv.Itoa(ws.During)
 	d.Weights["sla"], d.Weights["findings"] = strconv.Itoa(ws.SLA), strconv.Itoa(ws.Findings)
+	d.Weights["drills"] = strconv.Itoa(ws.Drills)
 	s.render(w, r, http.StatusOK, views.SLAPage(d))
 }
 
@@ -108,9 +109,9 @@ func (s *Server) slaSave(w http.ResponseWriter, r *http.Request) {
 		}
 		weights[key] = n
 	}
-	ws := domain.ScoreWeights{After: weights["after"], During: weights["during"], SLA: weights["sla"], Findings: weights["findings"]}
+	ws := domain.ScoreWeights{After: weights["after"], During: weights["during"], SLA: weights["sla"], Findings: weights["findings"], Drills: weights["drills"]}
 	if weightsOK {
-		if msg := weightProblem(ctx, ws.After, ws.During, ws.SLA, ws.Findings); msg != "" {
+		if msg := weightProblem(ctx, ws.After, ws.During, ws.SLA, ws.Findings, ws.Drills); msg != "" {
 			d.Errors = append(d.Errors, msg)
 		}
 	}

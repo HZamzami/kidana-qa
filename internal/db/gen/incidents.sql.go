@@ -318,7 +318,7 @@ func (q *Queries) IncidentStats(ctx context.Context, arg IncidentStatsParams) (I
 }
 
 const listAttachmentsByIncident = `-- name: ListAttachmentsByIncident :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id FROM attachments WHERE incident_id = $1 ORDER BY created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos FROM attachments WHERE incident_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListAttachmentsByIncident(ctx context.Context, incidentID *int64) ([]Attachment, error) {
@@ -351,6 +351,8 @@ func (q *Queries) ListAttachmentsByIncident(ctx context.Context, incidentID *int
 			&i.CapturedAt,
 			&i.AnnotatedOf,
 			&i.IncidentID,
+			&i.DrillID,
+			&i.DrillPos,
 		); err != nil {
 			return nil, err
 		}

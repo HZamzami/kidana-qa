@@ -7,7 +7,6 @@ import (
 
 // The help page explains the app in plain words for people who are new to it
 // or not used to computers. It is written per role: what you will do here.
-
 templ helpStep(n, title, body string) {
 	<li class="relative flex gap-3 md:flex-col md:items-center md:text-center md:flex-1">
 		<span class="num grid place-items-center size-9 shrink-0 rounded-full bg-gold text-white font-semibold">{ n }</span>
@@ -33,7 +32,8 @@ templ helpFAQ(q string) {
 			@Icon("plus", "size-4 text-gold transition-transform group-open:rotate-45")
 			{ q }
 		</summary>
-		<div class="mt-2 text-sm text-ink-80 ps-6">{ children... }</div>
+		<div class="mt-2 text-sm text-ink-80 ps-6">{ children... }
+</div>
 	</details>
 }
 
@@ -41,19 +41,29 @@ templ HelpPage() {
 	@App(t(ctx, "كيف يعمل النظام؟")) {
 		@PageHeader(t(ctx, "كيف يعمل النظام؟"), t(ctx, "دليل مختصر بكلمات بسيطة. يمكنك العودة إليه في أي وقت من قائمة حسابك.")) {
 		}
-		<section class="card p-5">
-			<h2 class="text-lg font-semibold">{ t(ctx, "رحلة أمر العمل") }</h2>
-			<p class="text-sm text-ink-80 mt-1">{ t(ctx, "كل أمر عمل يمر بهذه الخطوات حتى يُعتمد:") }</p>
-			<ol class="mt-4 grid gap-4 md:flex md:gap-2">
-				@helpStep("1", t(ctx, "يُسجَّل أمر العمل"), t(ctx, "كما في نظام الصيانة: الموقع والأصل والمقاول والأولوية."))
-				@helpStep("2", t(ctx, "فحص أثناء التنفيذ"), t(ctx, "المدقق يرافق الفني ويتأكد أن العمل يتم بطريقة آمنة وصحيحة."))
-				@helpStep("3", t(ctx, "فحص بعد التنفيذ"), t(ctx, "بعد انتهاء العمل: هل النتيجة سليمة وآمنة؟"))
-				@helpStep("4", t(ctx, "معالجة الملاحظات"), t(ctx, "كل بند غير مطابق يصبح ملاحظة يعالجها المقاول، ثم يتحقق منها المدقق ويغلقها."))
-				@helpStep("5", t(ctx, "معتمد"), t(ctx, "يُعتمد أمر العمل تلقائياً عند اجتياز فحص بعد التنفيذ وإغلاق كل الملاحظات."))
-			</ol>
-		</section>
+		if !appctx.DrillsOnly(ctx) {
+			<section class="card p-5">
+				<h2 class="text-lg font-semibold">{ t(ctx, "رحلة أمر العمل") }</h2>
+				<p class="text-sm text-ink-80 mt-1">{ t(ctx, "كل أمر عمل يمر بهذه الخطوات حتى يُعتمد:") }</p>
+				<ol class="mt-4 grid gap-4 md:flex md:gap-2">
+					@helpStep("1", t(ctx, "يُسجَّل أمر العمل"), t(ctx, "كما في نظام الصيانة: الموقع والأصل والمقاول والأولوية."))
+					@helpStep("2", t(ctx, "فحص أثناء التنفيذ"), t(ctx, "المدقق يرافق الفني ويتأكد أن العمل يتم بطريقة آمنة وصحيحة."))
+					@helpStep("3", t(ctx, "فحص بعد التنفيذ"), t(ctx, "بعد انتهاء العمل: هل النتيجة سليمة وآمنة؟"))
+					@helpStep("4", t(ctx, "معالجة الملاحظات"), t(ctx, "كل بند غير مطابق يصبح ملاحظة يعالجها المقاول، ثم يتحقق منها المدقق ويغلقها."))
+					@helpStep("5", t(ctx, "معتمد"), t(ctx, "يُعتمد أمر العمل تلقائياً عند اجتياز فحص بعد التنفيذ وإغلاق كل الملاحظات."))
+				</ol>
+			</section>
+		}
 		<h2 class="mt-6 mb-3 text-lg font-semibold">{ t(ctx, "ماذا أفعل هنا؟") }</h2>
 		<div class="grid gap-4 md:grid-cols-2">
+			if appctx.CanRunDrills(ctx) {
+				@helpTask(t(ctx, "تنفيذ فرضية")) {
+					<li>{ t(ctx, "افتح «الفرضيات» ثم «فرضية جديدة»، أو افتح فرضية مخططة لك من «فرضياتي». اختر السيناريو والموقع.") }</li>
+					<li>{ t(ctx, "افتعل العطل، ثم اضغط «أُبلغ المقاول الآن» لحظة إبلاغه، و«وصل الفريق الآن» لحظة وصوله، و«عادت الخدمة الآن» بعد الإصلاح.") }</li>
+					<li>{ t(ctx, "إن لم يحضر المقاول اضغط «المقاول لم يحضر»: تُسجَّل كل المعايير «لم يتم» مرة واحدة.") }</li>
+					<li>{ t(ctx, "لكل معيار اختر «تم» أو «لم يتم» مع السبب. ما ليس بيد المقاول اختر له «خارج عن إرادة المقاول» فلا يُحسب عليه. ثم «إرسال الفرضية».") }</li>
+				}
+			}
 			if appctx.CanEdit(ctx) {
 				@helpTask(t(ctx, "إجراء فحص على الجوال")) {
 					<li>{ t(ctx, "افتح «مهامي» واضغط «افتح للفحص»، أو افتح أمر العمل واضغط «بدء فحص».") }</li>
@@ -75,7 +85,7 @@ templ HelpPage() {
 					<li>{ t(ctx, "من «أوامر العمل» اضغط «أمر عمل جديد»، أو استورد عدة أوامر من ملف Excel في «البيانات والتقارير».") }</li>
 					<li>{ t(ctx, "الحقول المعلّمة بـ * مطلوبة فقط. موعد الاستحقاق يُحسب من الأولوية إن تركته فارغاً.") }</li>
 				}
-			} else {
+			} else if !appctx.DrillsOnly(ctx) {
 				@helpTask(t(ctx, "متابعة الأداء")) {
 					<li>{ t(ctx, "«لوحة المؤشرات» تعرض النتائج والاتجاه وما يحتاج انتباهك.") }</li>
 					<li>{ t(ctx, "اضغط على أي أمر عمل أو ملاحظة لرؤية التفاصيل والصور.") }</li>
@@ -132,6 +142,9 @@ templ HelpPage() {
 			}
 			@helpFAQ(t(ctx, "ضغطت زراً بالخطأ.")) {
 				{ t(ctx, "أزرار الحذف والإلغاء تسألك أولاً، فاضغط «تراجع». وإن غيّرت تقييماً بالخطأ فاختر التقييم الصحيح، يُحفظ فوراً.") }
+			}
+			@helpFAQ(t(ctx, "ما الفرضية وكيف تُحسب نتيجتها؟")) {
+				{ t(ctx, "الفرضية اختبار مفاجئ لجاهزية المقاول: نفتعل عطلاً ونقيس سرعة استجابته وهل جاء بالأدوات واتبع السلامة. النتيجة = ما تم ÷ (ما تم + ما لم يتم)، وتنجح من 70%. تدخل في تقييم المقاول بعد 3 فرضيات في الفترة، ولا علاقة لها بفحوصات أوامر العمل.") }
 			}
 			@helpFAQ(t(ctx, "ما الفرق بين «حادث وشيك (Near Miss)» و«حادث مهدر للوقت (LTA)»؟")) {
 				{ t(ctx, "الحادث الوشيك (Near Miss): لم يُصب أحد لكن كان يمكن أن يحدث. الحادث المهدر للوقت (LTA): أُصيب شخص وغاب عن عمله وردية أو أكثر. الإبلاغ عن الاثنين يساعد على منع التكرار.") }

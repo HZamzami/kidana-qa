@@ -41,6 +41,14 @@ func (s *Server) contractorScores(ctx context.Context, r *http.Request, from, to
 	if err != nil {
 		return nil, err
 	}
+	dstats, err := s.q.ContractorDrillStats(ctx, gen.ContractorDrillStatsParams{DateFrom: from, DateTo: to})
+	if err != nil {
+		return nil, err
+	}
+	drills := map[int64]gen.ContractorDrillStatsRow{}
+	for _, d := range dstats {
+		drills[d.ContractorID] = d
+	}
 	byCon := map[int64]gen.ContractorFindingStatsRow{}
 	for _, f := range fstats {
 		if f.ContractorID != nil {
@@ -59,12 +67,17 @@ func (s *Server) contractorScores(ctx context.Context, r *http.Request, from, to
 	rows := make([]views.ScoreRow, 0, len(insp))
 	scores := map[int64]float64{}
 	for _, c := range insp {
-		if !c.Active && c.Inspections == 0 {
+		if !c.Active && c.Inspections == 0 && drills[c.ID].Runs == 0 {
 			continue
 		}
 		row := views.ScoreRow{
 			ID: c.ID, Name: i18n.Pick(l, c.Name, c.NameEn), Inspections: int(c.Inspections),
 			During: c.DuringAvg, After: c.AfterAvg, FirstPass: -1, SLA: -1, OnTime: -1, AvgClose: -1,
+			DrillAvg: -1, Drills: -1, DrillRespMin: -1,
+		}
+		if dr, ok := drills[c.ID]; ok {
+			row.DrillRuns, row.DrillNoShows, row.DrillAvg, row.DrillRespMin = int(dr.Runs), int(dr.NoShows), dr.AvgScore, dr.AvgResponseMin
+			row.Drills = domain.DrillPart(row.DrillRuns, dr.AvgScore)
 		}
 		if c.FirstAfter > 0 {
 			row.FirstPass = float64(c.FirstAfterPassed) / float64(c.FirstAfter) * 100
@@ -78,7 +91,7 @@ func (s *Server) contractorScores(ctx context.Context, r *http.Request, from, to
 				row.OnTime = float64(f.ClosedOnTime) / float64(f.Closed) * 100
 			}
 		}
-		row.Composite = domain.Composite(domain.ScoreParts{After: row.After, During: row.During, SLA: row.SLA, FindingsOnTime: row.OnTime}, weights)
+		row.Composite = domain.Composite(domain.ScoreParts{After: row.After, During: row.During, SLA: row.SLA, FindingsOnTime: row.OnTime, Drills: row.Drills}, weights)
 		scores[c.ID] = row.Composite
 		rows = append(rows, row)
 	}

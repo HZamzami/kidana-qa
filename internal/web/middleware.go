@@ -12,6 +12,7 @@ import (
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
 	"github.com/HZamzami/kidana-quality/internal/i18n"
 )
 
@@ -100,7 +101,7 @@ func (s *Server) loadUser(next http.Handler) http.Handler {
 		if id := s.sm.GetInt64(ctx, sessionUserID); id != 0 {
 			u, err := s.q.GetUser(ctx, id)
 			switch {
-			case err == nil && u.Active && int64(u.SessionVersion) == s.sm.GetInt64(ctx, sessionVer):
+			case err == nil && userActive(u) && int64(u.SessionVersion) == s.sm.GetInt64(ctx, sessionVer):
 				ctx = appctx.WithUser(ctx, &u)
 			case err == nil || errors.Is(err, pgx.ErrNoRows):
 				// deactivated, deleted, or signed out everywhere (password changed): drop the session
@@ -130,6 +131,39 @@ func (s *Server) requireUser(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
+}
+
+// drillsOnlyGuard closes everything but الفرضيات to the seasonal فرضيات
+// evaluator: deny by default, so a new page is never open to them by
+// accident. Their home is their فرضيات list.
+func (s *Server) drillsOnlyGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u := appctx.User(r.Context())
+		if u == nil || !domain.DrillsOnly(string(u.Role)) || drillsOnlyAllowed(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/" {
+			http.Redirect(w, r, "/drills/mine", http.StatusSeeOther)
+			return
+		}
+		s.forbidden(w, r)
+	})
+}
+
+// drillsOnlyAllowed lists what a فرضيات evaluator may open. Attachments are
+// checked again in attachmentGet (only فرضية photos).
+func drillsOnlyAllowed(path string) bool {
+	switch path {
+	case "/drills", "/logout", "/help", "/help/dismiss", "/notifications", "/notifications/bell", "/notifications/read-all":
+		return true
+	}
+	for _, p := range []string{"/drills/", "/account/", "/notifications/", "/attachments/"} {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // requireRole wraps a handler so only the given roles may use it.

@@ -153,7 +153,7 @@ func (s *Server) forgotSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.q.GetUserByEmail(ctx, email)
 	switch {
-	case err == nil && u.Active:
+	case err == nil && userActive(u):
 		if err := s.q.CreatePasswordResetRequest(ctx, u.ID); err != nil {
 			s.serverError(w, r, err)
 			return

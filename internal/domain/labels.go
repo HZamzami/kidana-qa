@@ -46,13 +46,15 @@ var SeverityLabels = map[string]string{
 
 // RoleOrder lists the roles an admin can give. "contractor" remains in
 // RoleLabels only to name old accounts; contractors work in Maximo.
-var RoleOrder = []string{"admin", "inspector", "viewer"}
+// "drill_evaluator" is the seasonal فرضيات evaluator: الفرضيات only.
+var RoleOrder = []string{"admin", "inspector", "drill_evaluator", "viewer"}
 
 var RoleLabels = map[string]string{
-	"admin":      "مدير النظام",
-	"inspector":  "مدقق",
-	"viewer":     "مشاهد",
-	"contractor": "مقاول",
+	"admin":           "مدير النظام",
+	"inspector":       "مدقق",
+	"drill_evaluator": "مقيّم فرضيات",
+	"viewer":          "مشاهد",
+	"contractor":      "مقاول",
 }
 
 // Label returns m[key], or key itself when there is no label.
@@ -256,4 +258,40 @@ var IncidentFactorLabels = map[string]string{
 	"supervision":  "ضعف الإشراف",
 	"environment":  "الطقس أو الحرارة أو الإضاءة",
 	"other":        "أخرى",
+}
+
+// الفرضيات (contractor response drills).
+var DrillStatusOrder = []string{"planned", "draft", "submitted"}
+
+var DrillStatusLabels = map[string]string{
+	"planned":   "مخطط لها",
+	"draft":     "قيد التنفيذ",
+	"submitted": "مكتملة",
+}
+
+var DrillResultLabels = map[string]string{
+	DrillPass:     "تم",
+	DrillFail:     "لم يتم",
+	DrillNA:       "لا ينطبق",
+	DrillExternal: "خارج عن إرادة المقاول",
+}
+
+var DrillReasonLabels = map[string]string{
+	ReasonNoShow:  "لم يحضر المقاول",
+	"not_started": "لم يباشر البلاغ",
+	"late":        "تأخر",
+	"no_tools":    "نقص الأدوات والمعدات",
+	"no_ppe":      "لم يلتزم بالسلامة",
+	"poor_work":   "تنفيذ غير صحيح",
+	"other":       "أخرى",
+}
+
+// Services available on site during the فرضية.
+var DrillServiceOrder = []string{"both", "power", "water", "none"}
+
+var DrillServiceLabels = map[string]string{
+	"both":  "مياه وكهرباء",
+	"power": "كهرباء فقط",
+	"water": "مياه فقط",
+	"none":  "لا توجد خدمات",
 }

@@ -60,14 +60,25 @@ func TestTrendByMonth(t *testing.T) {
 
 func TestComposite(t *testing.T) {
 	w := DefaultScoreWeights
-	if got := Composite(ScoreParts{After: 90, During: 80, SLA: 70, FindingsOnTime: 60}, w); got != 78 {
+	if w.Total() != WeightTotal {
+		t.Fatalf("default weights total %d", w.Total())
+	}
+	// 90×35 + 80×15 + 70×15 + 60×15 + 50×20 = 7300 → 73
+	if got := Composite(ScoreParts{After: 90, During: 80, SLA: 70, FindingsOnTime: 60, Drills: 50}, w); got != 73 {
 		t.Fatalf("composite = %v", got)
 	}
+	// Fewer than 3 فرضيات: the part is left out and the rest rescaled (6300/80).
+	if got := Composite(ScoreParts{After: 90, During: 80, SLA: 70, FindingsOnTime: 60, Drills: DrillPart(2, 50)}, w); got != 78.75 {
+		t.Fatalf("without drills = %v", got)
+	}
+	if DrillPart(3, 50) != 50 {
+		t.Fatal("3 runs count")
+	}
 	// Unknown parts are left out and the rest rescaled.
-	if got := Composite(ScoreParts{After: 90, During: -1, SLA: -1, FindingsOnTime: -1}, w); got != 90 {
+	if got := Composite(ScoreParts{After: 90, During: -1, SLA: -1, FindingsOnTime: -1, Drills: -1}, w); got != 90 {
 		t.Fatalf("only after known = %v", got)
 	}
-	if Composite(ScoreParts{-1, -1, -1, -1}, w) != -1 {
+	if Composite(ScoreParts{-1, -1, -1, -1, -1}, w) != -1 {
 		t.Fatal("nothing known")
 	}
 	r := Rank(map[int64]float64{1: 70, 2: 90, 3: -1})

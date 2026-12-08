@@ -157,8 +157,7 @@ type UsersData struct {
 	Users       []gen.User
 	Requests    []gen.ListOpenPasswordResetRequestsRow // «نسيت كلمة المرور» awaiting an admin
 	Errors      map[string]string
-	New         struct{ Email, Name, Role, ContractorID string }
-	Contractors []Option
+	New         struct{ Email, Name, Role, ActiveUntil string }
 	Info        string // e.g. a generated temporary password to hand over
 	ResetLink   string // a one-time reset link to hand over, shown once
 	ResetFor    string
@@ -174,7 +173,7 @@ func roleOptions() []Option {
 
 templ UsersPage(d UsersData) {
 	@App(t(ctx, "المستخدمون")) {
-		@PageHeader(t(ctx, "المستخدمون"), t(ctx, "المدقق يسجّل الفحوصات والملاحظات، والمشاهد يطّلع فقط، والمدير يدير الإعدادات."))
+		@PageHeader(t(ctx, "المستخدمون"), t(ctx, "المدقق يسجّل الفحوصات والملاحظات والفرضيات، ومقيّم الفرضيات (موسمي) يرى الفرضيات فقط، والمشاهد يطّلع فقط، والمدير يدير الإعدادات."))
 		@adminNav("/admin/users")
 		if d.Info != "" {
 			<div role="status" class="mb-4 rounded-lg border border-gold-50 bg-gold-10 px-4 py-3 text-sm">{ d.Info }</div>
@@ -206,7 +205,7 @@ templ UsersPage(d UsersData) {
 			@TextField("name", t(ctx, "الاسم"), d.New.Name, true, d.Errors, templ.Attributes{"maxlength": "80"})
 			@TextField("email", t(ctx, "البريد الإلكتروني"), d.New.Email, true, d.Errors, templ.Attributes{"type": "email", "dir": "ltr"})
 			@SelectField("role", t(ctx, "الصلاحية"), tern(d.New.Role == "", "inspector", d.New.Role), roleOptions(), "", true, d.Errors)
-			@SelectField("contractor_id", t(ctx, "المقاول (لحساب مقاول فقط)"), d.New.ContractorID, d.Contractors, "—", false, d.Errors)
+			@TextField("active_until", t(ctx, "نشط حتى (اختياري)"), d.New.ActiveUntil, false, d.Errors, templ.Attributes{"type": "date"})
 			@TextField("password", t(ctx, "كلمة مرور مؤقتة"), "", false, d.Errors, templ.Attributes{"type": "text", "dir": "ltr", "placeholder": t(ctx, "اتركها فارغة لتوليدها"), "autocomplete": "off"})
 			<button type="submit" class="btn btn-primary">{ t(ctx, "إضافة مستخدم") }</button>
 		</form>
@@ -232,12 +231,10 @@ templ UsersPage(d UsersData) {
 													<option value={ o.Value } selected?={ o.Value == string(usr.Role) }>{ t(ctx, o.Label) }</option>
 												}
 											</select>
-											<select class="input h-9 w-44" name="contractor_id" aria-label={ t(ctx, "المقاول (لحساب مقاول)") }>
-												<option value="">—</option>
-												for _, o := range d.Contractors {
-													<option value={ o.Value } selected?={ usr.ContractorID != nil && o.Value == idStr(*usr.ContractorID) }>{ o.Label }</option>
-												}
-											</select>
+											<label class="flex items-center gap-1.5 text-sm">
+												<span class="text-ink-80">{ t(ctx, "حتى") }</span>
+												<input class="input h-9 w-40" type="date" name="active_until" value={ isoDate(usr.ActiveUntil) } aria-label={ t(ctx, "نشط حتى (اختياري)") }/>
+											</label>
 											<label class="flex items-center gap-1.5 text-sm px-2">
 												<input type="checkbox" name="active" value="on" checked?={ usr.Active } class="size-4"/>
 												{ t(ctx, "مفعّل") }
@@ -607,7 +604,7 @@ type SLAData struct {
 var SLAKeys = []string{"emergency", "high", "normal", "finding_critical", "finding_normal"}
 
 // WeightKeys are the scorecard weights in display order.
-var WeightKeys = []string{"after", "during", "sla", "findings"}
+var WeightKeys = []string{"after", "during", "sla", "findings", "drills"}
 
 func weightLabel(key string) string {
 	switch key {
@@ -619,6 +616,8 @@ func weightLabel(key string) string {
 		return "الالتزام بمدة المعالجة"
 	case "findings":
 		return "إغلاق الملاحظات في موعدها"
+	case "drills":
+		return "متوسط الفرضيات (من 3 فرضيات فأكثر)"
 	}
 	return key
 }

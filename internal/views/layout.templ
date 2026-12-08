@@ -46,8 +46,9 @@ templ Base(title string) {
 	</html>
 }
 
-// navItem is a main navigation tab. who: "" everyone, "staff" not
-// contractors, "tasks" editors and contractors, "admin" admins only.
+// navItem is a main navigation tab. who: "" everyone but the فرضيات
+// evaluator, "tasks" editors, "admin" admins only, "drills" everyone (the
+// only tab a فرضيات evaluator sees).
 type navItem struct {
 	href  string
 	label string
@@ -62,6 +63,7 @@ var nav = []navItem{
 	{"/work-orders", "أوامر العمل", "", "orders", ""},
 	{"/findings", "الملاحظات", "", "findings", ""},
 	{"/incidents", "السلامة", "", "safety", ""},
+	{"/drills", "الفرضيات", "drills", "drill", ""},
 	{"/assets", "الأصول", "", "assets", ""},
 	{"/contractors", "أداء المقاولين", "", "contractors", ""},
 	{"/data", "البيانات والتقارير", "", "data", ""},
@@ -92,6 +94,9 @@ func (n navItem) phoneLabel() string {
 }
 
 func navVisible(ctx context.Context, n navItem) bool {
+	if appctx.DrillsOnly(ctx) {
+		return n.who == "drills"
+	}
 	switch n.who {
 	case "tasks":
 		return appctx.CanEdit(ctx)
@@ -115,12 +120,14 @@ templ App(title string) {
 						</span>
 					</a>
 					<div class="ms-auto flex items-center gap-1">
-						<form method="get" action="/search" class="hidden md:block no-print" role="search">
-							<input class="input h-9 w-44 lg:w-56" type="search" name="q" placeholder={ t(ctx, "بحث برقم أو رمز…") } aria-label={ t(ctx, "بحث") }/>
-						</form>
-						<a href="/search" class="btn btn-ghost px-2 md:hidden" aria-label={ t(ctx, "بحث") }>
-							<svg viewBox="0 0 20 20" class="size-5" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="9" r="5.5"></circle><path d="M13 13l4 4"></path></svg>
-						</a>
+						if !appctx.DrillsOnly(ctx) {
+							<form method="get" action="/search" class="hidden md:block no-print" role="search">
+								<input class="input h-9 w-44 lg:w-56" type="search" name="q" placeholder={ t(ctx, "بحث برقم أو رمز…") } aria-label={ t(ctx, "بحث") }/>
+							</form>
+							<a href="/search" class="btn btn-ghost px-2 md:hidden" aria-label={ t(ctx, "بحث") }>
+								<svg viewBox="0 0 20 20" class="size-5" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="9" cy="9" r="5.5"></circle><path d="M13 13l4 4"></path></svg>
+							</a>
+						}
 						@LangToggle()
 						<a href="/help" class="btn btn-ghost px-2 hidden md:inline-flex" aria-label={ t(ctx, "كيف يعمل النظام؟") }>
 							@Icon("help", "size-5")

@@ -8,14 +8,15 @@ type ScoreWeights struct {
 	During   int `json:"during"`   // average during-work score
 	SLA      int `json:"sla"`      // resolution targets met (%)
 	Findings int `json:"findings"` // findings closed on time (%)
+	Drills   int `json:"drills"`   // average فرضية score (from MinDrillsForScore runs)
 }
 
 // DefaultScoreWeights apply until an admin changes them.
-var DefaultScoreWeights = ScoreWeights{After: 40, During: 20, SLA: 20, Findings: 20}
+var DefaultScoreWeights = ScoreWeights{After: 35, During: 15, SLA: 15, Findings: 15, Drills: 20}
 
 // ScoreParts are a contractor's results, each 0–100 or -1 when unknown.
 type ScoreParts struct {
-	After, During, SLA, FindingsOnTime float64
+	After, During, SLA, FindingsOnTime, Drills float64
 }
 
 // Composite is the weighted score out of 100. Unknown parts are left out
@@ -25,7 +26,7 @@ func Composite(p ScoreParts, w ScoreWeights) float64 {
 	for _, x := range []struct {
 		v float64
 		w int
-	}{{p.After, w.After}, {p.During, w.During}, {p.SLA, w.SLA}, {p.FindingsOnTime, w.Findings}} {
+	}{{p.After, w.After}, {p.During, w.During}, {p.SLA, w.SLA}, {p.FindingsOnTime, w.Findings}, {p.Drills, w.Drills}} {
 		if x.v < 0 || x.w <= 0 {
 			continue
 		}
@@ -68,3 +69,15 @@ func Rank(scores map[int64]float64) []Ranked {
 	}
 	return out
 }
+
+// DrillPart is the فرضيات part of the score: the average score when there
+// are at least MinDrillsForScore countable runs, otherwise -1 (left out).
+func DrillPart(runs int, avg float64) float64 {
+	if runs < MinDrillsForScore {
+		return -1
+	}
+	return avg
+}
+
+// Total is the sum of the weights (must be WeightTotal).
+func (w ScoreWeights) Total() int { return w.After + w.During + w.SLA + w.Findings + w.Drills }

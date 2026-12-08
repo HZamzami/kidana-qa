@@ -1,8 +1,8 @@
 -- name: CreateAttachment :one
 INSERT INTO attachments (inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by,
-                         purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id)
+                         purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.arg(purpose), sqlc.arg(kind), sqlc.arg(signer_name), sqlc.arg(signer_role),
-        sqlc.narg(lat), sqlc.narg(lng), sqlc.narg(accuracy), sqlc.narg(captured_at), sqlc.narg(annotated_of), sqlc.narg(incident_id))
+        sqlc.narg(lat), sqlc.narg(lng), sqlc.narg(accuracy), sqlc.narg(captured_at), sqlc.narg(annotated_of), sqlc.narg(incident_id), sqlc.narg(drill_id), sqlc.narg(drill_pos))
 RETURNING *;
 
 -- name: GetAttachment :one
@@ -31,3 +31,6 @@ SELECT * FROM attachments WHERE inspection_id = ANY(sqlc.arg(ids)::bigint[]) ORD
 -- Evidence photos of several findings, for printing.
 -- name: ListAttachmentsForFindings :many
 SELECT * FROM attachments WHERE finding_id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY finding_id, created_at;
+
+-- name: ListAttachmentsByDrill :many
+SELECT * FROM attachments WHERE drill_id = $1 ORDER BY drill_pos NULLS FIRST, created_at;

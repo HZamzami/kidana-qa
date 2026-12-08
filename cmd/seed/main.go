@@ -96,6 +96,7 @@ func run(log *slog.Logger, n int, reset bool) error {
 			// Targeted deletes, not TRUNCATE ... CASCADE: users reference
 			// contractors, and a cascade would also empty users and checklists.
 			for _, q := range []string{
+				`DELETE FROM drills`,      // فرضيات (their results and photos go with them)
 				`DELETE FROM work_orders`, // inspections, findings, photos and assignments go with them
 				`DELETE FROM audit_log`,
 				`DELETE FROM users WHERE email LIKE '%@` + demoDomain + `'`,
@@ -127,7 +128,8 @@ func run(log *slog.Logger, n int, reset bool) error {
 	log.Info("seeded dummy data",
 		slog.Int("work_orders", n), slog.Int("inspections", s.inspections), slog.Int("findings", s.findings), slog.Int("incidents", s.incidents),
 		slog.Int("signatures", s.signatures),
-		slog.String("inspector_login", "insp1@"+demoDomain), slog.String("password", demoPassword))
+		slog.String("inspector_login", "insp1@"+demoDomain), slog.String("drill_evaluator_login", "frd1@"+demoDomain),
+		slog.String("password", demoPassword))
 	return nil
 }
 
@@ -213,7 +215,7 @@ func (s *seeder) seed(ctx context.Context, n int) error {
 			return err
 		}
 	}
-	return nil
+	return s.drills(ctx)
 }
 
 func (s *seeder) loadReference(ctx context.Context) error {

@@ -127,7 +127,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err != nil || !u.Active {
+	if err != nil || !userActive(u) {
 		fail(appctx.T(ctx, "لا يوجد حساب مفعّل بهذا البريد في النظام. اطلب من مدير النظام إضافتك."))
 		return
 	}

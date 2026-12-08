@@ -31,6 +31,10 @@ var (
 	NounIncident   = Noun{"بلاغ", "بلاغان", "بلاغات", "بلاغاً", "report", "reports"}
 	NounGroup      = Noun{"مجموعة", "مجموعتان", "مجموعات", "مجموعة", "group", "groups"}
 	NounRow        = Noun{"صف", "صفان", "صفوف", "صفاً", "row", "rows"}
+	NounDrill      = Noun{"فرضية", "فرضيتان", "فرضيات", "فرضية", "drill", "drills"}
+	NounScenario   = Noun{"سيناريو", "سيناريوهان", "سيناريوهات", "سيناريو", "scenario", "scenarios"}
+	// NounDrillPlanned reads «3 فرضيات مخطط لها».
+	NounDrillPlanned = Noun{"فرضية مخطط لها", "فرضيتان مخطط لهما", "فرضيات مخطط لها", "فرضية مخطط لها", "planned drill", "planned drills"}
 )
 
 // CountIn is Count in the given language: "5 inspections" in English.

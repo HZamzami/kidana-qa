@@ -74,6 +74,14 @@ func CanEdit(ctx context.Context) bool {
 
 func IsAdmin(ctx context.Context) bool { return Can(ctx, gen.UserRoleAdmin) }
 
+// DrillsOnly: the seasonal فرضيات evaluator, who sees nothing else.
+func DrillsOnly(ctx context.Context) bool { return Can(ctx, gen.UserRoleDrillEvaluator) }
+
+// CanRunDrills: may start and fill in a فرضية.
+func CanRunDrills(ctx context.Context) bool {
+	return Can(ctx, gen.UserRoleAdmin, gen.UserRoleInspector, gen.UserRoleDrillEvaluator)
+}
+
 func WithLang(ctx context.Context, l i18n.Lang) context.Context {
 	return context.WithValue(ctx, langKey, l)
 }

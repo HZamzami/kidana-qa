@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
+	"github.com/HZamzami/kidana-quality/internal/dates"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 	"github.com/HZamzami/kidana-quality/internal/domain"
 	"github.com/HZamzami/kidana-quality/internal/views"
@@ -238,4 +239,18 @@ func queryDate(r *http.Request, name string) *time.Time {
 		return nil
 	}
 	return &t
+}
+
+// isoDay is yyyy-mm-dd, or "" for no date (for the change history).
+func isoDay(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format(time.DateOnly)
+}
+
+// userActive: the account is switched on and its end date, if any, hasn't
+// passed (seasonal accounts switch themselves off).
+func userActive(u gen.User) bool {
+	return domain.AccountActive(u.Active, u.ActiveUntil, dates.Today())
 }

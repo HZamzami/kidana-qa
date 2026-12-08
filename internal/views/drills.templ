@@ -1,0 +1,1147 @@
+package views
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"time"
+
+	"github.com/HZamzami/kidana-quality/internal/appctx"
+	"github.com/HZamzami/kidana-quality/internal/dates"
+	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
+)
+
+// الفرضيات: contractor response drills, kept visibly apart from the quality
+// inspections (sky accent and the «فرضية» badge).
+
+type DrillMineData struct {
+	Planned, Drafts, Done []gen.ListDrillsRow
+}
+
+type DrillNewValues struct {
+	Scenario, Site, Location, System, Contractor, Consultant, Evaluator, PlannedOn string
+}
+
+type DrillNewData struct {
+	V                                                  DrillNewValues
+	Scenarios, Sites, Systems, Contractors, Evaluators []Option
+	CanPlan                                            bool
+	Errors                                             map[string]string
+}
+
+type DrillShowData struct {
+	D                                         gen.GetDrillRow
+	Results                                   []gen.DrillResult
+	Photos                                    []gen.Attachment
+	Times                                     domain.DrillTimes
+	Count                                     domain.DrillCount
+	Contractors                               []Option
+	Editable, CanReopen, CanDelete, CanRepeat bool
+	Errors                                    map[string]string
+}
+
+func (d DrillShowData) PhotosAt(pos int) []gen.Attachment {
+	var out []gen.Attachment
+	for _, p := range d.Photos {
+		if (pos == 0 && p.DrillPos == nil) || (p.DrillPos != nil && int(*p.DrillPos) == pos) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+type DrillsDashData struct {
+	Stats                         domain.DrillStats
+	Failures                      []domain.DrillFailure
+	Planned, Drafts               int
+	Query                         url.Values
+	Sites, Contractors, Scenarios []Option
+}
+
+type DrillsListData struct {
+	Rows                          []gen.ListDrillsRow
+	Query                         url.Values
+	Sites, Contractors, Scenarios []Option
+}
+
+type ScenarioValues struct {
+	Name, TargetSystem, System, Description, Method, Mitigation, TargetMin, Criteria string
+	Active                                                                           bool
+}
+
+type ScenarioFormData struct {
+	ID      int64
+	Runs    int
+	V       ScenarioValues
+	Systems []Option
+	Errors  map[string]string
+}
+
+// ---------------------------------------------------------------- small parts
+templ DrillBadge() {
+	<span class="pill bg-sky-30 text-ink gap-1">
+		@Icon("drill", "size-3.5")
+		{ t(ctx, "فرضية") }
+	</span>
+}
+
+templ DrillStatusPill(status string) {
+	switch status {
+		case "planned":
+			<span class="pill bg-sky-15 text-ink-80 border border-sky-60">{ t(ctx, domain.Label(domain.DrillStatusLabels, status)) }</span>
+		case "draft":
+			<span class="pill bg-gold-20 text-ink">{ t(ctx, domain.Label(domain.DrillStatusLabels, status)) }</span>
+		default:
+			<span class="pill bg-ink-5 text-ink-80">{ t(ctx, domain.Label(domain.DrillStatusLabels, status)) }</span>
+	}
+}
+
+// DrillResultPill: the outcome of a submitted فرضية (70% pass mark).
+templ DrillResultPill(score *float64, passed *bool, noShow bool) {
+	if score != nil && passed != nil {
+		if *passed {
+			<span class="pill bg-green-20 text-green">{ t(ctx, "اجتازت") } · <span class="num" dir="ltr">{ scoreVal(*score) }</span></span>
+		} else {
+			<span class="pill bg-fail-20 text-fail">{ t(ctx, "لم تجتز") } · <span class="num" dir="ltr">{ scoreVal(*score) }</span></span>
+		}
+	}
+	if noShow {
+		<span class="pill border border-fail text-fail">{ t(ctx, "لم يحضر المقاول") }</span>
+	}
+}
+
+func minutesText(ctx context.Context, d *time.Duration) string {
+	if d == nil {
+		return "—"
+	}
+	return domain.FmtMinutes(*d)
+}
+
+func clock(tm *time.Time) string {
+	if tm == nil {
+		return ""
+	}
+	return tm.In(dates.Riyadh).Format("15:04")
+}
+
+func localDT(tm *time.Time) string {
+	if tm == nil {
+		return ""
+	}
+	return tm.In(dates.Riyadh).Format("2006-01-02T15:04")
+}
+
+func drillDay(r gen.ListDrillsRow) time.Time { return r.Day }
+
+func drillWhere(ctx context.Context, site, siteEn, location string) string {
+	s := nm(ctx, site, siteEn)
+	if location != "" {
+		s += " · " + location
+	}
+	return s
+}
+
+func resultOptions() []Option { return labelOptions(domain.DrillResultOrder, domain.DrillResultLabels) }
+
+func reasonOptions() []Option {
+	return labelOptions(domain.DrillReasonOrder, domain.DrillReasonLabels)
+}
+
+func partyOptions() []Option {
+	out := make([]Option, len(domain.DrillPartyOrder))
+	for i, p := range domain.DrillPartyOrder {
+		out[i] = Option{p, p}
+	}
+	return out
+}
+
+// otherParties are the typed parties (not one of the chips).
+func otherParties(ps []string) string {
+	var out []string
+	for _, p := range ps {
+		if !slices.Contains(domain.DrillPartyOrder, p) {
+			out = append(out, p)
+		}
+	}
+	return joinComma(out)
+}
+
+func joinComma(ss []string) string {
+	s := ""
+	for i, x := range ss {
+		if i > 0 {
+			s += "، "
+		}
+		s += x
+	}
+	return s
+}
+
+// drillNav is the section's own tab row, so الفرضيات reads as its own space.
+templ drillNav(active string) {
+	<nav class="mb-5 -mx-1 flex gap-1.5 overflow-x-auto p-1 text-sm" aria-label={ t(ctx, "الفرضيات") }>
+		if !appctx.DrillsOnly(ctx) {
+			@drillTab("/drills", t(ctx, "المؤشرات"), active == "dash")
+		}
+		if appctx.CanRunDrills(ctx) {
+			@drillTab("/drills/mine", t(ctx, "فرضياتي"), active == "mine")
+		}
+		if !appctx.DrillsOnly(ctx) {
+			@drillTab("/drills/list", t(ctx, "كل الفرضيات"), active == "list")
+		}
+		if appctx.IsAdmin(ctx) {
+			@drillTab("/drill-scenarios", t(ctx, "مكتبة السيناريوهات"), active == "scenarios")
+		}
+	</nav>
+}
+
+templ drillTab(href, label string, on bool) {
+	<a
+		href={ templ.URL(href) }
+		class={ "whitespace-nowrap rounded-full border px-3.5 py-1.5",
+			templ.KV("border-sky bg-sky-15 text-ink font-semibold", on),
+			templ.KV("border-transparent text-ink-80 hover:text-ink", !on) }
+		if on {
+			aria-current="page"
+		}
+	>{ label }</a>
+}
+
+// ---------------------------------------------------------------- my فرضيات
+templ DrillsMine(d DrillMineData) {
+	@App(t(ctx, "فرضياتي")) {
+		@drillNav("mine")
+		@PageHeader(t(ctx, "فرضياتي"), t(ctx, "اختبار جاهزية المقاول: افتعل العطل، أبلغ المقاول، وسجّل ما حدث.")) {
+			if appctx.CanRunDrills(ctx) {
+				<a href="/drills/new" class="btn btn-primary btn-lg">{ t(ctx, "فرضية جديدة") }</a>
+			}
+		}
+		<div class="space-y-5">
+			@drillCards(t(ctx, "قيد التنفيذ"), d.Drafts, "")
+			@drillCards(t(ctx, "مخطط لك"), d.Planned, "")
+			@drillCards(t(ctx, "أُرسلت مؤخراً"), d.Done, t(ctx, "لا توجد فرضيات بعد. ابدأ بزر «فرضية جديدة»."))
+		</div>
+	}
+}
+
+templ drillCards(title string, rows []gen.ListDrillsRow, empty string) {
+	if len(rows) > 0 || empty != "" {
+		<section>
+			<h2 class="font-semibold mb-2">{ title } <span class="text-ink-60 text-sm font-normal num">({ itoa(len(rows)) })</span></h2>
+			if len(rows) == 0 {
+				@EmptyState(empty, "")
+			}
+			<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+				for _, r := range rows {
+					<a href={ u("/drills/%d", r.ID) } class="card p-4 block hover:border-sky transition-colors">
+						<div class="flex flex-wrap items-center gap-2 text-xs">
+							<span class="num text-ink-80">{ r.Ref }</span>
+							@DrillStatusPill(string(r.Status))
+							@DrillResultPill(r.Score, r.Passed, r.NoShow)
+						</div>
+						<div class="mt-2 font-semibold leading-snug">{ r.ScenarioName }</div>
+						<div class="text-sm text-ink-80">{ drillWhere(ctx, r.SiteName, r.SiteNameEn, r.Location) }</div>
+						<div class="mt-2 flex flex-wrap gap-x-3 text-xs text-ink-60">
+							<span>{ orDash(nm(ctx, r.ContractorName, r.ContractorNameEn)) }</span>
+							<span class="num">{ dmy(drillDay(r)) }</span>
+							if r.RepeatNo > 1 {
+								<span>{ tf(ctx, "التكرار %d", r.RepeatNo) }</span>
+							}
+						</div>
+					</a>
+				}
+			</div>
+		</section>
+	}
+}
+
+// ---------------------------------------------------------------- new / plan
+templ DrillNew(d DrillNewData) {
+	@App(t(ctx, "فرضية جديدة")) {
+		<div class="mx-auto max-w-2xl">
+			@drillNav("mine")
+			@PageHeader(t(ctx, "فرضية جديدة"), t(ctx, "اختر السيناريو والموقع. الحقول غير المعروفة الآن تُكمل لاحقاً."))
+			@ErrorSummary(d.Errors)
+			<form method="post" action="/drills/new" class="card p-4 sm:p-5 space-y-4" novalidate>
+				@SelectField("scenario_id", t(ctx, "السيناريو (نوع العطل)"), d.V.Scenario, d.Scenarios, t(ctx, "اختر…"), true, d.Errors)
+				<div class="grid gap-4 sm:grid-cols-2">
+					@SelectField("site_id", t(ctx, "الموقع"), d.V.Site, d.Sites, t(ctx, "اختر…"), true, d.Errors)
+					@TextField("location", t(ctx, "المكان داخل الموقع"), d.V.Location, false, d.Errors, templ.Attributes{"maxlength": "120", "placeholder": t(ctx, "مثال: مخيم 12، قسم ب")})
+					@SelectField("contractor_id", t(ctx, "المقاول"), d.V.Contractor, d.Contractors, "—", false, d.Errors)
+					@SelectField("system_id", t(ctx, "المنظومة"), d.V.System, d.Systems, "—", false, d.Errors)
+				</div>
+				@TextField("consultant", t(ctx, "الاستشاري (اختياري)"), d.V.Consultant, false, d.Errors, templ.Attributes{"maxlength": "120"})
+				if d.CanPlan {
+					<details class="rounded-xl border border-sky-60 bg-sky-15 p-3" open?={ d.V.PlannedOn != "" || d.Errors["evaluator_id"] != "" }>
+						<summary class="cursor-pointer font-medium">{ t(ctx, "تخطيطها لمقيّم بدلاً من تنفيذها الآن") }</summary>
+						<p class="text-sm text-ink-80 mt-1">{ t(ctx, "يصل المقيّم تنبيه وتظهر في «فرضياتي» لديه. لا تخبر المقاول بالموعد.") }</p>
+						<div class="grid gap-4 sm:grid-cols-2 mt-3">
+							@SelectField("evaluator_id", t(ctx, "المقيّم"), d.V.Evaluator, d.Evaluators, "—", false, d.Errors)
+							@TextField("planned_on", t(ctx, "التاريخ"), d.V.PlannedOn, false, d.Errors, templ.Attributes{"type": "date"})
+						</div>
+					</details>
+				}
+				<div class="flex flex-wrap gap-2 pt-1">
+					<button type="submit" class="btn btn-primary btn-lg">{ t(ctx, "متابعة") }</button>
+					<a href="/drills/mine" class="btn btn-ghost btn-lg">{ t(ctx, "إلغاء") }</a>
+				</div>
+			</form>
+		</div>
+	}
+}
+
+// ---------------------------------------------------------------- one فرضية
+templ DrillShow(d DrillShowData) {
+	@App(t(ctx, "فرضية ") + d.D.Ref) {
+		<div class="mx-auto max-w-3xl space-y-4">
+			<div class="text-sm">
+				if appctx.DrillsOnly(ctx) {
+					<a href="/drills/mine" class="text-ink-80 hover:text-ink">{ t(ctx, "فرضياتي") }</a>
+				} else {
+					<a href="/drills/list" class="text-ink-80 hover:text-ink">{ t(ctx, "الفرضيات") }</a>
+				}
+			</div>
+			@drillHeader(d)
+			@ErrorSummary(d.Errors)
+			if d.Editable {
+				@DrillTimesCard(d)
+				@drillCriteriaEdit(d)
+				@drillDetailsEdit(d)
+				<section class="card p-4 sm:p-5">
+					<h2 class="font-semibold">{ t(ctx, "صور الفرضية") }</h2>
+					<p class="text-sm text-ink-80 mb-3">{ t(ctx, "صورة العطل المفتعل، وصول الفريق، وبعد الإصلاح.") }</p>
+					@DrillPhotos(d.D.ID, 0, d.PhotosAt(0), true)
+				</section>
+				<form method="post" action={ u("/drills/%d/submit", d.D.ID) } class="card p-4 sm:p-5 space-y-3 border-sky" x-data="geoFill">
+					<input type="hidden" name="lat" x-ref="lat"/>
+					<input type="hidden" name="lng" x-ref="lng"/>
+					<input type="hidden" name="accuracy" x-ref="acc"/>
+					<p class="text-sm text-ink-80">
+						{ tf(ctx, "النسبة = ما تم ÷ (ما تم + ما لم يتم). «لا ينطبق» و«خارج عن إرادة المقاول» لا يُحسبان. النجاح من %d%%.", int(domain.DrillPassMark)) }
+					</p>
+					<button type="submit" class="btn btn-primary btn-lg w-full sm:w-auto">{ t(ctx, "إرسال الفرضية") }</button>
+				</form>
+				if d.CanDelete {
+					<div class="text-end">
+						@ConfirmPost(u("/drills/%d/delete", d.D.ID), t(ctx, "حذف الفرضية"), t(ctx, "حذف هذه الفرضية نهائياً؟"), "btn btn-ghost text-fail")
+					</div>
+				}
+			} else {
+				@drillResult(d)
+			}
+		</div>
+	}
+}
+
+templ drillHeader(d DrillShowData) {
+	<section class="card p-4 sm:p-5 border-t-4 border-t-sky">
+		<div class="flex flex-wrap items-center gap-2">
+			@DrillBadge()
+			<h1 class="text-lg font-semibold num">{ d.D.Ref }</h1>
+			@DrillStatusPill(string(d.D.Status))
+			if d.D.RepeatNo > 1 {
+				<span class="pill bg-ink-5 text-ink-80">{ tf(ctx, "التكرار %d", d.D.RepeatNo) }</span>
+			}
+		</div>
+		<p class="mt-2 text-xl font-semibold leading-snug">{ d.D.ScenarioName }</p>
+		<dl class="mt-3 grid gap-3 grid-cols-2 md:grid-cols-4 text-sm">
+			@Fact(t(ctx, "الموقع")) {
+				{ drillWhere(ctx, d.D.SiteName, d.D.SiteNameEn, d.D.Location) }
+			}
+			@Fact(t(ctx, "المقاول")) {
+				{ orDash(nm(ctx, d.D.ContractorName, d.D.ContractorNameEn)) }
+			}
+			@Fact(t(ctx, "النظام المستهدف")) {
+				{ orDash(d.D.TargetSystem) }
+				if d.D.SystemName != "" {
+					<span class="block text-ink-80 font-normal">{ nm(ctx, d.D.SystemName, d.D.SystemNameEn) }</span>
+				}
+			}
+			@Fact(t(ctx, "المقيّم")) {
+				{ orDash(d.D.EvaluatorName) }
+				if d.D.PlannedOn != nil && d.D.Status == gen.DrillStatusPlanned {
+					<span class="block text-ink-80 font-normal num">{ tf(ctx, "مخطط لها %s", dmy(*d.D.PlannedOn)) }</span>
+				}
+			}
+		</dl>
+		if d.D.ScenarioDescription != "" || d.D.Method != "" || d.D.Mitigation != "" {
+			<details class="mt-3 rounded-lg bg-sky-15 p-3 text-sm">
+				<summary class="cursor-pointer font-medium">{ t(ctx, "السيناريو وطريقة الاختبار") }</summary>
+				if d.D.ScenarioDescription != "" {
+					<h3 class="mt-3 font-semibold">{ t(ctx, "وصف السيناريو") }</h3>
+					<p class="whitespace-pre-line text-ink-80">{ d.D.ScenarioDescription }</p>
+				}
+				if d.D.Method != "" {
+					<h3 class="mt-3 font-semibold">{ t(ctx, "طريقة الاختبار") }</h3>
+					<p class="whitespace-pre-line text-ink-80">{ d.D.Method }</p>
+				}
+				if d.D.Mitigation != "" {
+					<h3 class="mt-3 font-semibold">{ t(ctx, "خطة التخفيف") }</h3>
+					<p class="whitespace-pre-line text-ink-80">{ d.D.Mitigation }</p>
+				}
+			</details>
+		}
+	</section>
+}
+
+// DrillTimesCard is the clock card: one tap stamps each moment; it
+// re-renders itself after every change.
+templ DrillTimesCard(d DrillShowData) {
+	<section id="drill-times" class="card p-4 sm:p-5">
+		@drillSection("1", t(ctx, "الأوقات"), t(ctx, "اضغط في اللحظة نفسها. يمكن تصحيح الوقت لاحقاً."))
+		<form
+			hx-post={ path("/drills/%d/times", d.D.ID) }
+			hx-trigger="submit, change"
+			hx-target="#drill-times"
+			hx-swap="outerHTML"
+			class="mt-4 space-y-2"
+		>
+			@timeRow("reported", t(ctx, "أُبلغ المقاول"), t(ctx, "أُبلغ المقاول الآن"), d.D.ReportedAt, true, "")
+			if !d.D.NoShow {
+				@timeRow("arrived", t(ctx, "وصل فريق المقاول"), t(ctx, "وصل الفريق الآن"), d.D.ArrivedAt, d.D.ReportedAt != nil, minutesText(ctx, d.Times.Response))
+				@timeRow("restored", t(ctx, "عادت الخدمة"), t(ctx, "عادت الخدمة الآن"), d.D.RestoredAt, d.D.ArrivedAt != nil, minutesText(ctx, d.Times.Repair))
+			}
+			if d.D.ReportedAt != nil && d.D.ArrivedAt == nil && !d.D.NoShow {
+				<p class="text-sm text-ink-80">
+					{ t(ctx, "منذ البلاغ:") }
+					<span class="num font-semibold text-ink" x-data="elapsed" data-since={ itoa64(d.D.ReportedAt.UnixMilli()) } x-text="text"></span>
+				</p>
+			}
+			if d.Times.Total != nil {
+				<p class="text-sm">{ t(ctx, "الزمن الكلي:") } <span class="num font-semibold">{ minutesText(ctx, d.Times.Total) }</span></p>
+			}
+			<details class="pt-1 text-sm">
+				<summary class="cursor-pointer text-ink-80">{ t(ctx, "تصحيح الأوقات") }</summary>
+				<div class="grid gap-3 sm:grid-cols-3 mt-2">
+					@dtInput("reported_at", t(ctx, "أُبلغ المقاول"), d.D.ReportedAt, d.Errors)
+					if !d.D.NoShow {
+						@dtInput("arrived_at", t(ctx, "وصل الفريق"), d.D.ArrivedAt, d.Errors)
+						@dtInput("restored_at", t(ctx, "عادت الخدمة"), d.D.RestoredAt, d.Errors)
+					}
+				</div>
+			</details>
+		</form>
+		if d.D.NoShow {
+			<div class="mt-3 rounded-lg bg-fail-10 border border-fail-20 p-3 text-sm flex flex-wrap items-center gap-2">
+				<span class="font-semibold text-fail">{ t(ctx, "سُجّل أن المقاول لم يحضر.") }</span>
+				<span class="text-ink-80">{ t(ctx, "كل المعايير «لم يتم». أرسل الفرضية.") }</span>
+				<span class="ms-auto">
+					@ConfirmPost(u("/drills/%d/no-show/undo", d.D.ID), t(ctx, "تراجع: حضر المقاول"), t(ctx, "إلغاء تسجيل عدم الحضور؟"), "btn btn-ghost btn-sm")
+				</span>
+			</div>
+		} else if d.D.ReportedAt != nil && d.D.ArrivedAt == nil {
+			<div class="mt-3">
+				@ConfirmPost(u("/drills/%d/no-show", d.D.ID), t(ctx, "المقاول لم يحضر"), t(ctx, "تسجيل عدم الحضور؟ تُسجَّل كل المعايير «لم يتم»."), "btn btn-danger btn-lg w-full sm:w-auto")
+			</div>
+		}
+	</section>
+}
+
+func itoa64(n int64) string { return idStr(n) }
+
+templ drillSection(n, title, hint string) {
+	<div class="flex items-start gap-3">
+		<span class="num grid place-items-center size-7 shrink-0 rounded-full bg-sky text-ink text-sm font-semibold">{ n }</span>
+		<div>
+			<h2 class="text-lg font-semibold leading-snug">{ title }</h2>
+			if hint != "" {
+				<p class="text-sm text-ink-80">{ hint }</p>
+			}
+		</div>
+	</div>
+}
+
+templ timeRow(key, label, button string, at *time.Time, enabled bool, since string) {
+	<div class="flex items-center gap-3 rounded-xl border border-ink-10 p-2 ps-3 min-h-14">
+		<span class="text-sm flex-1">{ label }</span>
+		if at != nil {
+			if since != "" && since != "—" {
+				<span class="text-xs text-ink-60 num" dir="ltr">+{ since }</span>
+			}
+			<span class="num text-lg font-semibold text-green">{ clock(at) }</span>
+		} else {
+			<button type="submit" name="stamp" value={ key } class="btn btn-primary" disabled?={ !enabled }>{ button }</button>
+		}
+	</div>
+}
+
+templ dtInput(name, label string, at *time.Time, errs map[string]string) {
+	<div>
+		<label class="label" for={ "f_" + name }>{ label }</label>
+		<input class="input h-10" type="datetime-local" id={ "f_" + name } name={ name } value={ localDT(at) }/>
+		@FieldError(errs, name)
+	</div>
+}
+
+templ drillCriteriaEdit(d DrillShowData) {
+	<section class="card p-4 sm:p-5">
+		@drillSection("2", t(ctx, "المعايير"), t(ctx, "قارن ما يحدث بالنتيجة المتوقعة. يُحفظ كل اختيار فوراً."))
+		<div class="mt-4 space-y-3">
+			for _, r := range d.Results {
+				@drillCriterion(d, r)
+			}
+		</div>
+	</section>
+}
+
+templ drillCriterion(d DrillShowData, r gen.DrillResult) {
+	<article class="drill-crit rounded-xl border border-ink-10 p-3 sm:p-4" id={ path("crit-%d", r.Pos) }>
+		<form hx-post={ path("/drills/%d/results/%d", d.D.ID, r.Pos) } hx-trigger="change" hx-swap="none">
+			<h3 class="font-semibold leading-snug flex items-start gap-2">
+				<span class="num mt-0.5 grid place-items-center size-6 shrink-0 rounded-full bg-sky-15 text-ink-80 text-xs">{ itoa(int(r.Pos)) }</span>
+				<span>{ r.Label }</span>
+			</h3>
+			if r.Expected != "" {
+				<p class="text-sm text-ink-80 mt-1"><span class="text-ink-60">{ t(ctx, "المتوقع:") }</span> { r.Expected }</p>
+			}
+			<fieldset class="mt-3">
+				<legend class="sr-only">{ t(ctx, "النتيجة") }</legend>
+				<div class="chip-group grid grid-cols-2 sm:grid-cols-4 gap-2">
+					for _, o := range resultOptions() {
+						<label class={ "chip", "chip-" + o.Value }>
+							<input type="radio" name="result" value={ o.Value } checked?={ r.Result != nil && string(*r.Result) == o.Value }/>
+							<span>{ t(ctx, o.Label) }</span>
+						</label>
+					}
+				</div>
+			</fieldset>
+			<div class="drill-reasons mt-3">
+				<fieldset>
+					<legend class="label">{ t(ctx, "السبب") } <span class="text-gold">*</span></legend>
+					<div class="chip-group grid grid-cols-2 sm:grid-cols-4 gap-2">
+						for _, o := range reasonOptions() {
+							<label class="chip">
+								<input type="radio" name="reason" value={ o.Value } checked?={ r.Reason == o.Value }/>
+								<span>{ t(ctx, o.Label) }</span>
+							</label>
+						}
+					</div>
+				</fieldset>
+			</div>
+			<label class="sr-only" for={ path("note-%d", r.Pos) }>{ t(ctx, "ملاحظة") }</label>
+			<input class="input h-10 mt-3" id={ path("note-%d", r.Pos) } name="note" value={ r.Note } maxlength="500" placeholder={ t(ctx, "ملاحظة (اختياري)") }/>
+		</form>
+		<details class="mt-2 text-sm" open?={ len(d.PhotosAt(int(r.Pos))) > 0 }>
+			<summary class="cursor-pointer text-ink-80">{ t(ctx, "صورة لهذا المعيار") }</summary>
+			<div class="mt-2">
+				@DrillPhotos(d.D.ID, int(r.Pos), d.PhotosAt(int(r.Pos)), true)
+			</div>
+		</details>
+	</article>
+}
+
+templ drillDetailsEdit(d DrillShowData) {
+	<section class="card p-4 sm:p-5">
+		@drillSection("3", t(ctx, "تفاصيل البلاغ"), t(ctx, "تُحفظ عند الخروج من كل حقل."))
+		<form hx-post={ path("/drills/%d/details", d.D.ID) } hx-trigger="change" hx-swap="none" class="mt-4 space-y-4">
+			<div class="grid gap-4 sm:grid-cols-2">
+				@TextField("ticket_no", t(ctx, "رقم البلاغ في Maximo"), d.D.TicketNo, false, d.Errors, templ.Attributes{"maxlength": "40", "dir": "ltr", "inputmode": "numeric"})
+				@TextField("asset_code", t(ctx, "رقم اللاصق المعدني للأصل"), d.D.AssetCode, false, d.Errors, templ.Attributes{"maxlength": "40", "dir": "ltr"})
+				@TextField("location", t(ctx, "المكان داخل الموقع"), d.D.Location, false, d.Errors, templ.Attributes{"maxlength": "120"})
+				@SelectField("contractor_id", t(ctx, "المقاول"), idPtrStr(d.D.ContractorID), d.Contractors, "—", false, d.Errors)
+			</div>
+			@chipChecks("parties", t(ctx, "الجهات المشاركة"), partyOptions(), d.D.Parties, d.Errors, "grid-cols-2 sm:grid-cols-4")
+			@TextField("parties_other", t(ctx, "جهة أخرى"), otherParties(d.D.Parties), false, d.Errors, templ.Attributes{"maxlength": "80"})
+			@chipGroup("services", t(ctx, "الخدمات المتوفرة في الموقع"), labelOptions(domain.DrillServiceOrder, domain.DrillServiceLabels), d.D.Services, false, d.Errors, "grid-cols-2 sm:grid-cols-4", nil)
+			@TextField("consultant", t(ctx, "الاستشاري"), d.D.Consultant, false, d.Errors, templ.Attributes{"maxlength": "120"})
+			@TextArea("note", t(ctx, "ملاحظات عامة"), d.D.Note, 3, d.Errors)
+		</form>
+	</section>
+}
+
+// DrillPhotos shows a فرضية's photos (pos 0 = the whole فرضية, else a
+// criterion) with an upload button while it is open.
+templ DrillPhotos(drillID int64, pos int, photos []gen.Attachment, editable bool) {
+	<div class="flex flex-wrap gap-2" id={ path("drill-photos-%d", pos) }>
+		for _, p := range photos {
+			<figure class="relative">
+				<a href={ u("/attachments/%d", p.ID) } target="_blank" rel="noopener">
+					<img src={ path("/attachments/%d", p.ID) } alt={ p.Filename } loading="lazy" class="size-20 rounded-lg object-cover border border-ink-10"/>
+				</a>
+				if editable {
+					<span x-data="confirmAction" x-on:click.outside="cancel">
+						<button type="button" class="absolute -top-2 -start-2 size-8 rounded-full bg-white border border-ink-30 grid place-items-center" aria-label={ t(ctx, "حذف الصورة") } x-on:click="ask" x-show="!asking">
+							@Icon("x", "size-4")
+						</button>
+						<span x-show="asking" x-cloak class="absolute inset-0 rounded-lg bg-white/90 grid place-items-center p-1">
+							<button
+								type="button"
+								class="btn btn-danger btn-sm w-full px-1"
+								hx-post={ path("/drills/%d/photos/%d/delete", drillID, p.ID) }
+								hx-target={ path("#drill-photos-%d", pos) }
+								hx-swap="outerHTML"
+							>{ t(ctx, "حذف؟") }</button>
+						</span>
+					</span>
+				}
+			</figure>
+		}
+		if editable {
+			<form
+				hx-post={ path("/drills/%d/photos", drillID) }
+				hx-encoding="multipart/form-data"
+				hx-trigger="kq:ready"
+				hx-target={ path("#drill-photos-%d", pos) }
+				hx-swap="outerHTML"
+			>
+				<input type="hidden" name="pos" value={ itoa(pos) }/>
+				<label class="size-20 rounded-lg border-2 border-dashed border-ink-30 grid place-items-center text-ink-80 text-xs text-center cursor-pointer hover:border-sky hover:text-ink">
+					<span>
+						<svg aria-hidden="true" viewBox="0 0 24 24" class="size-6 mx-auto" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+						{ t(ctx, "إضافة صورة") }
+					</span>
+					<input type="file" name="photo" accept="image/*" capture="environment" class="sr-only"/>
+				</label>
+				<span class="htmx-indicator text-xs text-ink-80">{ t(ctx, "جارٍ الرفع…") }</span>
+			</form>
+		}
+	</div>
+}
+
+// drillResult is the read-only record (submitted, or not the viewer's to fill in).
+templ drillResult(d DrillShowData) {
+	if d.D.Status == gen.DrillStatusSubmitted {
+		<section class="card p-4 sm:p-5">
+			<div class="flex flex-wrap items-center gap-4">
+				<div>
+					<div class="text-xs text-ink-60">{ t(ctx, "النتيجة") }</div>
+					if d.D.Score != nil {
+						<div class={ "num text-4xl font-semibold", templ.KV("text-green", d.D.Passed != nil && *d.D.Passed), templ.KV("text-fail", d.D.Passed == nil || !*d.D.Passed) }>{ scoreVal(*d.D.Score) }</div>
+					} else {
+						<div class="text-2xl text-ink-60">—</div>
+					}
+				</div>
+				<div class="flex flex-wrap gap-2">
+					@DrillResultPill(d.D.Score, d.D.Passed, d.D.NoShow)
+				</div>
+				<div class="ms-auto flex flex-wrap gap-2">
+					<a href={ u("/drills/%d/print", d.D.ID) } class="btn btn-outline" target="_blank">
+						@PrintIcon()
+						{ t(ctx, "طباعة") }
+					</a>
+					if d.CanRepeat {
+						<form method="post" action={ u("/drills/%d/repeat", d.D.ID) }>
+							<button class={ "btn", templ.KV("btn-primary", d.D.Passed != nil && !*d.D.Passed), templ.KV("btn-outline", d.D.Passed == nil || *d.D.Passed) }>{ t(ctx, "إعادة الفرضية") }</button>
+						</form>
+					}
+				</div>
+			</div>
+			<p class="text-sm text-ink-80 mt-2">
+				{ tf(ctx, "تم %d · لم يتم %d · لا ينطبق %d · خارج عن إرادة المقاول %d", d.Count.Pass, d.Count.Fail, d.Count.NA, d.Count.External) }
+			</p>
+		</section>
+	}
+	<section class="card p-4 sm:p-5">
+		<h2 class="font-semibold mb-3">{ t(ctx, "الأوقات") }</h2>
+		<dl class="grid gap-3 grid-cols-2 md:grid-cols-4 text-sm">
+			@Fact(t(ctx, "أُبلغ المقاول")) {
+				<span class="num">{ orDash(clock(d.D.ReportedAt)) }</span>
+				if d.D.ReportedAt != nil {
+					<span class="block text-ink-80 font-normal num">{ dmy(*d.D.ReportedAt) }</span>
+				}
+			}
+			@Fact(t(ctx, "زمن الاستجابة")) {
+				if d.D.NoShow {
+					<span class="text-fail">{ t(ctx, "لم يحضر") }</span>
+				} else {
+					<span class="num">{ minutesText(ctx, d.Times.Response) }</span>
+				}
+			}
+			@Fact(t(ctx, "زمن المعالجة")) {
+				<span class="num">{ minutesText(ctx, d.Times.Repair) }</span>
+			}
+			@Fact(t(ctx, "الزمن الكلي")) {
+				<span class="num">{ minutesText(ctx, d.Times.Total) }</span>
+			}
+		</dl>
+	</section>
+	<section class="card overflow-hidden">
+		<h2 class="font-semibold p-4 pb-2">{ t(ctx, "المعايير") }</h2>
+		<ul class="divide-y divide-ink-10">
+			for _, r := range d.Results {
+				<li class="p-4 flex gap-3">
+					@drillResultIcon(r.Result)
+					<div class="min-w-0 flex-1">
+						<div class="font-medium">{ r.Label }</div>
+						if r.Expected != "" {
+							<div class="text-xs text-ink-60 mt-0.5">{ r.Expected }</div>
+						}
+						if r.Result != nil && *r.Result != gen.DrillOutcomePass {
+							<div class="text-sm mt-1">
+								{ t(ctx, domain.Label(domain.DrillResultLabels, string(*r.Result))) }
+								if r.Reason != "" {
+									· { t(ctx, domain.Label(domain.DrillReasonLabels, r.Reason)) }
+								}
+							</div>
+						}
+						if r.Note != "" {
+							<div class="text-sm text-ink-80 mt-1">{ r.Note }</div>
+						}
+						if len(d.PhotosAt(int(r.Pos))) > 0 {
+							<div class="mt-2">
+								@DrillPhotos(d.D.ID, int(r.Pos), d.PhotosAt(int(r.Pos)), false)
+							</div>
+						}
+					</div>
+				</li>
+			}
+		</ul>
+	</section>
+	<section class="card p-4 sm:p-5">
+		<h2 class="font-semibold mb-3">{ t(ctx, "تفاصيل البلاغ") }</h2>
+		<dl class="grid gap-3 grid-cols-2 md:grid-cols-3 text-sm">
+			@Fact(t(ctx, "رقم البلاغ في Maximo")) {
+				<span class="num">{ orDash(d.D.TicketNo) }</span>
+			}
+			@Fact(t(ctx, "رقم اللاصق المعدني للأصل")) {
+				<span class="num">{ orDash(d.D.AssetCode) }</span>
+			}
+			@Fact(t(ctx, "الخدمات المتوفرة")) {
+				if d.D.Services != "" {
+					{ t(ctx, domain.Label(domain.DrillServiceLabels, d.D.Services)) }
+				} else {
+					—
+				}
+			}
+			@Fact(t(ctx, "الجهات المشاركة")) {
+				{ orDash(joinComma(d.D.Parties)) }
+			}
+			@Fact(t(ctx, "الاستشاري")) {
+				{ orDash(d.D.Consultant) }
+			}
+			@Fact(t(ctx, "أُرسلت")) {
+				if d.D.SubmittedAt != nil {
+					<span class="num">{ dateTime(*d.D.SubmittedAt) }</span>
+				} else {
+					—
+				}
+			}
+			if d.D.Note != "" {
+				<div class="col-span-2 md:col-span-3">
+					@Fact(t(ctx, "ملاحظات عامة")) {
+						<span class="font-normal whitespace-pre-line">{ d.D.Note }</span>
+					}
+				</div>
+			}
+		</dl>
+		if len(d.PhotosAt(0)) > 0 {
+			<div class="mt-4">
+				@DrillPhotos(d.D.ID, 0, d.PhotosAt(0), false)
+			</div>
+		}
+	</section>
+	if d.CanReopen || d.CanDelete {
+		<div class="flex flex-wrap justify-end gap-2">
+			if d.CanReopen {
+				@ConfirmPost(u("/drills/%d/reopen", d.D.ID), t(ctx, "إعادة فتح للتعديل"), t(ctx, "إعادة فتح الفرضية؟ تُلغى نتيجتها حتى تُرسل مجدداً."), "btn btn-ghost")
+			}
+			if d.CanDelete {
+				@ConfirmPost(u("/drills/%d/delete", d.D.ID), t(ctx, "حذف الفرضية"), t(ctx, "حذف هذه الفرضية نهائياً؟"), "btn btn-ghost text-fail")
+			}
+		</div>
+	}
+}
+
+templ drillResultIcon(r *gen.DrillOutcome) {
+	if r == nil {
+		<span class="mt-0.5 size-6 shrink-0 rounded-full bg-ink-10"></span>
+	} else {
+		switch *r {
+			case gen.DrillOutcomePass:
+				<span class="mt-0.5 size-6 shrink-0 rounded-full bg-green-20 text-green grid place-items-center">
+					@Icon("check", "size-4")
+				</span>
+			case gen.DrillOutcomeFail:
+				<span class="mt-0.5 size-6 shrink-0 rounded-full bg-fail-20 text-fail grid place-items-center">
+					@Icon("x", "size-4")
+				</span>
+			default:
+				<span class="mt-0.5 size-6 shrink-0 rounded-full bg-ink-5 text-ink-60 grid place-items-center text-xs">—</span>
+		}
+	}
+}
+
+// ---------------------------------------------------------------- dashboard
+templ DrillsDashboard(d DrillsDashData) {
+	@App(t(ctx, "الفرضيات")) {
+		@drillNav("dash")
+		@PageHeader(t(ctx, "الفرضيات: جاهزية المقاولين"), t(ctx, "فرضيات مفاجئة تختبر استجابة المقاول لعطل مفتعل. مستقلة عن فحوصات الجودة، وتدخل في تقييم المقاول.")) {
+			<a href={ templ.URL("/drills/export.xlsx?" + d.Query.Encode()) } class="btn btn-outline">{ t(ctx, "تصدير Excel") }</a>
+			if appctx.CanRunDrills(ctx) {
+				<a href="/drills/new" class="btn btn-primary">{ t(ctx, "فرضية جديدة") }</a>
+			}
+		}
+		@drillFilters("/drills", d.Query, d.Sites, d.Contractors, d.Scenarios, false)
+		<div class="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6 mb-5">
+			@kpi(t(ctx, "فرضيات مكتملة"), itoa(d.Stats.Runs), count(ctx, d.Planned, domain.NounDrillPlanned), "sky")
+			@kpi(t(ctx, "نسبة الاجتياز"), pctOrDash(d.Stats.PassRate), tf(ctx, "النجاح من %d%%", int(domain.DrillPassMark)), tern(d.Stats.PassRate >= 0 && d.Stats.PassRate < domain.DrillPassMark, "fail", "green"))
+			@kpi(t(ctx, "متوسط النتيجة"), pctOrDash(d.Stats.AvgScore), "", "gold")
+			@kpi(t(ctx, "لم يحضر المقاول"), pctOrDash(d.Stats.NoShowRate), count(ctx, d.Stats.NoShows, domain.NounDrill), tern(d.Stats.NoShows > 0, "fail", ""))
+			@kpi(t(ctx, "زمن الاستجابة (الوسيط)"), minutesText(ctx, d.Stats.MedianResponse), t(ctx, "من البلاغ حتى الوصول، س:د"), "sky")
+			@kpi(t(ctx, "زمن المعالجة (الوسيط)"), minutesText(ctx, d.Stats.MedianRepair), t(ctx, "من الوصول حتى عودة الخدمة"), "sky")
+		</div>
+		if d.Stats.Runs == 0 {
+			@EmptyState(t(ctx, "لا توجد فرضيات مكتملة ضمن هذا العرض"), t(ctx, "غيّر الفترة أو ابدأ فرضية جديدة."))
+		} else {
+			<div class="grid gap-4 lg:grid-cols-2">
+				@drillGroupCard(t(ctx, "حسب المقاول"), d.Stats.ByContractor)
+				@drillGroupCard(t(ctx, "حسب الموقع"), d.Stats.BySite)
+				@drillGroupCard(t(ctx, "حسب السيناريو"), d.Stats.ByScenario)
+				<section class="card p-4">
+					<h2 class="font-semibold">{ t(ctx, "أكثر المعايير إخفاقاً") }</h2>
+					<p class="text-xs text-ink-60 mb-3">{ t(ctx, "دون حالات عدم الحضور، لتظهر نقاط الضعف الفعلية.") }</p>
+					if len(d.Failures) == 0 {
+						<p class="text-sm text-ink-60">{ t(ctx, "لا توجد معايير لم تتم.") }</p>
+					}
+					<ul class="space-y-3">
+						for _, f := range d.Failures {
+							<li>
+								<div class="flex items-baseline gap-2 text-sm">
+									<span class="truncate">{ f.Label }</span>
+									<span class="num ms-auto font-medium">{ itoa(f.Fails) }/{ itoa(f.Answered) }</span>
+								</div>
+								<div class="mt-1 h-2 rounded-full bg-ink-10 overflow-hidden">
+									<div class="h-full rounded-full bg-fail" style={ pctWidth(float64(f.Fails) / float64(max(f.Answered, 1)) * 100) }></div>
+								</div>
+								if f.TopReason != "" {
+									<div class="text-[11px] text-ink-60 mt-0.5">{ t(ctx, "أكثر الأسباب:") } { t(ctx, domain.Label(domain.DrillReasonLabels, f.TopReason)) }</div>
+								}
+							</li>
+						}
+					</ul>
+				</section>
+			</div>
+		}
+	}
+}
+
+func pctOrDash(v float64) string {
+	if v < 0 {
+		return "—"
+	}
+	return scoreVal(v)
+}
+
+templ drillGroupCard(title string, groups []domain.DrillGroup) {
+	<section class="card overflow-hidden">
+		<h2 class="font-semibold p-4 pb-2">{ title }</h2>
+		<div class="overflow-x-auto">
+			<table class="table">
+				<thead>
+					<tr>
+						<th></th>
+						<th>{ t(ctx, "الفرضيات") }</th>
+						<th>{ t(ctx, "الاجتياز") }</th>
+						<th>{ t(ctx, "لم يحضر") }</th>
+						<th>{ t(ctx, "الاستجابة") }</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, g := range groups {
+						<tr>
+							<td class="font-medium">{ g.Name }</td>
+							<td class="num">{ itoa(g.Runs) }</td>
+							<td>
+								@ScoreBar(g.PassRate, g.PassRate >= domain.DrillPassMark)
+							</td>
+							<td class={ "num", templ.KV("text-fail font-semibold", g.NoShows > 0) }>{ itoa(g.NoShows) }</td>
+							<td class="num">{ minutesText(ctx, g.MedianResponse) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+	</section>
+}
+
+templ drillFilters(action string, q url.Values, sites, contractors, scenarios []Option, withStatus bool) {
+	<form
+		class="card p-3 mb-4 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 items-end gap-3"
+		method="get"
+		action={ templ.URL(action) }
+	>
+		<div class="min-w-0">
+			<label class="label" for="flt_dfrom">{ t(ctx, "من") }</label>
+			<input class="input h-9" type="date" id="flt_dfrom" name="from" value={ q.Get("from") }/>
+		</div>
+		<div class="min-w-0">
+			<label class="label" for="flt_dto">{ t(ctx, "إلى") }</label>
+			<input class="input h-9" type="date" id="flt_dto" name="to" value={ q.Get("to") }/>
+		</div>
+		@FilterSelect("site", t(ctx, "الموقع"), q.Get("site"), sites)
+		@FilterSelect("contractor", t(ctx, "المقاول"), q.Get("contractor"), contractors)
+		@FilterSelect("scenario", t(ctx, "السيناريو"), q.Get("scenario"), scenarios)
+		if withStatus {
+			@FilterSelect("status", t(ctx, "الحالة"), q.Get("status"), labelOptions(domain.DrillStatusOrder, domain.DrillStatusLabels))
+		}
+		<div class="flex gap-2">
+			<button class="btn btn-primary h-9">{ t(ctx, "تطبيق") }</button>
+			<a href={ templ.URL(action) } class="btn btn-ghost h-9">{ t(ctx, "مسح") }</a>
+		</div>
+	</form>
+}
+
+// ---------------------------------------------------------------- list
+templ DrillsList(d DrillsListData) {
+	@App(t(ctx, "كل الفرضيات")) {
+		@drillNav("list")
+		@PageHeader(t(ctx, "كل الفرضيات"), "") {
+			<a href={ templ.URL("/drills/export.xlsx?" + d.Query.Encode()) } class="btn btn-outline">{ t(ctx, "تصدير Excel") }</a>
+		}
+		@drillFilters("/drills/list", d.Query, d.Sites, d.Contractors, d.Scenarios, true)
+		<div class="card overflow-hidden">
+			if len(d.Rows) == 0 {
+				@EmptyState(t(ctx, "لا توجد فرضيات ضمن هذا العرض"), "")
+			} else {
+				<div class="px-3 py-2.5 border-b border-ink-10 text-xs text-ink-80">{ count(ctx, len(d.Rows), domain.NounDrill) }</div>
+				<div class="overflow-x-auto">
+					<table class="table">
+						<thead>
+							<tr>
+								<th>{ t(ctx, "الفرضية") }</th>
+								<th>{ t(ctx, "التاريخ") }</th>
+								<th>{ t(ctx, "السيناريو") }</th>
+								<th>{ t(ctx, "الموقع") }</th>
+								<th>{ t(ctx, "المقاول") }</th>
+								<th>{ t(ctx, "الاستجابة") }</th>
+								<th>{ t(ctx, "النتيجة") }</th>
+								<th>{ t(ctx, "المقيّم") }</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, r := range d.Rows {
+								<tr>
+									<td><a class="num font-medium underline decoration-sky underline-offset-4" href={ u("/drills/%d", r.ID) }>{ r.Ref }</a></td>
+									<td class="num whitespace-nowrap">{ dmy(r.Day) }</td>
+									<td class="min-w-48">
+										{ r.ScenarioName }
+										if r.RepeatNo > 1 {
+											<span class="text-xs text-ink-60">· { tf(ctx, "التكرار %d", r.RepeatNo) }</span>
+										}
+									</td>
+									<td>{ drillWhere(ctx, r.SiteName, r.SiteNameEn, r.Location) }</td>
+									<td>{ orDash(nm(ctx, r.ContractorName, r.ContractorNameEn)) }</td>
+									<td class="num">
+										if r.NoShow {
+											<span class="text-fail">{ t(ctx, "لم يحضر") }</span>
+										} else {
+											{ minutesText(ctx, domain.MeasureDrill(r.ReportedAt, r.ArrivedAt, nil).Response) }
+										}
+									</td>
+									<td>
+										if r.Status == gen.DrillStatusSubmitted {
+											@DrillResultPill(r.Score, r.Passed, false)
+										} else {
+											@DrillStatusPill(string(r.Status))
+										}
+									</td>
+									<td>{ orDash(r.EvaluatorName) }</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	}
+}
+
+// ---------------------------------------------------------------- scenario library (admin)
+templ DrillScenarios(rows []gen.ListDrillScenariosRow) {
+	@App(t(ctx, "مكتبة السيناريوهات")) {
+		@drillNav("scenarios")
+		@PageHeader(t(ctx, "مكتبة السيناريوهات"), t(ctx, "نوع العطل ومعاييره ونتائجه المتوقعة. يُنفَّذ السيناريو في أي موقع وبأي عدد من المرات.")) {
+			<a href="/drill-scenarios/new" class="btn btn-primary">{ t(ctx, "سيناريو جديد") }</a>
+		}
+		<div class="card overflow-hidden" x-data="rowFilter">
+			<div class="flex flex-wrap items-center gap-3 border-b border-ink-10 p-3">
+				<label class="sr-only" for="sc_q">{ t(ctx, "بحث") }</label>
+				<input class="input sm:max-w-sm" type="search" id="sc_q" placeholder={ t(ctx, "ابحث بنوع العطل أو النظام…") } x-on:input="filter"/>
+				<span class="text-xs text-ink-80">{ count(ctx, len(rows), domain.NounScenario) }</span>
+			</div>
+			<div class="overflow-x-auto">
+				<table class="table">
+					<thead>
+						<tr>
+							<th>{ t(ctx, "نوع العطل") }</th>
+							<th>{ t(ctx, "النظام المستهدف") }</th>
+							<th>{ t(ctx, "المعايير") }</th>
+							<th>{ t(ctx, "نُفّذت") }</th>
+							<th>{ t(ctx, "الحالة") }</th>
+						</tr>
+					</thead>
+					<tbody>
+						for _, r := range rows {
+							<tr data-search={ r.Name + " " + r.TargetSystem }>
+								<td><a class="font-medium underline decoration-sky underline-offset-4" href={ u("/drill-scenarios/%d", r.ID) }>{ r.Name }</a></td>
+								<td>{ orDash(r.TargetSystem) }</td>
+								<td class="num">{ itoa(int(r.Criteria)) }</td>
+								<td class="num">{ itoa(int(r.Runs)) }</td>
+								<td>
+									if r.Active {
+										<span class="pill bg-green-10 text-green">{ t(ctx, "مفعّل") }</span>
+									} else {
+										<span class="pill bg-ink-5 text-ink-60">{ t(ctx, "موقوف") }</span>
+									}
+								</td>
+							</tr>
+						}
+					</tbody>
+				</table>
+			</div>
+		</div>
+	}
+}
+
+templ DrillScenarioForm(d ScenarioFormData) {
+	@App(tern(d.ID == 0, t(ctx, "سيناريو جديد"), d.V.Name)) {
+		<div class="mx-auto max-w-3xl">
+			@drillNav("scenarios")
+			@PageHeader(tern(d.ID == 0, t(ctx, "سيناريو جديد"), d.V.Name), "")
+			@ErrorSummary(d.Errors)
+			<form method="post" action={ templ.URL(tern(d.ID == 0, "/drill-scenarios/new", path("/drill-scenarios/%d", d.ID))) } class="card p-4 sm:p-5 space-y-4" novalidate>
+				<div class="grid gap-4 sm:grid-cols-2">
+					@TextField("name", t(ctx, "نوع العطل"), d.V.Name, true, d.Errors, templ.Attributes{"maxlength": "120"})
+					@TextField("target_system", t(ctx, "النظام المستهدف"), d.V.TargetSystem, false, d.Errors, templ.Attributes{"maxlength": "80", "placeholder": t(ctx, "مثال: الكهرباء")})
+					@SelectField("system_id", t(ctx, "المنظومة (اختياري)"), d.V.System, d.Systems, "—", false, d.Errors)
+					@TextField("target_response_min", t(ctx, "زمن الاستجابة المستهدف بالدقائق (اختياري)"), d.V.TargetMin, false, d.Errors, templ.Attributes{"inputmode": "numeric", "dir": "ltr"})
+				</div>
+				@TextArea("description", t(ctx, "وصف السيناريو"), d.V.Description, 3, d.Errors)
+				@TextArea("method", t(ctx, "طريقة الاختبار"), d.V.Method, 4, d.Errors)
+				@TextArea("mitigation", t(ctx, "خطة التخفيف"), d.V.Mitigation, 3, d.Errors)
+				<div>
+					<label class="label" for="f_criteria">{ t(ctx, "المعايير") } <span class="text-gold">*</span></label>
+					<p class="text-xs text-ink-60 mb-1">{ t(ctx, "معيار في كل سطر: «المعيار | النتيجة المتوقعة». رتّب الأسطر كما تريد ظهورها. التعديل لا يغيّر الفرضيات السابقة.") }</p>
+					<textarea class="input font-mono text-sm leading-relaxed" rows="14" id="f_criteria" name="criteria">{ d.V.Criteria }</textarea>
+					@FieldError(d.Errors, "criteria")
+				</div>
+				if d.ID != 0 {
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" name="active" value="on" checked?={ d.V.Active } class="size-4"/>
+						{ t(ctx, "مفعّل (يظهر عند بدء فرضية جديدة)") }
+					</label>
+				}
+				<div class="flex flex-wrap gap-2 pt-1">
+					<button type="submit" class="btn btn-primary">{ t(ctx, "حفظ") }</button>
+					<a href="/drill-scenarios" class="btn btn-ghost">{ t(ctx, "إلغاء") }</a>
+				</div>
+			</form>
+		</div>
+	}
+}
+
+// ---------------------------------------------------------------- A4 print
+templ DrillPrint(d DrillShowData) {
+	@Base(t(ctx, "فرضية ") + d.D.Ref) {
+		<div class="print-root" x-data="printPage" data-auto="0">
+			<div class="no-print sticky top-0 z-10 bg-white border-b border-ink-10 shadow-sm">
+				<div class="mx-auto max-w-[210mm] px-4 py-3 flex flex-wrap items-center gap-3">
+					<p class="font-semibold">{ t(ctx, "فرضية ") }<span class="num">{ d.D.Ref }</span></p>
+					<div class="ms-auto flex gap-2">
+						<a href={ u("/drills/%d", d.D.ID) } class="btn btn-ghost">{ t(ctx, "رجوع") }</a>
+						<button type="button" class="btn btn-primary" x-on:click="print">{ t(ctx, "طباعة / حفظ PDF") }</button>
+					</div>
+				</div>
+			</div>
+			<div class="sheets">
+				<article class="sheet text-sm">
+					<header class="flex items-start gap-4 border-b-2 border-sky pb-3">
+						<img src={ asset("/static/img/kidana-logo.png") } alt={ t(ctx, "كدانة") } class="h-10 w-auto"/>
+						<div class="flex-1">
+							<div class="text-lg font-semibold">{ t(ctx, "تقرير فرضية: اختبار جاهزية المقاول") }</div>
+							<div class="text-ink-80">{ d.D.ScenarioName }</div>
+						</div>
+						<div class="text-end">
+							<div class="num font-semibold">{ d.D.Ref }</div>
+							if d.D.SubmittedAt != nil {
+								@DateText(d.D.SubmittedAt)
+							}
+						</div>
+					</header>
+					<dl class="grid grid-cols-3 gap-3 mt-4">
+						@Fact(t(ctx, "الموقع")) {
+							{ drillWhere(ctx, d.D.SiteName, d.D.SiteNameEn, d.D.Location) }
+						}
+						@Fact(t(ctx, "المقاول")) {
+							{ orDash(nm(ctx, d.D.ContractorName, d.D.ContractorNameEn)) }
+						}
+						@Fact(t(ctx, "النظام المستهدف")) {
+							{ orDash(d.D.TargetSystem) }
+						}
+						@Fact(t(ctx, "المقيّم")) {
+							{ orDash(d.D.EvaluatorName) }
+						}
+						@Fact(t(ctx, "رقم البلاغ في Maximo")) {
+							<span class="num">{ orDash(d.D.TicketNo) }</span>
+						}
+						@Fact(t(ctx, "التكرار")) {
+							<span class="num">{ itoa(int(d.D.RepeatNo)) }</span>
+						}
+						@Fact(t(ctx, "أُبلغ المقاول")) {
+							<span class="num">{ orDash(clock(d.D.ReportedAt)) }</span>
+						}
+						@Fact(t(ctx, "زمن الاستجابة")) {
+							if d.D.NoShow {
+								{ t(ctx, "لم يحضر") }
+							} else {
+								<span class="num">{ minutesText(ctx, d.Times.Response) }</span>
+							}
+						}
+						@Fact(t(ctx, "زمن المعالجة / الكلي")) {
+							<span class="num">{ minutesText(ctx, d.Times.Repair) } / { minutesText(ctx, d.Times.Total) }</span>
+						}
+					</dl>
+					<div class="mt-4 flex items-center gap-3 rounded-lg border border-ink-10 p-3">
+						<span class="text-ink-80">{ t(ctx, "النتيجة") }</span>
+						if d.D.Score != nil {
+							<span class="num text-2xl font-semibold">{ scoreVal(*d.D.Score) }</span>
+						}
+						@DrillResultPill(d.D.Score, d.D.Passed, d.D.NoShow)
+						<span class="ms-auto text-xs text-ink-60">{ tf(ctx, "النجاح من %d%%", int(domain.DrillPassMark)) }</span>
+					</div>
+					<table class="mt-4 w-full border-collapse text-[12px]">
+						<thead>
+							<tr class="bg-ink-5">
+								<th class="border border-ink-10 p-1.5 w-8">#</th>
+								<th class="border border-ink-10 p-1.5 text-start">{ t(ctx, "المعيار") }</th>
+								<th class="border border-ink-10 p-1.5 w-24">{ t(ctx, "النتيجة") }</th>
+								<th class="border border-ink-10 p-1.5 text-start w-48">{ t(ctx, "السبب / ملاحظة") }</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, r := range d.Results {
+								<tr>
+									<td class="border border-ink-10 p-1.5 text-center num">{ itoa(int(r.Pos)) }</td>
+									<td class="border border-ink-10 p-1.5">
+										{ r.Label }
+										if r.Expected != "" {
+											<div class="text-[10px] text-ink-60">{ r.Expected }</div>
+										}
+									</td>
+									<td class="border border-ink-10 p-1.5 text-center">
+										if r.Result != nil {
+											{ t(ctx, domain.Label(domain.DrillResultLabels, string(*r.Result))) }
+										}
+									</td>
+									<td class="border border-ink-10 p-1.5">
+										if r.Reason != "" {
+											{ t(ctx, domain.Label(domain.DrillReasonLabels, r.Reason)) }
+										}
+										if r.Note != "" {
+											<div class="text-ink-80">{ r.Note }</div>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+					if d.D.Note != "" {
+						<p class="mt-3"><span class="font-semibold">{ t(ctx, "ملاحظات عامة:") }</span> { d.D.Note }</p>
+					}
+					@printPhotos(d.Photos, 6)
+				</article>
+			</div>
+		</div>
+	}
+}

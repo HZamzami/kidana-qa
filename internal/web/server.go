@@ -83,7 +83,7 @@ func (s *Server) Handler() http.Handler {
 
 	authed := http.NewServeMux()
 	s.routes(authed)
-	app.Handle("/", s.requireUser(authed))
+	app.Handle("/", s.requireUser(s.drillsOnlyGuard(authed)))
 
 	root.Handle("/", s.sm.LoadAndSave(s.loadUser(app)))
 
@@ -200,6 +200,34 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /incidents/{id}/actions", edit(s.incidentAction))
 	mux.HandleFunc("POST /incidents/{id}/photos", edit(s.incidentPhotoUpload))
 	mux.HandleFunc("POST /incidents/{id}/delete", edit(s.incidentDelete))
+
+	// الفرضيات (contractor response drills): staff and seasonal فرضيات
+	// evaluators run them; the handlers check who may see or fill each one.
+	run := s.requireRole(gen.UserRoleAdmin, gen.UserRoleInspector, gen.UserRoleDrillEvaluator)
+	mux.HandleFunc("GET /drills", s.drillsDashboard)
+	mux.HandleFunc("GET /drills/mine", s.drillsMine)
+	mux.HandleFunc("GET /drills/list", s.drillsList)
+	mux.HandleFunc("GET /drills/export.xlsx", s.drillsExport)
+	mux.HandleFunc("GET /drills/new", run(s.drillNew))
+	mux.HandleFunc("POST /drills/new", run(s.drillCreate))
+	mux.HandleFunc("GET /drills/{id}", s.drillShow)
+	mux.HandleFunc("GET /drills/{id}/print", s.drillPrint)
+	mux.HandleFunc("POST /drills/{id}/times", run(s.drillTimes))
+	mux.HandleFunc("POST /drills/{id}/results/{pos}", run(s.drillResult))
+	mux.HandleFunc("POST /drills/{id}/details", run(s.drillDetails))
+	mux.HandleFunc("POST /drills/{id}/photos", run(s.drillPhotoUpload))
+	mux.HandleFunc("POST /drills/{id}/photos/{aid}/delete", run(s.drillPhotoDelete))
+	mux.HandleFunc("POST /drills/{id}/no-show", run(s.drillNoShow))
+	mux.HandleFunc("POST /drills/{id}/no-show/undo", run(s.drillNoShowUndo))
+	mux.HandleFunc("POST /drills/{id}/submit", run(s.drillSubmit))
+	mux.HandleFunc("POST /drills/{id}/repeat", run(s.drillRepeat))
+	mux.HandleFunc("POST /drills/{id}/delete", run(s.drillDelete))
+	mux.HandleFunc("POST /drills/{id}/reopen", admin(s.drillReopen))
+	mux.HandleFunc("GET /drill-scenarios", admin(s.drillScenarios))
+	mux.HandleFunc("GET /drill-scenarios/new", admin(s.drillScenarioNew))
+	mux.HandleFunc("POST /drill-scenarios/new", admin(s.drillScenarioSave))
+	mux.HandleFunc("GET /drill-scenarios/{id}", admin(s.drillScenarioEdit))
+	mux.HandleFunc("POST /drill-scenarios/{id}", admin(s.drillScenarioSave))
 
 	// attachments
 	mux.HandleFunc("GET /attachments/{id}", s.attachmentGet)

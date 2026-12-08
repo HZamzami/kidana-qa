@@ -18,6 +18,9 @@ type ScoreRow struct {
 	Rank, Inspections, Findings, Open, Overdue int
 	During, After, FirstPass, SLA, OnTime      float64
 	AvgClose, Composite                        float64
+	// الفرضيات: Drills is the part in the score (-1 under 3 runs).
+	DrillRuns, DrillNoShows        int
+	DrillAvg, Drills, DrillRespMin float64
 }
 
 type ContractorsData struct {
@@ -57,12 +60,13 @@ templ ContractorsPage(d ContractorsData) {
 		@PageHeader(t(ctx, "أداء المقاولين"), t(ctx, "المقاولون مرتبون من الأفضل إلى الأضعف حسب «التقييم العام». اضغط على اسم المقاول لرؤية التفاصيل."))
 		<details class="card mb-4 p-4 text-sm">
 			<summary class="cursor-pointer font-medium">{ t(ctx, "كيف يُحسب «التقييم العام»؟") }</summary>
-			<p class="mt-2 text-ink-80">{ t(ctx, "هو متوسط مرجّح لأربعة أشياء يقيسها النظام تلقائياً:") }</p>
+			<p class="mt-2 text-ink-80">{ t(ctx, "هو متوسط مرجّح لخمسة أشياء يقيسها النظام تلقائياً:") }</p>
 			<ul class="mt-1 list-disc ps-5 text-ink-80 space-y-0.5">
 				<li>{ tf(ctx, "نتيجة فحص بعد التنفيذ — وزنها %s", domain.PctVal(float64(d.Weights.After))) }</li>
 				<li>{ tf(ctx, "نتيجة فحص أثناء التنفيذ — وزنها %s", domain.PctVal(float64(d.Weights.During))) }</li>
 				<li>{ tf(ctx, "إنجاز أوامر العمل في موعدها — وزنه %s", domain.PctVal(float64(d.Weights.SLA))) }</li>
 				<li>{ tf(ctx, "إغلاق الملاحظات في موعدها — وزنه %s", domain.PctVal(float64(d.Weights.Findings))) }</li>
+				<li>{ tf(ctx, "متوسط نتائج الفرضيات (من 3 فرضيات فأكثر في الفترة) — وزنه %s", domain.PctVal(float64(d.Weights.Drills))) }</li>
 			</ul>
 			<p class="mt-2 text-ink-60">{ t(ctx, "إن لم يتوفر أحدها يُحسب التقييم من الباقي. يغيّر مدير النظام الأوزان من الإعدادات.") }</p>
 		</details>
@@ -83,6 +87,7 @@ templ ContractorsPage(d ContractorsData) {
 								<th>{ t(ctx, "نجاح من أول مرة") }</th>
 								<th>{ t(ctx, "مدة المعالجة") }</th>
 								<th>{ t(ctx, "إغلاق في الموعد") }</th>
+								<th>{ t(ctx, "الفرضيات") }</th>
 								<th>{ t(ctx, "ملاحظات مفتوحة / متأخرة") }</th>
 							</tr>
 						</thead>
@@ -105,6 +110,9 @@ templ ContractorsPage(d ContractorsData) {
 									<td class="num">{ pct(r.FirstPass) }</td>
 									<td class="num">{ pct(r.SLA) }</td>
 									<td class="num">{ pct(r.OnTime) }</td>
+									<td class="num">
+										{ drillCell(ctx, r) }
+									</td>
 									<td class="num">
 										{ itoa(r.Open) }
 										if r.Overdue > 0 {
@@ -189,6 +197,7 @@ templ scorecardBody(d ScorecardData) {
 		@kpi(t(ctx, "إغلاق الملاحظات في الموعد"), pct(d.Row.OnTime), avgCloseText(ctx, d.Row.AvgClose), "")
 		@kpi(t(ctx, "ملاحظات مفتوحة"), itoa(d.Row.Open), tf(ctx, "متأخرة %d · من أصل %d", d.Row.Overdue, d.Row.Findings), tern(d.Row.Overdue > 0, "fail", ""))
 	</div>
+	@scoreDrillStrip(d)
 	@safetyStrip(d.Summary.Safety, path("/incidents?contractor=%d&from=%s&to=%s", d.Row.ID, d.From.Format("2006-01-02"), d.To.Format("2006-01-02")))
 	<section class="mt-4 card p-4 print-avoid-break">
 		<h2 class="font-semibold mb-3">{ t(ctx, "الاتجاه الشهري") }</h2>
@@ -240,4 +249,41 @@ func avgCloseText(ctx context.Context, days float64) string {
 		return "—"
 	}
 	return tf(ctx, "متوسط الإغلاق %s يوم", domain.Fmt1(days))
+}
+
+// drillCell is the الفرضيات column: the average, or how many ran when too
+// few to count.
+func drillCell(ctx context.Context, r ScoreRow) string {
+	switch {
+	case r.DrillRuns == 0:
+		return "—"
+	case r.Drills < 0:
+		return tf(ctx, "%d من 3", r.DrillRuns)
+	}
+	return pct(r.Drills)
+}
+
+templ scoreDrillStrip(d ScorecardData) {
+	<a
+		href={ templ.URL(fmt.Sprintf("/drills/list?contractor=%d&status=submitted&from=%s&to=%s", d.Row.ID, d.From.Format("2006-01-02"), d.To.Format("2006-01-02"))) }
+		class="mt-4 card p-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-sm border-s-4 border-s-sky hover:border-sky print-avoid-break"
+	>
+		<span class="flex items-center gap-2 font-semibold">
+			@Icon("drill", "size-5")
+			{ t(ctx, "الفرضيات") }
+		</span>
+		if d.Row.DrillRuns == 0 {
+			<span class="text-ink-60">{ t(ctx, "لا توجد فرضيات في هذه الفترة.") }</span>
+		} else {
+			<span>{ count(ctx, d.Row.DrillRuns, domain.NounDrill) }</span>
+			<span>{ t(ctx, "متوسط النتيجة") } <span class="num font-semibold">{ pct(d.Row.DrillAvg) }</span></span>
+			<span class={ templ.KV("text-fail font-semibold", d.Row.DrillNoShows > 0) }>{ t(ctx, "لم يحضر") } <span class="num">{ itoa(d.Row.DrillNoShows) }</span></span>
+			if d.Row.DrillRespMin >= 0 {
+				<span>{ t(ctx, "متوسط الاستجابة") } <span class="num font-semibold">{ domain.FmtMinutes(time.Duration(d.Row.DrillRespMin * float64(time.Minute))) }</span></span>
+			}
+			if d.Row.Drills < 0 {
+				<span class="text-ink-60">{ t(ctx, "لا تدخل في التقييم العام قبل 3 فرضيات.") }</span>
+			}
+		}
+	</a>
 }

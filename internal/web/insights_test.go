@@ -76,7 +76,7 @@ func TestInsights(t *testing.T) {
 	}
 	slaForm := func(emergency, after string) url.Values {
 		return url.Values{"days_emergency": {emergency}, "days_high": {"3"}, "days_normal": {"7"}, "days_finding_critical": {"2"}, "days_finding_normal": {"7"},
-			"w_after": {after}, "w_during": {"10"}, "w_sla": {"20"}, "w_findings": {"20"}}
+			"w_after": {after}, "w_during": {"10"}, "w_sla": {"10"}, "w_findings": {"10"}, "w_drills": {"20"}}
 	}
 	// Weights that don't total 100 save nothing, not even the valid days.
 	if res := e.post(admin, "/admin/sla", slaForm("5", "45")); res.StatusCode != http.StatusUnprocessableEntity {

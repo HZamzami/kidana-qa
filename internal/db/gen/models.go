@@ -132,6 +132,131 @@ func AllAssignmentStatusValues() []AssignmentStatus {
 	}
 }
 
+type DrillOutcome string
+
+const (
+	DrillOutcomePass     DrillOutcome = "pass"
+	DrillOutcomeFail     DrillOutcome = "fail"
+	DrillOutcomeNa       DrillOutcome = "na"
+	DrillOutcomeExternal DrillOutcome = "external"
+)
+
+func (e *DrillOutcome) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DrillOutcome(s)
+	case string:
+		*e = DrillOutcome(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DrillOutcome: %T", src)
+	}
+	return nil
+}
+
+type NullDrillOutcome struct {
+	DrillOutcome DrillOutcome
+	Valid        bool // Valid is true if DrillOutcome is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDrillOutcome) Scan(value interface{}) error {
+	if value == nil {
+		ns.DrillOutcome, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DrillOutcome.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDrillOutcome) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DrillOutcome), nil
+}
+
+func (e DrillOutcome) Valid() bool {
+	switch e {
+	case DrillOutcomePass,
+		DrillOutcomeFail,
+		DrillOutcomeNa,
+		DrillOutcomeExternal:
+		return true
+	}
+	return false
+}
+
+func AllDrillOutcomeValues() []DrillOutcome {
+	return []DrillOutcome{
+		DrillOutcomePass,
+		DrillOutcomeFail,
+		DrillOutcomeNa,
+		DrillOutcomeExternal,
+	}
+}
+
+type DrillStatus string
+
+const (
+	DrillStatusPlanned   DrillStatus = "planned"
+	DrillStatusDraft     DrillStatus = "draft"
+	DrillStatusSubmitted DrillStatus = "submitted"
+)
+
+func (e *DrillStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = DrillStatus(s)
+	case string:
+		*e = DrillStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for DrillStatus: %T", src)
+	}
+	return nil
+}
+
+type NullDrillStatus struct {
+	DrillStatus DrillStatus
+	Valid       bool // Valid is true if DrillStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullDrillStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.DrillStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.DrillStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullDrillStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.DrillStatus), nil
+}
+
+func (e DrillStatus) Valid() bool {
+	switch e {
+	case DrillStatusPlanned,
+		DrillStatusDraft,
+		DrillStatusSubmitted:
+		return true
+	}
+	return false
+}
+
+func AllDrillStatusValues() []DrillStatus {
+	return []DrillStatus{
+		DrillStatusPlanned,
+		DrillStatusDraft,
+		DrillStatusSubmitted,
+	}
+}
+
 type FindingSeverity string
 
 const (
@@ -632,10 +757,11 @@ func AllRootCauseValues() []RootCause {
 type UserRole string
 
 const (
-	UserRoleAdmin      UserRole = "admin"
-	UserRoleInspector  UserRole = "inspector"
-	UserRoleViewer     UserRole = "viewer"
-	UserRoleContractor UserRole = "contractor"
+	UserRoleAdmin          UserRole = "admin"
+	UserRoleInspector      UserRole = "inspector"
+	UserRoleViewer         UserRole = "viewer"
+	UserRoleContractor     UserRole = "contractor"
+	UserRoleDrillEvaluator UserRole = "drill_evaluator"
 )
 
 func (e *UserRole) Scan(src interface{}) error {
@@ -678,7 +804,8 @@ func (e UserRole) Valid() bool {
 	case UserRoleAdmin,
 		UserRoleInspector,
 		UserRoleViewer,
-		UserRoleContractor:
+		UserRoleContractor,
+		UserRoleDrillEvaluator:
 		return true
 	}
 	return false
@@ -690,6 +817,7 @@ func AllUserRoleValues() []UserRole {
 		UserRoleInspector,
 		UserRoleViewer,
 		UserRoleContractor,
+		UserRoleDrillEvaluator,
 	}
 }
 
@@ -921,6 +1049,8 @@ type Attachment struct {
 	CapturedAt   *time.Time
 	AnnotatedOf  *int64
 	IncidentID   *int64
+	DrillID      *int64
+	DrillPos     *int32
 }
 
 type AuditLog struct {
@@ -957,6 +1087,74 @@ type Contractor struct {
 	Phone       string
 	Active      bool
 	NameEn      string
+}
+
+type Drill struct {
+	ID           int64
+	Ref          string
+	ScenarioID   int64
+	SiteID       int64
+	Location     string
+	SystemID     *int64
+	ContractorID *int64
+	Consultant   string
+	Status       DrillStatus
+	RepeatNo     int32
+	EvaluatorID  *int64
+	PlannedBy    *int64
+	PlannedOn    *time.Time
+	TicketNo     string
+	AssetCode    string
+	Parties      []string
+	Services     string
+	ReportedAt   *time.Time
+	ArrivedAt    *time.Time
+	RestoredAt   *time.Time
+	NoShow       bool
+	Note         string
+	Score        *float64
+	Passed       *bool
+	Lat          *float64
+	Lng          *float64
+	Accuracy     *float32
+	StartedAt    *time.Time
+	SubmittedAt  *time.Time
+	CreatedBy    *int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type DrillCriterium struct {
+	ID         int64
+	ScenarioID int64
+	Pos        int32
+	Label      string
+	Expected   string
+}
+
+type DrillResult struct {
+	ID       int64
+	DrillID  int64
+	Pos      int32
+	Label    string
+	Expected string
+	Result   *DrillOutcome
+	Reason   string
+	Note     string
+}
+
+type DrillScenario struct {
+	ID                int64
+	Name              string
+	TargetSystem      string
+	SystemID          *int64
+	Description       string
+	Method            string
+	Mitigation        string
+	TargetResponseMin *int32
+	Active            bool
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
 }
 
 type Finding struct {
@@ -1185,6 +1383,7 @@ type User struct {
 	SignatureKey       *string
 	SignatureUpdatedAt *time.Time
 	OnboardedAt        *time.Time
+	ActiveUntil        *time.Time
 }
 
 type WorkOrder struct {

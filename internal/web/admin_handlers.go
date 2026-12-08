@@ -266,12 +266,6 @@ func (s *Server) usersPage(w http.ResponseWriter, r *http.Request, status int, d
 		return
 	}
 	d.Users = users
-	lk, err := s.lookupOptions(r.Context(), false)
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	d.Contractors = lk.Contractors
 	if d.Requests, err = s.q.ListOpenPasswordResetRequests(r.Context()); err != nil {
 		s.serverError(w, r, err)
 		return
@@ -290,6 +284,8 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request) {
 	d.New.Name = f.Required("name", appctx.T(ctx, "الاسم"))
 	d.New.Email = strings.ToLower(f.Required("email", appctx.T(ctx, "البريد الإلكتروني")))
 	d.New.Role = f.Str("role")
+	d.New.ActiveUntil = f.Str("active_until")
+	until := f.OptDate("active_until")
 	f.MaxLen("name", 80)
 	if d.New.Email != "" {
 		if _, err := mail.ParseAddress(d.New.Email); err != nil {
@@ -317,7 +313,7 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	u, err := s.q.CreateUser(ctx, gen.CreateUserParams{Email: d.New.Email, Name: d.New.Name, Role: role, PasswordHash: hash})
+	u, err := s.q.CreateUser(ctx, gen.CreateUserParams{Email: d.New.Email, Name: d.New.Name, Role: role, PasswordHash: hash, ActiveUntil: until})
 	if isUniqueViolation(err) {
 		d.Errors = map[string]string{"email": appctx.T(ctx, "البريد مسجل لمستخدم آخر")}
 		s.usersPage(w, r, http.StatusUnprocessableEntity, d)
@@ -346,18 +342,19 @@ func (s *Server) userUpdate(w http.ResponseWriter, r *http.Request) {
 	name, email := f.Str("name"), strings.ToLower(f.Str("email"))
 	role := gen.UserRole(f.Str("role"))
 	active := f.Bool("active")
-	if _, err := mail.ParseAddress(email); err != nil || name == "" || !slices.Contains(domain.RoleOrder, string(role)) {
+	until := f.OptDate("active_until")
+	if _, err := mail.ParseAddress(email); err != nil || !f.Valid() || name == "" || !slices.Contains(domain.RoleOrder, string(role)) {
 		s.flash(ctx, appctx.T(ctx, "بيانات غير صالحة: تحقق من الاسم والبريد والصلاحية"), "warn")
 		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 		return
 	}
 	me := appctx.User(ctx)
-	if me.ID == id && (!active || role != gen.UserRoleAdmin) {
+	if me.ID == id && (!active || role != gen.UserRoleAdmin || until != nil) {
 		s.flash(ctx, appctx.T(ctx, "لا يمكنك إلغاء تفعيل حسابك أو إزالة صلاحية المدير عن نفسك"), "warn")
 		http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
 		return
 	}
-	_, err := s.q.UpdateUser(ctx, gen.UpdateUserParams{ID: id, Email: email, Name: name, Role: role, Active: active})
+	_, err := s.q.UpdateUser(ctx, gen.UpdateUserParams{ID: id, Email: email, Name: name, Role: role, Active: active, ActiveUntil: until})
 	switch {
 	case isUniqueViolation(err):
 		s.flash(ctx, appctx.T(ctx, "البريد مسجل لمستخدم آخر"), "warn")
@@ -365,7 +362,7 @@ func (s *Server) userUpdate(w http.ResponseWriter, r *http.Request) {
 		s.dbError(w, r, err)
 		return
 	default:
-		s.audit(ctx, s.q, "user", id, "updated", map[string]any{"role": role, "active": active})
+		s.audit(ctx, s.q, "user", id, "updated", map[string]any{"role": role, "active": active, "active_until": isoDay(until)})
 		s.flash(ctx, appctx.T(ctx, "تم حفظ المستخدم"), "ok")
 	}
 	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
