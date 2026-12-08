@@ -23,9 +23,9 @@ type InspectionData struct {
 	Incidents    []gen.Incident // safety reports filed from this inspection
 
 	// Sign-off
-	Signatures  []gen.Signature                   // all of this inspection's, newest first
-	HasSavedSig bool                              // the signed-in user has a saved signature
-	Sign        SignForm                          // typed values and errors after a failed submit
+	Signatures  []gen.Signature // all of this inspection's, newest first
+	HasSavedSig bool            // the signed-in user has a saved signature
+	Sign        SignForm        // typed values and errors after a failed submit
 }
 
 // repSigned reports whether the contractor's representative has signed.
@@ -300,7 +300,7 @@ templ PhotoStrip(inspectionID int64, criterionID *int64, photos []gen.Attachment
 			<form
 				hx-post={ path("/inspections/%d/photos", inspectionID) }
 				hx-encoding="multipart/form-data"
-				hx-trigger="change"
+				hx-trigger="kq:ready"
 				hx-target={ "#" + photoStripID(inspectionID, criterionID) }
 				hx-swap="outerHTML"
 			>

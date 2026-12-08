@@ -766,6 +766,52 @@ function showToast(text, tone) {
   document.body.dispatchEvent(new CustomEvent("toast", { detail: { message: text, tone } }));
 }
 
+// ------------------------------------------------------------------ smaller photos
+// Phone photos are several MB; over weak site signal (and in the offline
+// queue) that is slow and wasteful. Each chosen photo is redrawn at most
+// 1600 px on its longest side as a JPEG before it is sent. Time and place
+// travel as separate fields, so the dropped EXIF is no loss. A photo that
+// can't be decoded here goes as it is and the server still checks it.
+const PHOTO_MAX_SIDE = 1600, PHOTO_KEEP_BYTES = 500 * 1024;
+async function shrinkPhoto(file) {
+  if (!file.type.startsWith("image/") || file.size <= PHOTO_KEEP_BYTES || file.type === "image/gif") return file;
+  try {
+    const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, PHOTO_MAX_SIDE / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close();
+    const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.8));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.[^.]*$/, "") + ".jpg", { type: "image/jpeg", lastModified: file.lastModified });
+  } catch { return file; }
+}
+document.addEventListener("change", async (e) => {
+  const input = e.target;
+  if (!(input instanceof HTMLInputElement) || input.type !== "file" || !(input.accept || "").startsWith("image")) return;
+  const form = input.form;
+  if (input.files.length) {
+    if (form) form.dataset.resizing = "1";
+    try {
+      const out = new DataTransfer();
+      for (const f of await Promise.all([...input.files].map(shrinkPhoto))) out.items.add(f);
+      input.files = out.files;
+    } catch { /* keep the originals */ }
+    if (form) delete form.dataset.resizing;
+  }
+  if (form) form.dispatchEvent(new Event("kq:ready", { bubbles: true })); // htmx photo forms send on this
+  const held = form && form.__heldSubmit;
+  if (held) { form.__heldSubmit = null; form.requestSubmit(held === true ? undefined : held); }
+});
+// A form sent while its photos are still being shrunk waits for them.
+document.addEventListener("submit", (e) => {
+  const f = e.target;
+  if (!f.dataset.resizing) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  f.__heldSubmit = e.submitter || true;
+}, true);
+
 // ------------------------------------------------------------------ everyday safety nets
 // 1. A form can't be sent twice by tapping again on a slow connection.
 document.addEventListener("submit", (e) => {
