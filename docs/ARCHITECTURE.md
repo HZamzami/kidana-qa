@@ -47,7 +47,11 @@ work_orders 1──* signatures (purpose inspector|contractor_rep|quality_approv
 sites: the four fixed places (منى, عرفات, مزدلفة, حمى المشاعر), no pins; inspections: the inspector's GPS fix
 checklist_templates (family_id, version within family, active, optional asset group) 1──* template_criteria
             *──* systems via checklist_template_systems (scope; none = general)
-users (role admin|inspector|viewer; old contractor accounts stay inactive for history, lang, totp, session_version)
+drill_scenarios (fault type, target system, description/method/mitigation) 1──* drill_criteria (pos, label, expected)
+drills (ref FRD-yyyy-nnnn, scenario, site, contractor, evaluator, status planned|draft|submitted, repeat_no,
+        reported_at/arrived_at/restored_at, no_show, score, passed) 1──* drill_results (copied label/expected,
+        result pass|fail|na|external, reason) · attachments.drill_id/drill_pos
+users (role admin|inspector|drill_evaluator|viewer; active_until; old contractor accounts stay inactive for history, lang, totp, session_version)
 notifications · sla_targets · settings · audit_log
 ```
 

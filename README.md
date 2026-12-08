@@ -43,6 +43,18 @@ optional English names.
   root-cause investigation stays with HSE. Reports never
   change scores. Counts and days since the
   last LTA appear on the dashboard, scorecard, print and Excel.
+* **الفرضيات** (contractor response drills, its own section at `/drills`):
+  unannounced tests of contractor readiness. Staff stage a fault (a broken pipe,
+  a power cut), tell the contractor, and record the response by tapping
+  «أُبلغ المقاول الآن», «وصل الفريق الآن» and «عادت الخدمة الآن». Then they mark
+  each criterion of the scenario «تم», «لم يتم» with a standard reason, «لا ينطبق»
+  or «خارج عن إرادة المقاول». One tap records a no-show. Score = met ÷ (met +
+  not met); 70% passes. A supervisor can plan a فرضية for an evaluator, or an
+  evaluator starts one on the spot. The scenario library (26 fault types from
+  the old system) is edited by admins; a past فرضية keeps its own copy of the
+  criteria. A dashboard, list, Excel export (one row per فرضية plus one per
+  criterion) and A4 print. Practice followed: ISO 22301 §8.5 exercises and
+  HSEEP evaluation guides, with response and repair times as in EN 15341.
 * **Made for everyone**: a «الخطوة التالية» banner on each work order, quick
   views above lists, folded filters and card lists on phones, large tap
   targets, confirmations before destructive taps, plain wording, and a
@@ -125,7 +137,11 @@ VS Code or JetBrains with Go, templ, Tailwind and htmx extensions.
 |---|---|
 | مدير النظام (admin) | Everything, plus settings: checklists, sites, المنظومات, مجموعات الأصول, contractors, users; re-open submitted inspections |
 | مدقق (inspector) | Create work orders, run during/after inspections, record and close findings, assign inspections, import/export |
+| مقيّم فرضيات (drill_evaluator) | Seasonal: الفرضيات only. Runs the ones planned for them and starts new ones; sees only their own. Every other page returns 403 (deny-by-default guard) |
 | مشاهد (viewer) | Read-only |
+
+Any account can have an end date («نشط حتى»): from the next day it can't sign
+in and its sessions end, so seasonal accounts switch themselves off.
 
 Contractors have **no accounts**: they work in IBM Maximo. Results reach them
 as the signed A4 work order record and the contractor scorecard report.
@@ -143,6 +159,12 @@ rated غير مطابق. Grades: ممتاز ≥ 90, جيد جداً ≥ 80, جي
 مقبول ≥ 60, ضعيف below.
 
 Checklist item weights are percentages and must total exactly 100.
+
+The **contractor score** (التقييم العام) weighs five parts, admin-editable and
+totalling 100 (defaults): after-work 35, during-work 15, resolution time 15,
+findings closed on time 15, **الفرضيات 20**. The فرضيات part counts only with
+at least 3 submitted فرضيات in the period; until then, like any unknown part,
+it is left out and the others are scaled up.
 
 Each stage has a **general checklist**, and admins can add **specific
 checklists** for one or more المنظومات (e.g. the camps) and/or a مجموعة الأصل;

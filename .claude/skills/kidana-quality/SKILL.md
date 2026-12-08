@@ -20,6 +20,7 @@ Each failed check becomes a **finding** (ملاحظة) with a corrective action,
 |---|---|---|
 | Dashboard | `/` | KPIs, criteria per stage, by site/grade/contractor, **monthly trend**, insights, «ما يحتاج انتباهك». Filters: stage, type, site, `system`, `group`, contractor, result, dates |
 | Safety | `/incidents`, `/incidents/{id}`, `/work-orders/{id}/incidents/new` | Optional near-miss / LTA reports from either inspection's review or the work order; risk matrix, close with a note (no investigation step: HSE owns that), corrective actions as findings; inspectors write, viewers read; never affects scores |
+| الفرضيات | `/drills`, `/drills/mine`, `/drills/list`, `/drills/new`, `/drills/{id}`, `/drill-scenarios` (admin) | Contractor response drills, kept apart from inspections (sky accent, «فرضية» badge, own tab row): clock-stamp buttons, one-tap no-show, criteria with standard reasons, 70% pass mark, dashboard, Excel, A4 print; 5th part of the contractor score from 3 runs. The library lives at `/drill-scenarios` because `/drills/scenarios/{id}` would clash with `/drills/{id}/…` in the mux |
 | Help | `/help` | Plain-language, role-aware guide; new users get a one-time «جديد هنا؟» banner |
 | My tasks | `/my/tasks` | Inspections the supervisor assigned to me (inspectors start here after login) |
 | Work orders | `/work-orders`, `/work-orders/{id}` | Quick tabs, filters incl. priority and `sla` (breached/at risk); detail with «الخطوة التالية», facts, SLA pill, report date, timeline, **assignments card**, findings, **history**. Save-and-add, copy, admin delete |
@@ -34,7 +35,7 @@ Each failed check becomes a **finding** (ملاحظة) with a corrective action,
 | Settings (admin) | `/admin/...` | Checklists (optionally scoped to a system/asset group), the four sites (no pins), systems, asset groups (also added in bulk from an Excel list), contractors, users (staff only, reset links, 2FA reset), SLA targets and scorecard weights, audit log |
 | Account | `/account/security`, `/forgot`, `/reset/{token}`, `/login/2fa`, `/auth/oidc` | Optional TOTP 2FA, admin-issued reset links, OIDC sign-in |
 
-Dev data: `just seed` (or `just seed -reset`) loads ~150 realistic work orders with inspections, findings, assignments, safety reports and notifications (inspector login `insp1@demo.kidana.local`); never in production.
+Dev data: `just seed` (or `just seed -reset`) loads ~150 realistic work orders with inspections, findings, assignments, safety reports, notifications and ~45 فرضيات (inspector login `insp1@demo.kidana.local`, seasonal drill evaluator `frd1@demo.kidana.local`); never in production.
 
 Everything shows dates as dd/mm/yyyy with the Umm al-Qura Hijri date alongside.
 
