@@ -557,6 +557,16 @@ with sync_playwright() as p:
         shot(page, "admin-checklist-errors")
         pp.goto(BASE + "/admin/checklists"); shot(pp, "phone-admin-checklists")
         # A new checklist for the camp systems, separate from the general one.
+        # Only one active checklist may cover a system, so stop any camps
+        # checklist an earlier run left behind (this also exercises «إيقاف»).
+        def stop_camps():
+            page.goto(BASE + "/admin/checklists")
+            cards = page.locator("article.card", has=page.locator("a:has-text('المخيمات')")).filter(has=page.locator("button:has-text('إيقاف')"))
+            while cards.count():
+                card = cards.first
+                card.locator("button:has-text('إيقاف')").click()
+                card.locator("button:has-text('نعم، أوقفها')").click(); page.wait_for_load_state("networkidle")
+        stop_camps()
         page.goto(BASE + "/admin/checklists")
         page.select_option("#nc_stage", "after"); page.click("#new-checklist button[type=submit]"); page.wait_for_load_state("networkidle")
         page.fill("#cl_name", f"المخيمات {TAG}")
@@ -567,6 +577,8 @@ with sync_playwright() as p:
         page.locator("main form button:has-text('إنشاء القائمة')").click(); page.wait_for_load_state("networkidle")
         assert "/admin/checklists/" in page.url, "camps checklist created"
         page.goto(BASE + "/admin/checklists"); shot(page, "admin-checklists-families")
+        stop_camps()
+        assert page.locator("article.card", has=page.locator(f"a:has-text('المخيمات {TAG}')")).locator("text=موقوفة").count() == 1, "camps checklist stopped"
         page.goto(BASE + "/admin/sla"); page.fill("input[name=w_after]", "30")
         page.click("main form button:has-text('حفظ')"); page.wait_for_load_state("networkidle")
         assert page.locator("[data-errors]").count() == 1, "weights not totalling 100 are refused"
