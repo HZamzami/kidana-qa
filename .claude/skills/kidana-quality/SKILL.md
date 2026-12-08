@@ -19,7 +19,7 @@ Each failed check becomes a **finding** (ملاحظة) with a corrective action,
 | Area | Route(s) | Highlights |
 |---|---|---|
 | Dashboard | `/` | KPIs, criteria per stage, by site/grade/contractor, **monthly trend**, insights, «ما يحتاج انتباهك». Filters: stage, type, site, `system`, `group`, contractor, result, dates |
-| Safety | `/incidents`, `/incidents/{id}`, `/work-orders/{id}/incidents/new` | Optional near-miss / LTA reports from either inspection's review or the work order; risk matrix, investigation, corrective actions as findings; inspectors write, viewers read; never affects scores |
+| Safety | `/incidents`, `/incidents/{id}`, `/work-orders/{id}/incidents/new` | Optional near-miss / LTA reports from either inspection's review or the work order; risk matrix, close with a note (no investigation step: HSE owns that), corrective actions as findings; inspectors write, viewers read; never affects scores |
 | Help | `/help` | Plain-language, role-aware guide; new users get a one-time «جديد هنا؟» banner |
 | My tasks | `/my/tasks` | Inspections the supervisor assigned to me (inspectors start here after login) |
 | Work orders | `/work-orders`, `/work-orders/{id}` | Quick tabs, filters incl. priority and `sla` (breached/at risk); detail with «الخطوة التالية», facts, SLA pill, report date, timeline, **assignments card**, findings, **history**. Save-and-add, copy, admin delete |

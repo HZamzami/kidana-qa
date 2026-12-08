@@ -191,10 +191,7 @@ func (s *Server) exportExcel(w http.ResponseWriter, r *http.Request) {
 			Ref: n.Ref, WoRef: n.WoRef, Site: i18n.Pick(lang, n.SiteName, n.SiteNameEn), Contractor: i18n.Pick(lang, n.ContractorName, n.ContractorNameEn),
 			Kind: string(n.Kind), Status: string(n.Status), Event: n.EventType, Description: n.Description, Risk: n.Risk,
 			PersonName: n.PersonName, Injury: n.InjuryType, BodyPart: n.BodyPart, Treatment: n.Treatment,
-			OccurredAt: n.OccurredAt, DaysLost: n.DaysLost, WorkStopped: n.WorkStopped,
-		}
-		if n.RootCauseCategory != nil {
-			e.RootCause = string(*n.RootCauseCategory)
+			OccurredAt: n.OccurredAt, DaysLost: n.DaysLost, WorkStopped: n.WorkStopped, ClosureNote: n.ClosureNote,
 		}
 		for i, k := range n.Factors {
 			if i > 0 {

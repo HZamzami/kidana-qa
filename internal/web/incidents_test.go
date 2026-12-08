@@ -130,20 +130,31 @@ func TestIncidents(t *testing.T) {
 	if len(acts) != 1 || acts[0].Severity != gen.FindingSeverityCritical || acts[0].WorkOrderID != woA.ID {
 		t.Fatal("corrective action should be a critical finding on the work order")
 	}
-	if n := must(e.q.GetIncident(ctx, ltaRow.ID)); n.Status != gen.IncidentStatusInvestigating {
-		t.Fatal("adding an action starts the investigation")
+	if n := must(e.q.GetIncident(ctx, ltaRow.ID)); n.Status != gen.IncidentStatusOpen {
+		t.Fatal("adding an action leaves the report open")
 	}
 
-	// Closing an LTA needs a root cause and days lost.
-	if res := e.post(insp, ltaURL+"/status", url.Values{"status": {"closed"}}); res.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("close without root cause: %d", res.StatusCode)
+	// Closing an LTA needs a closing note and days lost.
+	if res := e.post(insp, ltaURL+"/close", url.Values{"days_lost": {"٣"}}); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("close without a note: %d", res.StatusCode)
 	}
-	if res := e.post(insp, ltaURL+"/status", url.Values{"status": {"closed"}, "root_cause_category": {"people"}, "days_lost": {"٣"}}); res.StatusCode != http.StatusSeeOther {
+	if res := e.post(insp, ltaURL+"/close", url.Values{"closure_note": {"عاد للعمل"}}); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("close an LTA without days lost: %d", res.StatusCode)
+	}
+	if res := e.post(insp, ltaURL+"/close", url.Values{"closure_note": {"عاد للعمل"}, "days_lost": {"٣"}}); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("close: %d", res.StatusCode)
 	}
-	if n := must(e.q.GetIncident(ctx, ltaRow.ID)); n.Status != gen.IncidentStatusClosed || n.DaysLost == nil || *n.DaysLost != 3 || n.ClosedAt == nil {
-		t.Fatal("closed LTA should keep days lost (Arabic digits accepted) and closed time")
+	if n := must(e.q.GetIncident(ctx, ltaRow.ID)); n.Status != gen.IncidentStatusClosed || n.DaysLost == nil || *n.DaysLost != 3 || n.ClosedAt == nil || n.ClosureNote != "عاد للعمل" {
+		t.Fatal("closed LTA should keep days lost (Arabic digits accepted), the note and closed time")
 	}
+	// Reopening clears the close; the note stays for the next close.
+	if res := e.post(insp, ltaURL+"/reopen", nil); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("reopen: %d", res.StatusCode)
+	}
+	if n := must(e.q.GetIncident(ctx, ltaRow.ID)); n.Status != gen.IncidentStatusOpen || n.ClosedAt != nil {
+		t.Fatal("reopened report should be open again")
+	}
+	e.post(insp, ltaURL+"/close", url.Values{"closure_note": {"عاد للعمل"}, "days_lost": {"3"}})
 
 	// Viewers read but can't write.
 	viewer := e.login("viewer@test.local")

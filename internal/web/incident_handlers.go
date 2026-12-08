@@ -78,7 +78,7 @@ func (s *Server) incidentCreate(w http.ResponseWriter, r *http.Request) {
 			PotentialSeverity: in.PotentialSeverity, Likelihood: in.Likelihood,
 			Risk:       domain.IncidentRisk(in.PotentialSeverity, in.Likelihood),
 			PersonName: in.PersonName, Employer: in.Employer, JobTitle: v.JobTitle, InjuryType: in.InjuryType,
-			BodyPart: in.BodyPart, Treatment: in.Treatment, DaysLost: int32p(in.DaysLost), ReturnDate: f.OptDate("return_date"),
+			BodyPart: in.BodyPart, Treatment: in.Treatment, DaysLost: int32p(in.DaysLost),
 			WorkStopped: in.WorkStopped == "yes", ImmediateAction: v.ImmediateAction, Factors: nonNil(in.Factors),
 			Witnesses: v.Witnesses, ReportedBy: currentUserID(ctx),
 		})
@@ -161,7 +161,7 @@ func readIncidentForm(f *form) (views.IncidentFormValues, domain.IncidentInput) 
 		PotentialSeverity: f.Str("potential_severity"), Likelihood: f.Str("likelihood"),
 		PersonName: f.Str("person_name"), Employer: f.Str("employer"), JobTitle: f.Str("job_title"),
 		InjuryType: f.Str("injury_type"), BodyPart: f.Str("body_part"), Treatment: f.Str("treatment"),
-		DaysLost: domain.ASCIIDigits(f.Str("days_lost")), ReturnDate: f.Str("return_date"),
+		DaysLost:    domain.ASCIIDigits(f.Str("days_lost")),
 		WorkStopped: f.Str("work_stopped"), ImmediateAction: f.Str("immediate_action"), Witnesses: f.Str("witnesses"),
 		Factors: f.r.PostForm["factors"],
 	}
@@ -175,8 +175,8 @@ func readIncidentForm(f *form) (views.IncidentFormValues, domain.IncidentInput) 
 		in.OccurredAt = &t
 	}
 	if v.Kind != domain.IncidentLTA { // the LTA section is hidden; drop what it held
-		v.PersonName, v.Employer, v.JobTitle, v.InjuryType, v.BodyPart, v.Treatment, v.DaysLost, v.ReturnDate =
-			"", "", "", "", "", "", "", ""
+		v.PersonName, v.Employer, v.JobTitle, v.InjuryType, v.BodyPart, v.Treatment, v.DaysLost =
+			"", "", "", "", "", "", ""
 		in.PersonName, in.Employer, in.InjuryType, in.BodyPart, in.Treatment = "", "", "", "", ""
 	}
 	if v.Kind != domain.IncidentNearMiss {
@@ -192,9 +192,6 @@ func readIncidentForm(f *form) (views.IncidentFormValues, domain.IncidentInput) 
 	}
 	for field, msg := range domain.ValidateIncident(in, time.Now()) {
 		f.Errors[field] = appctx.T(ctx, msg)
-	}
-	if v.ReturnDate != "" {
-		f.OptDate("return_date")
 	}
 	f.MaxLen("description", 2000)
 	f.MaxLen("location", 200)
@@ -241,28 +238,19 @@ func (s *Server) incidentShow(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderIncident(w, r, http.StatusOK, n, investigationValues(n), views.IncidentActionValues{}, nil)
+	s.renderIncident(w, r, http.StatusOK, n, closeValues(n), views.IncidentActionValues{}, nil)
 }
 
-func investigationValues(n gen.GetIncidentRow) views.IncidentInvestigationValues {
-	v := views.IncidentInvestigationValues{Status: string(n.Status), RootCause: n.RootCause, ClosureNote: n.ClosureNote}
-	if n.RootCauseCategory != nil {
-		v.RootCauseCategory = string(*n.RootCauseCategory)
-	}
+func closeValues(n gen.GetIncidentRow) views.IncidentCloseValues {
+	v := views.IncidentCloseValues{ClosureNote: n.ClosureNote}
 	if n.DaysLost != nil {
 		v.DaysLost = strconv.Itoa(int(*n.DaysLost))
-	}
-	if n.ReturnDate != nil {
-		v.ReturnDate = n.ReturnDate.Format(time.DateOnly)
-	}
-	if v.Status == "open" { // saving the investigation moves it on
-		v.Status = "investigating"
 	}
 	return v
 }
 
 func (s *Server) renderIncident(w http.ResponseWriter, r *http.Request, status int, n gen.GetIncidentRow,
-	inv views.IncidentInvestigationValues, act views.IncidentActionValues, errs map[string]string) {
+	cl views.IncidentCloseValues, act views.IncidentActionValues, errs map[string]string) {
 	ctx := r.Context()
 	photos, err := s.q.ListAttachmentsByIncident(ctx, &n.ID)
 	if err != nil {
@@ -275,7 +263,7 @@ func (s *Server) renderIncident(w http.ResponseWriter, r *http.Request, status i
 		return
 	}
 	s.render(w, r, status, views.IncidentShow(views.IncidentShowData{
-		N: n, Photos: photos, Actions: actions, Inv: inv, Act: act, Errors: errs,
+		N: n, Photos: photos, Actions: actions, Close: cl, Act: act, Errors: errs,
 		CanDelete: appctx.CanEdit(ctx) && domain.IncidentDeletable(string(n.Status), deref(n.ReportedBy), deref(currentUserID(ctx)), appctx.IsAdmin(ctx)),
 	}))
 }
@@ -322,9 +310,6 @@ func incidentValues(n gen.GetIncidentRow) views.IncidentFormValues {
 	if n.DaysLost != nil {
 		v.DaysLost = strconv.Itoa(int(*n.DaysLost))
 	}
-	if n.ReturnDate != nil {
-		v.ReturnDate = n.ReturnDate.Format(time.DateOnly)
-	}
 	return v
 }
 
@@ -352,7 +337,7 @@ func (s *Server) incidentUpdate(w http.ResponseWriter, r *http.Request) {
 			EventType: in.EventType, Description: in.Description, PotentialSeverity: in.PotentialSeverity,
 			Likelihood: in.Likelihood, Risk: domain.IncidentRisk(in.PotentialSeverity, in.Likelihood),
 			PersonName: in.PersonName, Employer: in.Employer, JobTitle: v.JobTitle, InjuryType: in.InjuryType,
-			BodyPart: in.BodyPart, Treatment: in.Treatment, DaysLost: int32p(in.DaysLost), ReturnDate: f.OptDate("return_date"),
+			BodyPart: in.BodyPart, Treatment: in.Treatment, DaysLost: int32p(in.DaysLost),
 			WorkStopped: in.WorkStopped == "yes", ImmediateAction: v.ImmediateAction, Factors: nonNil(in.Factors),
 			Witnesses: v.Witnesses,
 		}); err != nil {
@@ -371,47 +356,32 @@ func (s *Server) incidentUpdate(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- investigation
 
-func (s *Server) incidentInvestigate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) incidentClose(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	n, ok := s.loadIncident(w, r)
 	if !ok {
 		return
 	}
+	if n.Status == gen.IncidentStatusClosed {
+		http.Redirect(w, r, "/incidents/"+idStr(n.ID), http.StatusSeeOther)
+		return
+	}
 	_ = r.ParseForm()
 	f := newForm(r)
-	v := views.IncidentInvestigationValues{
-		Status: f.Str("status"), RootCauseCategory: f.Str("root_cause_category"), RootCause: f.Str("root_cause"),
-		DaysLost: domain.ASCIIDigits(f.Str("days_lost")), ReturnDate: f.Str("return_date"), ClosureNote: f.Str("closure_note"),
-	}
-	status := gen.IncidentStatus(v.Status)
-	if !status.Valid() {
-		f.Errors["status"] = appctx.T(ctx, "قيمة غير صالحة")
-	}
-	var days *int
-	if v.DaysLost != "" {
+	v := views.IncidentCloseValues{DaysLost: domain.ASCIIDigits(f.Str("days_lost")), ClosureNote: f.Str("closure_note")}
+	var days *int // near misses have none
+	if n.Kind == gen.IncidentKindLta && v.DaysLost != "" {
 		if d, err := strconv.Atoi(v.DaysLost); err == nil {
 			days = &d
 		} else {
 			f.Errors["days_lost"] = appctx.T(ctx, "أدخل رقماً صحيحاً")
 		}
 	}
-	if status == gen.IncidentStatusClosed {
-		for field, msg := range domain.ValidateIncidentClose(string(n.Kind), v.RootCauseCategory, days) {
+	if _, bad := f.Errors["days_lost"]; !bad {
+		for field, msg := range domain.ValidateIncidentClose(string(n.Kind), v.ClosureNote, days) {
 			f.Errors[field] = appctx.T(ctx, msg)
 		}
-	} else if days != nil && (*days < 0 || *days > domain.MaxDaysLost) {
-		f.Errors["days_lost"] = appctx.T(ctx, "أيام الغياب بين 0 و180")
 	}
-	var rc *gen.RootCause
-	if v.RootCauseCategory != "" {
-		c := gen.RootCause(v.RootCauseCategory)
-		if !c.Valid() {
-			f.Errors["root_cause_category"] = appctx.T(ctx, "قيمة غير صالحة")
-		}
-		rc = &c
-	}
-	ret := f.OptDate("return_date")
-	f.MaxLen("root_cause", 1500)
 	f.MaxLen("closure_note", 1500)
 	if !f.Valid() {
 		s.renderIncident(w, r, http.StatusUnprocessableEntity, n, v, views.IncidentActionValues{}, f.Errors)
@@ -419,31 +389,44 @@ func (s *Server) incidentInvestigate(w http.ResponseWriter, r *http.Request) {
 	}
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
-		if err := q.SetIncidentInvestigation(ctx, gen.SetIncidentInvestigationParams{
-			ID: n.ID, Status: status, RootCauseCategory: rc, RootCause: v.RootCause, DaysLost: int32p(days),
-			ReturnDate: ret, ClosureNote: v.ClosureNote, ClosedBy: currentUserID(ctx),
+		if err := q.CloseIncident(ctx, gen.CloseIncidentParams{
+			ID: n.ID, DaysLost: int32p(days), ClosureNote: v.ClosureNote, ClosedBy: currentUserID(ctx),
 		}); err != nil {
 			return err
 		}
-		action := "updated"
-		switch {
-		case status == gen.IncidentStatusClosed && n.Status != gen.IncidentStatusClosed:
-			action = "closed"
-		case status != gen.IncidentStatusClosed && n.Status == gen.IncidentStatusClosed:
-			action = "reopened"
-		}
-		s.audit(ctx, q, "incident", n.ID, action, map[string]any{"from": string(n.Status), "to": string(status)})
+		s.audit(ctx, q, "incident", n.ID, "closed", nil)
 		return nil
 	})
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
-	msg := "تم حفظ التحقيق"
-	if status == gen.IncidentStatusClosed && n.Status != gen.IncidentStatusClosed {
-		msg = "تم إغلاق البلاغ"
+	s.flash(ctx, appctx.T(ctx, "تم إغلاق البلاغ"), "ok")
+	http.Redirect(w, r, "/incidents/"+idStr(n.ID), http.StatusSeeOther)
+}
+
+// incidentReopen opens a closed report again, e.g. to correct the days lost.
+func (s *Server) incidentReopen(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	n, ok := s.loadIncident(w, r)
+	if !ok {
+		return
 	}
-	s.flash(ctx, appctx.T(ctx, msg), "ok")
+	if n.Status == gen.IncidentStatusClosed {
+		err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+			q := s.q.WithTx(tx)
+			if err := q.ReopenIncident(ctx, n.ID); err != nil {
+				return err
+			}
+			s.audit(ctx, q, "incident", n.ID, "reopened", nil)
+			return nil
+		})
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		s.flash(ctx, appctx.T(ctx, "أُعيد فتح البلاغ"), "ok")
+	}
 	http.Redirect(w, r, "/incidents/"+idStr(n.ID), http.StatusSeeOther)
 }
 
@@ -467,7 +450,7 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request) {
 	f.MaxLen("corrective_action", 1000)
 	f.MaxLen("owner", 80)
 	if !f.Valid() {
-		s.renderIncident(w, r, http.StatusUnprocessableEntity, n, investigationValues(n), act, f.Errors)
+		s.renderIncident(w, r, http.StatusUnprocessableEntity, n, closeValues(n), act, f.Errors)
 		return
 	}
 	sev := gen.FindingSeverityNormal
@@ -492,14 +475,6 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		s.audit(ctx, q, "finding", fd.ID, "created", map[string]any{"incident": n.Ref})
-		if n.Status == gen.IncidentStatusOpen {
-			if err := q.SetIncidentInvestigation(ctx, gen.SetIncidentInvestigationParams{
-				ID: n.ID, Status: gen.IncidentStatusInvestigating, RootCauseCategory: n.RootCauseCategory,
-				RootCause: n.RootCause, DaysLost: n.DaysLost, ReturnDate: n.ReturnDate, ClosureNote: n.ClosureNote,
-			}); err != nil {
-				return err
-			}
-		}
 		return s.refreshWorkOrderStatus(ctx, q, n.WorkOrderID)
 	})
 	if err != nil {
@@ -563,7 +538,7 @@ func (s *Server) incidentPhotoUpload(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, storage.ErrUnsupportedType) {
 			msg = appctx.T(ctx, "الملف ليس صورة مدعومة (JPG أو PNG أو WEBP)")
 		}
-		s.renderIncident(w, r, http.StatusUnprocessableEntity, n, investigationValues(n), views.IncidentActionValues{}, map[string]string{"photos": msg})
+		s.renderIncident(w, r, http.StatusUnprocessableEntity, n, closeValues(n), views.IncidentActionValues{}, map[string]string{"photos": msg})
 		return
 	}
 	s.flash(ctx, appctx.T(ctx, "تمت إضافة الصور"), "ok")

@@ -330,13 +330,14 @@ with sync_playwright() as p:
         page.fill("#f_action_description", "الفني لم يلبس قفازات مقاومة للقطع")
         page.fill("#f_corrective_action", "توفير قفازات وتوعية الفريق قبل البدء")
         page.click("text=إضافة الإجراء"); page.wait_for_load_state("networkidle")
-        page.select_option("#f_status", "closed")
-        page.click("aside button:has-text('حفظ')"); page.wait_for_load_state("networkidle")
-        assert page.locator(".field-error").count() >= 1, "closing needs a root cause and days lost"
+        page.fill("aside #f_days_lost", "")
+        page.click("aside button:has-text('إغلاق البلاغ')"); page.wait_for_load_state("networkidle")
+        assert page.locator(".field-error").count() >= 1, "closing needs a note and days lost"
         shot(page, "incident-close-errors")
-        page.select_option("#f_root_cause_category", "people")
-        page.fill("#f_days_lost", "3")
-        page.click("aside button:has-text('حفظ')"); page.wait_for_load_state("networkidle")
+        page.fill("aside #f_days_lost", "3")
+        page.fill("aside #f_closure_note", "عاد الفني للعمل بعد 3 أيام ووُفرت القفازات")
+        page.click("aside button:has-text('إغلاق البلاغ')"); page.wait_for_load_state("networkidle")
+        assert page.locator("aside button:has-text('إعادة فتح')").count() == 1, "LTA closed"
         shot(page, "incident-closed")
         pp.goto(state["lta_url"]); shot(pp, "phone-incident-detail")
         page.goto(BASE + "/incidents"); shot(page, "incidents-list")

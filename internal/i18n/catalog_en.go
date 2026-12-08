@@ -1495,4 +1495,10 @@ var en = map[string]string{
 	"اختر المدقق الذي سيقوم بالفحص": "Choose the inspector who will do the inspection",
 	"سجل يُبنى تلقائياً من أوامر العمل: تاريخ كل أصل وأعطاله المتكررة.": "Built automatically from work orders: each asset's history and repeat failures.",
 	"تقرير كل شهر جاهز عند فتحه، من البيانات الحالية.":                  "Each month's report is built when you open it, from current data.",
+	"اكتب ما تم قبل الإغلاق":                                            "Write what was done before closing",
+	"إغلاق البلاغ": "Close the report",
+	"ما تم":        "What was done",
+	"أغلقه بعد معالجة الوضع. إن احتاج الأمر عملاً، أضفه كإجراء تصحيحي.": "Close it once the situation is dealt with. If work is needed, add it as a corrective action.",
+	"البلاغ مفتوح.":    "The report is open.",
+	"أُعيد فتح البلاغ": "The report was reopened.",
 }

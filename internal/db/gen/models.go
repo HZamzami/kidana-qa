@@ -1007,14 +1007,11 @@ type Incident struct {
 	BodyPart          string
 	Treatment         string
 	DaysLost          *int32
-	ReturnDate        *time.Time
 	WorkStopped       bool
 	ImmediateAction   string
 	Factors           []string
 	Witnesses         string
 	Status            IncidentStatus
-	RootCauseCategory *RootCause
-	RootCause         string
 	ClosureNote       string
 	ClosedAt          *time.Time
 	ClosedBy          *int64

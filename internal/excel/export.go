@@ -375,7 +375,7 @@ func findingsSheet(l i18n.Lang, f *excelize.File, st styles, items []FindingExpo
 // IncidentExport is one safety report row.
 type IncidentExport struct {
 	Ref, WoRef, Site, Contractor, Kind, Status, Event, Description, Risk string
-	PersonName, Injury, BodyPart, Treatment, RootCause, Factors          string
+	PersonName, Injury, BodyPart, Treatment, ClosureNote, Factors        string
 	OccurredAt                                                           time.Time
 	DaysLost                                                             *int32
 	WorkStopped                                                          bool
@@ -391,11 +391,12 @@ func incidentsSheet(l i18n.Lang, f *excelize.File, st styles, items []IncidentEx
 	headers := []string{i18n.T(l, "البلاغ"), i18n.T(l, "النوع"), i18n.T(l, "التاريخ"), i18n.T(l, "التاريخ (هجري)"), i18n.T(l, "أمر العمل"),
 		i18n.T(l, "الموقع"), i18n.T(l, "المقاول"), i18n.T(l, "نوع الحدث"), i18n.T(l, "الوصف"), i18n.T(l, "التقييم"),
 		i18n.T(l, "المصاب"), i18n.T(l, "نوع الإصابة"), i18n.T(l, "موضع الإصابة"), i18n.T(l, "العلاج"), i18n.T(l, "أيام الغياب"),
-		i18n.T(l, "أُوقف العمل"), i18n.T(l, "العوامل المساهمة"), i18n.T(l, "السبب الجذري"), i18n.T(l, "الحالة")}
+		i18n.T(l, "أُوقف العمل"), i18n.T(l, "العوامل المساهمة"), i18n.T(l, "الحالة"), i18n.T(l, "ما تم")}
 	setRow(f, sh, 1, toAny(headers), st.head)
 	_ = f.SetColWidth(sh, "A", "S", 15)
 	_ = f.SetColWidth(sh, "I", "I", 40)
 	_ = f.SetColWidth(sh, "Q", "Q", 30)
+	_ = f.SetColWidth(sh, "S", "S", 40)
 	lbl := func(m map[string]string, k string) string {
 		if k == "" {
 			return ""
@@ -415,7 +416,7 @@ func incidentsSheet(l i18n.Lang, f *excelize.File, st styles, items []IncidentEx
 		vals := []any{it.Ref, lbl(domain.IncidentKindLabels, it.Kind), dayOf(occ), dates.HijriIn(l, occ), it.WoRef, it.Site, it.Contractor,
 			lbl(domain.IncidentEventLabels, it.Event), it.Description, lbl(domain.RiskLabels, it.Risk), it.PersonName,
 			lbl(domain.InjuryLabels, it.Injury), lbl(domain.BodyPartLabels, it.BodyPart), lbl(domain.TreatmentLabels, it.Treatment),
-			days, stopped, it.Factors, lbl(domain.RootCauseLabels, it.RootCause), lbl(domain.IncidentStatusLabels, it.Status)}
+			days, stopped, it.Factors, lbl(domain.IncidentStatusLabels, it.Status), it.ClosureNote}
 		for ci, v := range vals {
 			a := axis(ci+1, i+2)
 			_ = f.SetCellValue(sh, a, v)

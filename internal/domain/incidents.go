@@ -10,7 +10,8 @@ import (
 //
 // The form follows recognised practice so the records compare with other
 // organisations:
-//   - ISO 45001 §10.2: report, investigate (root cause), act and close.
+//   - ISO 45001 §10.2: report, act (corrective actions) and close. Root-cause
+//     investigation of an LTA belongs to HSE's own system.
 //   - OSHA 29 CFR 1904.7: a lost-time (days-away) case counts calendar days
 //     away from work, capped at 180.
 //   - ESAW / ILO coding: the event (what happened), the nature of the injury
@@ -120,12 +121,14 @@ func IncidentRisk(severity, likelihood string) string {
 	}
 }
 
-// ValidateIncidentClose: closing an investigation needs a root cause, and for
-// an LTA the days lost (0 is allowed when the person came back the next shift).
-func ValidateIncidentClose(kind, rootCause string, daysLost *int) map[string]string {
+// ValidateIncidentClose: closing a report needs a short closing note (what
+// was done, what was learnt), and for an LTA the days lost (0 is allowed when
+// the person came back the next shift). Investigating an LTA is HSE's job in
+// their own system; corrective actions here are findings.
+func ValidateIncidentClose(kind, note string, daysLost *int) map[string]string {
 	errs := map[string]string{}
-	if !slices.Contains(RootCauseOrder, rootCause) {
-		errs["root_cause_category"] = "اختر السبب الجذري قبل الإغلاق"
+	if strings.TrimSpace(note) == "" {
+		errs["closure_note"] = "اكتب ما تم قبل الإغلاق"
 	}
 	if kind == IncidentLTA {
 		if daysLost == nil {

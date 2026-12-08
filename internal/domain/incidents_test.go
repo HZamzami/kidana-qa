@@ -76,21 +76,21 @@ func TestValidateIncident(t *testing.T) {
 
 func TestValidateIncidentClose(t *testing.T) {
 	tests := []struct {
-		kind, cause string
-		days        *int
-		want        []string
+		kind, note string
+		days       *int
+		want       []string
 	}{
-		{"near_miss", "procedure", nil, nil},
-		{"near_miss", "", nil, []string{"root_cause_category"}},
-		{"lta", "people", intp(0), nil},
-		{"lta", "people", nil, []string{"days_lost"}},
-		{"lta", "people", intp(200), []string{"days_lost"}},
-		{"lta", "", nil, []string{"days_lost", "root_cause_category"}},
+		{"near_miss", "سُدّت الفتحة", nil, nil},
+		{"near_miss", "  ", nil, []string{"closure_note"}},
+		{"lta", "عاد للعمل", intp(0), nil},
+		{"lta", "عاد للعمل", nil, []string{"days_lost"}},
+		{"lta", "عاد للعمل", intp(200), []string{"days_lost"}},
+		{"lta", "", nil, []string{"closure_note", "days_lost"}},
 	}
 	for _, tt := range tests {
-		got := slices.Sorted(maps.Keys(ValidateIncidentClose(tt.kind, tt.cause, tt.days)))
+		got := slices.Sorted(maps.Keys(ValidateIncidentClose(tt.kind, tt.note, tt.days)))
 		if !slices.Equal(got, tt.want) {
-			t.Errorf("%s/%q: errors on %v, want %v", tt.kind, tt.cause, got, tt.want)
+			t.Errorf("%s/%q: errors on %v, want %v", tt.kind, tt.note, got, tt.want)
 		}
 	}
 }

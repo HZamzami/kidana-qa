@@ -40,7 +40,7 @@ work_orders (site, system = المنظومة, asset_group = مجموعة الأ�
             1──* findings (status open|in_progress|closed, root cause, owner, repeat_of)
             1──* inspection_assignments (stage, named assignee, reason manual|reinspection)
             1──* incidents (kind near_miss|lta, stage, event/injury/body part codes, risk, days_lost,
-                            status open|investigating|closed, root cause) 1──* findings (corrective actions)
+                            status open|closed, closing note) 1──* findings (corrective actions)
 inspections / findings / incidents 1──* attachments (photos: lat/lng, annotated_of)
 work_orders 1──* signatures (purpose inspector|contractor_rep|quality_approval, inspection_id, method,
             payload envelope, content_hash, seal, verify_code, revoked_at/reason)

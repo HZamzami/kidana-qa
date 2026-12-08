@@ -4,7 +4,7 @@
 -- name: CreateIncident :one
 INSERT INTO incidents (ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description,
                        potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part,
-                       treatment, days_lost, return_date, work_stopped, immediate_action, factors, witnesses, reported_by)
+                       treatment, days_lost, work_stopped, immediate_action, factors, witnesses, reported_by)
 VALUES (
     (SELECT 'INC-' || to_char(now() AT TIME ZONE 'Asia/Riyadh', 'YYYY') || '-' ||
             lpad((count(*) + 1)::text, 4, '0')
@@ -13,7 +13,7 @@ VALUES (
     sqlc.arg(location), sqlc.arg(event_type), sqlc.arg(description),
     sqlc.arg(potential_severity), sqlc.arg(likelihood), sqlc.arg(risk), sqlc.arg(person_name), sqlc.arg(employer),
     sqlc.arg(job_title), sqlc.arg(injury_type), sqlc.arg(body_part), sqlc.arg(treatment), sqlc.narg(days_lost),
-    sqlc.narg(return_date), sqlc.arg(work_stopped), sqlc.arg(immediate_action), sqlc.arg(factors)::text[],
+    sqlc.arg(work_stopped), sqlc.arg(immediate_action), sqlc.arg(factors)::text[],
     sqlc.arg(witnesses), sqlc.narg(reported_by)
 )
 RETURNING *;
@@ -37,20 +37,20 @@ UPDATE incidents SET kind = sqlc.arg(kind), occurred_at = sqlc.arg(occurred_at),
     potential_severity = sqlc.arg(potential_severity), likelihood = sqlc.arg(likelihood), risk = sqlc.arg(risk),
     person_name = sqlc.arg(person_name), employer = sqlc.arg(employer), job_title = sqlc.arg(job_title),
     injury_type = sqlc.arg(injury_type), body_part = sqlc.arg(body_part), treatment = sqlc.arg(treatment),
-    days_lost = sqlc.narg(days_lost), return_date = sqlc.narg(return_date), work_stopped = sqlc.arg(work_stopped),
+    days_lost = sqlc.narg(days_lost), work_stopped = sqlc.arg(work_stopped),
     immediate_action = sqlc.arg(immediate_action), factors = sqlc.arg(factors)::text[], witnesses = sqlc.arg(witnesses),
     updated_at = now()
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
--- name: SetIncidentInvestigation :exec
-UPDATE incidents SET status = sqlc.arg(status), root_cause_category = sqlc.narg(root_cause_category),
-    root_cause = sqlc.arg(root_cause), days_lost = sqlc.narg(days_lost), return_date = sqlc.narg(return_date),
-    closure_note = sqlc.arg(closure_note),
-    closed_at = CASE WHEN sqlc.arg(status)::incident_status = 'closed' THEN COALESCE(closed_at, now()) END,
-    closed_by = CASE WHEN sqlc.arg(status)::incident_status = 'closed' THEN COALESCE(closed_by, sqlc.narg(closed_by)) END,
-    updated_at = now()
+-- name: CloseIncident :exec
+UPDATE incidents SET status = 'closed', days_lost = sqlc.narg(days_lost), closure_note = sqlc.arg(closure_note),
+    closed_at = now(), closed_by = sqlc.narg(closed_by), updated_at = now()
 WHERE id = sqlc.arg(id);
+
+-- name: ReopenIncident :exec
+UPDATE incidents SET status = 'open', closed_at = NULL, closed_by = NULL, updated_at = now()
+WHERE id = $1;
 
 -- name: DeleteIncident :exec
 DELETE FROM incidents WHERE id = $1;

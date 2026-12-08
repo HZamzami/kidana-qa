@@ -695,9 +695,8 @@ func (s *seeder) incident(ctx context.Context, woID, inID int64, stage gen.Inspe
 	if kind == gen.IncidentKindLta {
 		x := injuries[s.rng.IntN(len(injuries))]
 		days := int32(1 + s.rng.IntN(6)) //nolint:gosec // small
-		ret := day.AddDate(0, 0, int(days)+1)
 		p.EventType, p.Description, p.InjuryType, p.BodyPart, p.Treatment = x.event, x.desc, x.injury, x.body, x.treat
-		p.PersonName, p.Employer, p.JobTitle, p.DaysLost, p.ReturnDate = repNames[s.rng.IntN(len(repNames))], "contractor", "فني صيانة", &days, &ret
+		p.PersonName, p.Employer, p.JobTitle, p.DaysLost = repNames[s.rng.IntN(len(repNames))], "contractor", "فني صيانة", &days
 		p.WorkStopped = true
 	} else {
 		x := nearMisses[s.rng.IntN(len(nearMisses))]
@@ -709,21 +708,16 @@ func (s *seeder) incident(ctx context.Context, woID, inID int64, stage gen.Inspe
 		return err
 	}
 	s.incidents++
-	// Older reports are investigated and closed; recent ones are still open.
+	// Older reports are closed; recent ones are still open.
 	status := "open"
 	if age := s.today.Sub(day).Hours() / 24; age > 30 || (age > 7 && s.chance(0.5)) {
 		status = "closed"
-	} else if age > 2 {
-		status = "investigating"
 	}
-	causes := []string{"people", "procedure", "supervision", "equipment"}
 	_, err = s.tx.Exec(ctx, `UPDATE incidents SET status = $2::incident_status, created_at = $3, updated_at = $3,
-		root_cause_category = CASE WHEN $2 = 'open' THEN NULL ELSE $4::root_cause END,
-		root_cause = CASE WHEN $2 = 'open' THEN '' ELSE 'لم يُتّبع الإجراء الآمن ولم يُراجع المشرف الموقع قبل البدء' END,
 		closure_note = CASE WHEN $2 = 'closed' THEN 'نُفذت التوعية وأُضيف البند لاجتماع السلامة الصباحي' ELSE '' END,
 		closed_at = CASE WHEN $2 = 'closed' THEN $3::timestamptz + interval '5 days' END,
-		closed_by = CASE WHEN $2 = 'closed' THEN $5::bigint END
-		WHERE id = $1`, n.ID, status, at.Add(time.Hour), causes[s.rng.IntN(len(causes))], s.admin.ID)
+		closed_by = CASE WHEN $2 = 'closed' THEN $4::bigint END
+		WHERE id = $1`, n.ID, status, at.Add(time.Hour), s.admin.ID)
 	return err
 }
 

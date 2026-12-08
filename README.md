@@ -27,8 +27,8 @@ optional English names.
 
 * **Work orders** with المنظومة, مجموعة الأصل, asset, contractor, priority and a
   report date; the due date defaults from the priority's resolution target.
-* **Inspections** on the phone, one item per card, with photos (location and
-  time stamped, drawing on a copy), signatures, and **offline** use: saves made
+* **Inspections** on the phone, one item per card, with photos (shrunk on the
+  phone to 1600 px before upload, location and time stamped, drawing on a copy), signatures, and **offline** use: saves made
   without a connection are kept on the phone and sent when it returns. The app
   is installable (PWA).
 * **Findings** with corrective action, root cause, owner, evidence photos and
@@ -39,7 +39,8 @@ optional English names.
   review step of either inspection, or from the work order page. The form is
   mostly taps and follows ISO 45001 §10.2, OSHA 1904 days-away counting and
   ESAW coding. Near misses get a 3×3 risk rating. Corrective actions become
-  findings, and the investigation closes with a root cause. Reports never
+  findings, and a report closes with a short note (days lost for an LTA);
+  root-cause investigation stays with HSE. Reports never
   change scores. Counts and days since the
   last LTA appear on the dashboard, scorecard, print and Excel.
 * **Made for everyone**: a «الخطوة التالية» banner on each work order, quick

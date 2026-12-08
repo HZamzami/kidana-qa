@@ -147,12 +147,11 @@ var IncidentKindHints = map[string]string{
 	"lta":       "أُصيب شخص وغاب عن العمل وردية واحدة أو أكثر",
 }
 
-var IncidentStatusOrder = []string{"open", "investigating", "closed"}
+var IncidentStatusOrder = []string{"open", "closed"}
 
 var IncidentStatusLabels = map[string]string{
-	"open":          "جديد",
-	"investigating": "قيد التحقيق",
-	"closed":        "مغلق",
+	"open":   "مفتوح",
+	"closed": "مغلق",
 }
 
 // IncidentEventOrder: what happened (ESAW "deviation" / OSHA event, simplified).
