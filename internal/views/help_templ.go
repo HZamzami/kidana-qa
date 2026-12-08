@@ -462,9 +462,9 @@ func HelpPage() templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var26 string
-					templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "اختر النوع: «حادث وشيك» إن لم يُصب أحد، أو «إصابة مضيّعة للوقت» إن غاب المصاب عن العمل."))
+					templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "اختر النوع: «حادث وشيك (Near Miss)» إن لم يُصب أحد، أو «حادث مهدر للوقت (LTA)» إن غاب المصاب عن العمل."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 71, Col: 177}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 71, Col: 189}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var26))
 					if templ_7745c5c3_Err != nil {
@@ -882,9 +882,9 @@ func HelpPage() templ.Component {
 				}
 				ctx = templ.InitializeContext(ctx)
 				var templ_7745c5c3_Var49 string
-				templ_7745c5c3_Var49, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "الحادث الوشيك: لم يُصب أحد لكن كان يمكن أن يحدث. الإصابة المضيّعة للوقت: أُصيب شخص وغاب عن عمله وردية أو أكثر. الإبلاغ عن الاثنين يساعد على منع التكرار."))
+				templ_7745c5c3_Var49, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "الحادث الوشيك (Near Miss): لم يُصب أحد لكن كان يمكن أن يحدث. الحادث المهدر للوقت (LTA): أُصيب شخص وغاب عن عمله وردية أو أكثر. الإبلاغ عن الاثنين يساعد على منع التكرار."))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 137, Col: 288}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 137, Col: 300}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var49))
 				if templ_7745c5c3_Err != nil {
@@ -892,7 +892,7 @@ func HelpPage() templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = helpFAQ(t(ctx, "ما الفرق بين «حادث وشيك» و«إصابة مضيّعة للوقت»؟")).Render(templ.WithChildren(ctx, templ_7745c5c3_Var48), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = helpFAQ(t(ctx, "ما الفرق بين «حادث وشيك (Near Miss)» و«حادث مهدر للوقت (LTA)»؟")).Render(templ.WithChildren(ctx, templ_7745c5c3_Var48), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

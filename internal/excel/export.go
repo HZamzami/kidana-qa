@@ -200,8 +200,8 @@ func summarySheet(l i18n.Lang, f *excelize.File, st styles, scope string, S doma
 		{i18n.T(l, "غير مطابق"), S.FailCount}, {i18n.T(l, "إخفاق في بند حرج"), S.CriticalFails},
 		{i18n.T(l, "ملاحظات مفتوحة"), S.Findings.Open}, {i18n.T(l, "ملاحظات متأخرة الإغلاق"), S.Findings.Overdue},
 		{i18n.T(l, "الالتزام بالموعد %"), round1(S.OnTimeRate)}, {i18n.T(l, "متوسط التأخير (يوم)"), round1(S.AvgDelay)},
-		{i18n.T(l, "إصابات مضيّعة للوقت"), S.Safety.LTA}, {i18n.T(l, "أيام الغياب"), S.Safety.DaysLost},
-		{i18n.T(l, "حوادث وشيكة"), S.Safety.NearMiss},
+		{i18n.T(l, "حوادث مهدرة للوقت (LTA)"), S.Safety.LTA}, {i18n.T(l, "أيام الغياب"), S.Safety.DaysLost},
+		{i18n.T(l, "حوادث وشيكة (Near Miss)"), S.Safety.NearMiss},
 	}
 	for _, k := range kpis {
 		setRow(f, sh, r, k[:1], st.text)

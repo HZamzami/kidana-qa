@@ -29,6 +29,8 @@ var (
 	NounEntry      = Noun{"عنصر", "عنصران", "عناصر", "عنصراً", "entry", "entries"}
 	NounAttempt    = Noun{"محاولة", "محاولتان", "محاولات", "محاولة", "attempt", "attempts"}
 	NounIncident   = Noun{"بلاغ", "بلاغان", "بلاغات", "بلاغاً", "report", "reports"}
+	NounGroup      = Noun{"مجموعة", "مجموعتان", "مجموعات", "مجموعة", "group", "groups"}
+	NounRow        = Noun{"صف", "صفان", "صفوف", "صفاً", "row", "rows"}
 )
 
 // CountIn is Count in the given language: "5 inspections" in English.

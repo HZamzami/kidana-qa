@@ -137,8 +137,8 @@ var SignRequestLabels = map[string]string{
 var IncidentKindOrder = []string{"near_miss", "lta"}
 
 var IncidentKindLabels = map[string]string{
-	"near_miss": "حادث وشيك",
-	"lta":       "إصابة مضيّعة للوقت",
+	"near_miss": "حادث وشيك (Near Miss)",
+	"lta":       "حادث مهدر للوقت (LTA)",
 }
 
 // IncidentKindHints explain each kind in plain words on the report form.

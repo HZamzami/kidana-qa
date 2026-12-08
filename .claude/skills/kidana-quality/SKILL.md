@@ -31,7 +31,7 @@ Each failed check becomes a **finding** (ملاحظة) with a corrective action,
 | Search | `/search` | Work orders, assets, findings; exact ref redirects. Header search box |
 | Notifications | `/notifications` (+ bell) | In-app only; rendered in the reader's language |
 | Data & reports | `/data`, `/reports/print`, `/reports/export.xlsx` | Print report, Excel export, import template, **monthly report runs** |
-| Settings (admin) | `/admin/...` | Checklists (optionally scoped to a system/asset group), sites, systems, asset groups, contractors, users (staff only, reset links, 2FA reset), SLA targets and scorecard weights, audit log |
+| Settings (admin) | `/admin/...` | Checklists (optionally scoped to a system/asset group), the four sites (no pins), systems, asset groups (also added in bulk from an Excel list), contractors, users (staff only, reset links, 2FA reset), SLA targets and scorecard weights, audit log |
 | Account | `/account/security`, `/forgot`, `/reset/{token}`, `/login/2fa`, `/auth/oidc` | Optional TOTP 2FA, admin-issued reset links, OIDC sign-in |
 
 Dev data: `just seed` (or `just seed -reset`) loads ~150 realistic work orders with inspections, findings, assignments, safety reports and notifications (inspector login `insp1@demo.kidana.local`); never in production.

@@ -34,8 +34,8 @@ optional English names.
 * **Findings** with corrective action, root cause, owner, evidence photos and
   repeat detection. The contractor fixes them through Maximo; the inspector
   checks the fix, attaches the photo and closes the finding.
-* **Safety reports** (optional, no-blame): **near miss** (حادث وشيك) and
-  **lost-time accident** (إصابة مضيّعة للوقت). Inspectors report them from the
+* **Safety reports** (optional, no-blame): **near miss** (حادث وشيك (Near Miss)) and
+  **lost-time accident** (حادث مهدر للوقت (LTA)). Inspectors report them from the
   review step of either inspection, or from the work order page. The form is
   mostly taps and follows ISO 45001 §10.2, OSHA 1904 days-away counting and
   ESAW coding. Near misses get a 3×3 risk rating. Corrective actions become
@@ -62,7 +62,8 @@ optional English names.
   signature is sealed (see below) and carries a verification code and QR on
   the printed record.
 * **Location**: each inspection records the inspector's GPS fix and shows it
-  on a map with the site's pin (site pins are set in Settings).
+  on a map. Sites are the four places (منى, عرفات, مزدلفة, حمى المشاعر) and
+  carry no coordinates.
 * **Asset register**, built automatically from work orders: each asset's
   history and repeat failures.
 * **PDF records** per work order (singly or by filter), findings lists,

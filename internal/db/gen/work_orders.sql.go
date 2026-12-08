@@ -143,8 +143,7 @@ func (q *Queries) DeleteWorkOrder(ctx context.Context, id int64) error {
 const getWorkOrder = `-- name: GetWorkOrder :one
 SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
        COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en,
-       COALESCE(u.name, '')::text AS created_by_name,
-       s.lat AS site_lat, s.lng AS site_lng
+       COALESCE(u.name, '')::text AS created_by_name
 FROM work_orders w
 JOIN sites s ON s.id = w.site_id
 JOIN systems sy ON sy.id = w.system_id
@@ -184,8 +183,6 @@ type GetWorkOrderRow struct {
 	ContractorName   string
 	ContractorNameEn string
 	CreatedByName    string
-	SiteLat          *float64
-	SiteLng          *float64
 }
 
 func (q *Queries) GetWorkOrder(ctx context.Context, id int64) (GetWorkOrderRow, error) {
@@ -221,8 +218,6 @@ func (q *Queries) GetWorkOrder(ctx context.Context, id int64) (GetWorkOrderRow, 
 		&i.ContractorName,
 		&i.ContractorNameEn,
 		&i.CreatedByName,
-		&i.SiteLat,
-		&i.SiteLng,
 	)
 	return i, err
 }

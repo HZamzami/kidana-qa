@@ -3,15 +3,14 @@ package domain
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
-	"strings"
 
 	"github.com/HZamzami/kidana-quality/internal/i18n"
 )
 
-// A map pin is stored as WGS84 latitude/longitude in decimal degrees (what
-// GPS, Google Maps and OpenStreetMap use), rounded to 6 decimals (~10 cm).
+// A location is WGS84 latitude/longitude in decimal degrees (what GPS,
+// Google Maps and OpenStreetMap use). Only GPS fixes are stored: where the
+// inspector was, on inspections, photos and signatures. Nothing is typed in.
 
 // Pin is a point on the map.
 type Pin struct{ Lat, Lng float64 }
@@ -22,146 +21,6 @@ func PinOf(lat, lng *float64) *Pin {
 		return nil
 	}
 	return &Pin{*lat, *lng}
-}
-
-// ValidLatLng reports whether a pair is on Earth.
-func ValidLatLng(lat, lng float64) bool {
-	return !math.IsNaN(lat) && !math.IsNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
-}
-
-func round6(v float64) float64 { return math.Round(v*1e6) / 1e6 }
-
-var (
-	reGoogle3d4d = regexp.MustCompile(`!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)`)
-	reQuery      = regexp.MustCompile(`[?&](?:q|query|ll|destination|center|mlat)=(-?\d+(?:\.\d+)?)(?:\s*(?:,|%2C|&mlon=)\s*)(-?\d+(?:\.\d+)?)`)
-	reAt         = regexp.MustCompile(`@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)`)
-	reOSMHash    = regexp.MustCompile(`#map=\d+/(-?\d+(?:\.\d+)?)/(-?\d+(?:\.\d+)?)`)
-	rePlain      = regexp.MustCompile(`^\(?\s*(-?\d+(?:\.\d+)?)\s*°?\s*(?:,|;|\s)\s*(-?\d+(?:\.\d+)?)\s*°?\s*\)?$`)
-	reDMS        = regexp.MustCompile(`(\d+(?:\.\d+)?)\s*°\s*(?:(\d+(?:\.\d+)?)\s*['′’]\s*)?(?:(\d+(?:\.\d+)?)\s*(?:"|″|”|''|′′)\s*)?([NSEW])`)
-	reHemi       = regexp.MustCompile(`^(\d+(?:\.\d+)?)\s*°?\s*([NS])\s*[,;\s]\s*(\d+(?:\.\d+)?)\s*°?\s*([EW])$`)
-)
-
-// normCoords normalises Arabic digits and separators.
-func normCoords(s string) string {
-	s = ASCIIDigits(s)
-	s = strings.NewReplacer("\u066b", ".", "\u060c", ",", "\u2212", "-", "\u200f", "", "\u200e", "").Replace(s)
-	return strings.TrimSpace(s)
-}
-
-// ParseLatLng reads a location as people paste it: "21.4133, 39.8933",
-// a Google Maps or OpenStreetMap link, or degrees-minutes-seconds such as
-// 21°24'47.9"N 39°53'35.9"E. Arabic digits and separators are accepted.
-func ParseLatLng(s string) (lat, lng float64, ok bool) {
-	s = normCoords(s)
-	if s == "" {
-		return 0, 0, false
-	}
-	pair := func(m []string) (float64, float64, bool) {
-		a, err1 := strconv.ParseFloat(m[1], 64)
-		b, err2 := strconv.ParseFloat(m[2], 64)
-		if err1 != nil || err2 != nil || !ValidLatLng(a, b) {
-			return 0, 0, false
-		}
-		return round6(a), round6(b), true
-	}
-	// In a Google Maps link the place itself (!3d!4d) beats the view centre (@).
-	for _, re := range []*regexp.Regexp{reGoogle3d4d, reQuery, reAt, reOSMHash, rePlain} {
-		if m := re.FindStringSubmatch(s); m != nil {
-			return pair(m)
-		}
-	}
-	upper := strings.ToUpper(s)
-	if m := reHemi.FindStringSubmatch(upper); m != nil {
-		a, _ := strconv.ParseFloat(m[1], 64)
-		b, _ := strconv.ParseFloat(m[3], 64)
-		if m[2] == "S" {
-			a = -a
-		}
-		if m[4] == "W" {
-			b = -b
-		}
-		if ValidLatLng(a, b) {
-			return round6(a), round6(b), true
-		}
-		return 0, 0, false
-	}
-	if ms := reDMS.FindAllStringSubmatch(upper, -1); len(ms) == 2 {
-		var la, lo *float64
-		for _, m := range ms {
-			deg, _ := strconv.ParseFloat(m[1], 64)
-			mins, _ := strconv.ParseFloat(orZero(m[2]), 64)
-			secs, _ := strconv.ParseFloat(orZero(m[3]), 64)
-			if mins >= 60 || secs >= 60 {
-				return 0, 0, false
-			}
-			v := deg + mins/60 + secs/3600
-			switch m[4] {
-			case "S", "W":
-				v = -v
-			}
-			if m[4] == "N" || m[4] == "S" {
-				la = &v
-			} else {
-				lo = &v
-			}
-		}
-		if la != nil && lo != nil && ValidLatLng(*la, *lo) {
-			return round6(*la), round6(*lo), true
-		}
-	}
-	return 0, 0, false
-}
-
-func orZero(s string) string {
-	if s == "" {
-		return "0"
-	}
-	return s
-}
-
-// PinError keys (Arabic source strings, translated by the caller).
-const (
-	PinErrBoth  = "أدخل خط العرض وخط الطول معاً"
-	PinErrLat   = "خط العرض غير صالح: من 90 جنوباً إلى 90 شمالاً"
-	PinErrLng   = "خط الطول غير صالح: من 180 غرباً إلى 180 شرقاً"
-	PinErrPaste = "تعذّر فهم الإحداثيات"
-)
-
-// ParsePin validates the latitude and longitude fields of a form. Both
-// empty means no pin. A full pair pasted into the latitude field (with the
-// longitude empty) is accepted too. It returns the field at fault and the
-// error key when the input is invalid.
-func ParsePin(latStr, lngStr string) (pin *Pin, field, errKey string) {
-	latStr, lngStr = normCoords(latStr), normCoords(lngStr)
-	switch {
-	case latStr == "" && lngStr == "":
-		return nil, "", ""
-	case lngStr == "":
-		if la, lo, ok := ParseLatLng(latStr); ok {
-			return &Pin{la, lo}, "", ""
-		}
-		return nil, "lng", PinErrBoth
-	case latStr == "":
-		return nil, "lat", PinErrBoth
-	}
-	la, err := strconv.ParseFloat(latStr, 64)
-	if err != nil || math.IsNaN(la) || la < -90 || la > 90 {
-		return nil, "lat", PinErrLat
-	}
-	lo, err := strconv.ParseFloat(lngStr, 64)
-	if err != nil || math.IsNaN(lo) || lo < -180 || lo > 180 {
-		return nil, "lng", PinErrLng
-	}
-	return &Pin{round6(la), round6(lo)}, "", ""
-}
-
-// Ptrs returns the pin as the nullable pair the database stores.
-func (p *Pin) Ptrs() (lat, lng *float64) {
-	if p == nil {
-		return nil, nil
-	}
-	a, b := p.Lat, p.Lng
-	return &a, &b
 }
 
 // FmtCoord formats one coordinate with 6 decimals.
@@ -181,7 +40,7 @@ func (p Pin) OSMURL() string {
 	return fmt.Sprintf("https://www.openstreetmap.org/?mlat=%s&mlon=%s#map=18/%s/%s", la, lo, la, lo)
 }
 
-// FmtDistance is a short distance for people: "35 م" / "1.2 كم".
+// FmtDistance is a short distance for people: "35 م" / "1.2 كم" (GPS accuracy).
 func FmtDistance(lang i18n.Lang, m float64) string {
 	if m < 1000 {
 		return strconv.Itoa(int(math.Round(m))) + " " + i18n.T(lang, "م")

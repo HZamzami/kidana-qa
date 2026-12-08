@@ -2,122 +2,16 @@ package views
 
 import (
 	"encoding/json"
-	"strconv"
 
 	"github.com/HZamzami/kidana-quality/internal/domain"
 )
-
-// Default map view when nothing better is known: the Holy Mosque, Makkah.
-const defaultLat, defaultLng = 21.4225, 39.8262
-
-// fmtPtr formats a nullable coordinate for an input.
-func fmtPtr(v *float64) string {
-	if v == nil {
-		return ""
-	}
-	return domain.FmtCoord(*v)
-}
-
-// PickerOpts configures a map picker (site pins in Settings).
-type PickerOpts struct {
-	ID       string // unique on the page; prefixes element ids
-	Lat, Lng string // current values of the lat/lng inputs
-	Errors   map[string]string
-	Compact  bool // smaller map (settings rows)
-}
-
-// LocationPicker lets people pin a location on the map or type its
-// latitude and longitude; each follows the other. Posts "lat" and "lng".
-templ LocationPicker(o PickerOpts) {
-	<div
-		x-data="locationPicker"
-		data-fallback-lat={ strconv.FormatFloat(defaultLat, 'f', -1, 64) }
-		data-fallback-lng={ strconv.FormatFloat(defaultLng, 'f', -1, 64) }
-		data-attribution="© OpenStreetMap contributors"
-		class="space-y-2"
-	>
-		<div class="relative overflow-hidden rounded-lg border border-ink-10 bg-ink-5">
-			<div x-ref="map" class={ "w-full", templ.KV("h-56", o.Compact), templ.KV("h-64 sm:h-80", !o.Compact) } dir="ltr" role="application" aria-label={ t(ctx, "خريطة لتحديد الموقع") }></div>
-			<p class="absolute inset-x-3 top-3 rounded-md bg-white/95 px-3 py-2 text-xs text-ink-80 shadow-sm" x-show="mapFailed" x-cloak>
-				{ t(ctx, "تعذّر تحميل الخريطة الآن. يمكنك إدخال خط العرض وخط الطول يدوياً.") }
-			</p>
-		</div>
-		<p class="text-xs text-ink-60">{ t(ctx, "اضغط على الخريطة لوضع الدبوس أو اسحبه، أو أدخل الإحداثيات، أو الصق رابطاً من خرائط Google.") }</p>
-		<div class="grid gap-2 sm:grid-cols-2">
-			<div>
-				<label class="label" for={ o.ID + "_lat" }>{ t(ctx, "خط العرض (Latitude)") }</label>
-				<input
-					class="input num"
-					id={ o.ID + "_lat" }
-					name="lat"
-					value={ o.Lat }
-					inputmode="decimal"
-					autocomplete="off"
-					dir="ltr"
-					placeholder="21.413300"
-					x-ref="lat"
-					x-on:input="typed"
-					x-on:change="typed"
-					if _, bad := o.Errors["lat"]; bad {
-						aria-invalid="true"
-						aria-describedby="lat-error"
-					}
-				/>
-				@FieldError(o.Errors, "lat")
-			</div>
-			<div>
-				<label class="label" for={ o.ID + "_lng" }>{ t(ctx, "خط الطول (Longitude)") }</label>
-				<input
-					class="input num"
-					id={ o.ID + "_lng" }
-					name="lng"
-					value={ o.Lng }
-					inputmode="decimal"
-					autocomplete="off"
-					dir="ltr"
-					placeholder="39.893300"
-					x-ref="lng"
-					x-on:input="typed"
-					x-on:change="typed"
-					if _, bad := o.Errors["lng"]; bad {
-						aria-invalid="true"
-						aria-describedby="lng-error"
-					}
-				/>
-				@FieldError(o.Errors, "lng")
-			</div>
-		</div>
-		<div>
-			<label class="sr-only" for={ o.ID + "_paste" }>{ t(ctx, "لصق إحداثيات أو رابط") }</label>
-			<input
-				class="input h-10 text-sm"
-				id={ o.ID + "_paste" }
-				dir="auto"
-				autocomplete="off"
-				placeholder={ t(ctx, "الصق إحداثيات أو رابطاً من خرائط Google") }
-				x-ref="paste"
-				x-on:input="pasted"
-			/>
-			<p class="mt-1 text-xs text-fail" x-show="pasteError" x-cloak>{ t(ctx, "تعذّر فهم الإحداثيات. مثال: 21.4133, 39.8933") }</p>
-		</div>
-		<div class="flex flex-wrap items-center gap-2 text-sm">
-			<button type="button" class="btn btn-outline h-10" x-on:click="locate" x-bind:disabled="locating">
-				<span x-show="!locating">{ t(ctx, "موقعي الحالي") }</span>
-				<span x-show="locating" x-cloak>{ t(ctx, "جارٍ تحديد الموقع…") }</span>
-			</button>
-			<button type="button" class="btn btn-ghost h-10" x-on:click="clear" x-show="hasPin" x-cloak>{ t(ctx, "إزالة الدبوس") }</button>
-			<a class="btn btn-ghost h-10 underline" target="_blank" rel="noopener" x-bind:href="googleUrl" x-show="hasPin" x-cloak>{ t(ctx, "فتح في خرائط Google") }</a>
-			<span class="text-xs text-fail" x-show="locateError" x-cloak>{ t(ctx, "تعذّر تحديد موقعك. تحقق من إذن الموقع في المتصفح.") }</span>
-		</div>
-	</div>
-}
 
 // MapMarker is one point on a read-only map.
 type MapMarker struct {
 	Lat      float64 `json:"lat"`
 	Lng      float64 `json:"lng"`
 	Label    string  `json:"label"`
-	Kind     string  `json:"kind"`               // pin | gps
+	Kind     string  `json:"kind"`               // gps
 	Accuracy float32 `json:"accuracy,omitempty"` // metres, drawn as a circle
 }
 

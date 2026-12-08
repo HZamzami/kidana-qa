@@ -180,8 +180,8 @@ templ safetyStrip(sf domain.SafetySummary, href string) {
 			<span class={ "size-2 rounded-full", templ.KV("bg-fail", sf.LTA > 0 || sf.OpenHighRisk > 0), templ.KV("bg-green", sf.LTA == 0 && sf.OpenHighRisk == 0) }></span>
 			{ t(ctx, "السلامة") }
 		</span>
-		<span class="text-sm">{ t(ctx, "إصابات مضيّعة للوقت: ") }<span class={ "num font-semibold", templ.KV("text-fail", sf.LTA > 0) }>{ itoa(sf.LTA) }</span></span>
-		<span class="text-sm">{ t(ctx, "حوادث وشيكة: ") }<span class="num font-semibold">{ itoa(sf.NearMiss) }</span></span>
+		<span class="text-sm">{ t(ctx, "حوادث مهدرة للوقت (LTA): ") }<span class={ "num font-semibold", templ.KV("text-fail", sf.LTA > 0) }>{ itoa(sf.LTA) }</span></span>
+		<span class="text-sm">{ t(ctx, "حوادث وشيكة (Near Miss): ") }<span class="num font-semibold">{ itoa(sf.NearMiss) }</span></span>
 		if sf.OpenHighRisk > 0 {
 			<span class="text-sm text-fail">{ t(ctx, "عالية الخطورة مفتوحة: ") }<span class="num font-semibold">{ itoa(sf.OpenHighRisk) }</span></span>
 		}

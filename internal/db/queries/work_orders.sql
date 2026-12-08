@@ -25,8 +25,7 @@ SELECT * FROM work_orders WHERE lower(ref) = lower($1);
 -- name: GetWorkOrder :one
 SELECT w.*, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
        COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en,
-       COALESCE(u.name, '')::text AS created_by_name,
-       s.lat AS site_lat, s.lng AS site_lng
+       COALESCE(u.name, '')::text AS created_by_name
 FROM work_orders w
 JOIN sites s ON s.id = w.site_id
 JOIN systems sy ON sy.id = w.system_id

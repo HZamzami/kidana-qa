@@ -44,7 +44,7 @@ work_orders (site, system = المنظومة, asset_group = مجموعة الأ�
 inspections / findings / incidents 1──* attachments (photos: lat/lng, annotated_of)
 work_orders 1──* signatures (purpose inspector|contractor_rep|quality_approval, inspection_id, method,
             payload envelope, content_hash, seal, verify_code, revoked_at/reason)
-sites: lat/lng map pins (WGS84, both or neither); inspections: the inspector's GPS fix
+sites: the four fixed places (منى, عرفات, مزدلفة, حمى المشاعر), no pins; inspections: the inspector's GPS fix
 checklist_templates (family_id, version within family, active, optional asset group) 1──* template_criteria
             *──* systems via checklist_template_systems (scope; none = general)
 users (role admin|inspector|viewer; old contractor accounts stay inactive for history, lang, totp, session_version)
@@ -82,9 +82,8 @@ notifications · sla_targets · settings · audit_log
   quality approval, saved signatures and `/verify`. Reopen and
   `refreshWorkOrderStatus` withdraw signatures that no longer hold.
 * **Maps**: Leaflet (vendored in `web/static/vendor/leaflet`) with OSM tiles.
-  `domain/geo.go` parses coordinates (decimal, Arabic digits, Google Maps
-  links, DMS) for site pins. `app.js` mirrors the parser in
-  `parseCoords` and keeps Leaflet objects outside Alpine's reactive state.
+  Only GPS fixes are shown (nobody types coordinates); `app.js` keeps
+  Leaflet objects outside Alpine's reactive state.
 * **Safety incidents**: `domain/incidents.go` validates the report
   (conditional fields per kind), rates near-miss risk (`IncidentRisk`) and
   checks closing (`ValidateIncidentClose`). Coded lists are text checked

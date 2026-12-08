@@ -1138,8 +1138,6 @@ type Site struct {
 	Active bool
 	Sort   int32
 	NameEn string
-	Lat    *float64
-	Lng    *float64
 }
 
 type SlaTarget struct {

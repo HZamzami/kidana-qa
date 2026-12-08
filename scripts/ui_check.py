@@ -521,17 +521,24 @@ with sync_playwright() as p:
     def s_admin():
         page.goto(BASE + "/admin"); shot(page, "admin-home")
         page.goto(BASE + "/admin/lookups/sites"); shot(page, "admin-sites")
-        page.locator("tbody details summary").first.click(); page.wait_for_timeout(1500)
-        assert page.locator("tbody details .leaflet-container").count() >= 1, "the site's map opens"
-        # Pin on the map → the coordinates fill in; a pasted Google Maps link moves the pin (not saved).
-        site = page.locator("tbody details[open]").first
-        site.locator("[x-ref=map]").click(position={"x": 200, "y": 100}); page.wait_for_timeout(300)
-        assert site.locator("input[name=lat]").input_value() != "", "a map tap fills lat/lng"
-        site.locator("[x-ref=paste]").fill("https://www.google.com/maps/place/x/@21.40,39.80,17z/data=!3d21.4133!4d39.8933"); page.wait_for_timeout(400)
-        assert site.locator("input[name=lat]").input_value() == "21.413300", "a pasted Google Maps link is read"
-        shot(page, "admin-site-map", full=False)
+        assert page.locator("tbody tr").count() == 4, "the four sites"
+        assert page.locator("input[name=lat]").count() == 0, "sites carry no map pins"
         page.click("main form button:has-text('إضافة')"); page.wait_for_load_state("networkidle")
         shot(page, "admin-site-required", full=False)
+        # Asset groups from an Excel list: a title row, a new name, a repeat.
+        import openpyxl
+        page.goto(BASE + "/admin/lookups/asset-groups")
+        page.click("text=إضافة عدة مجموعات من ملف Excel")
+        with page.expect_download() as d:
+            page.click("text=تنزيل ملف فارغ للتعبئة")
+        agp = f"/tmp/asset-groups-{TAG}.xlsx"; d.value.save_as(agp)
+        wb = openpyxl.load_workbook(agp); ws = wb.active
+        ws.append([f"مضخات تجريبية {TAG}", f"Test pumps {TAG}"]); ws.append([f"مضخات تجريبية {TAG}"]); ws.append(["", ""])
+        buf = io.BytesIO(); wb.save(buf)
+        page.set_input_files("#ag_file", {"name": "asset-groups.xlsx", "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "buffer": buf.getvalue()})
+        page.click("main form button:has-text('استيراد')"); page.wait_for_load_state("networkidle")
+        assert page.locator(f"input[value='مضخات تجريبية {TAG}']").count() == 1, "imported asset group listed once"
+        shot(page, "admin-asset-groups-imported", full=False)
         page.goto(BASE + "/admin/lookups/contractors")
         page.fill("#f_name", f"مؤسسة الريان {TAG}"); page.fill("#f_contact_name", "خالد"); page.fill("#f_phone", "0555555555")
         page.click("main form button:has-text('إضافة')"); page.wait_for_load_state("networkidle")

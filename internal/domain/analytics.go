@@ -335,7 +335,7 @@ func InsightsIn(l i18n.Lang, S Summary) []Insight {
 		out = append(out, Insight{"risk", i18n.Tf(l, "خطر سلامة: إخفاق في بند حرج في %s، والملاحظات الحرجة المفتوحة: %d. يوصى بإيقاف العمل غير الآمن فوراً وتصعيدها لإدارة السلامة.", CountIn(l, S.CriticalFails, NounInspection), S.Findings.OpenCritical)})
 	}
 	if S.Safety.LTA > 0 {
-		out = append(out, Insight{"risk", i18n.Tf(l, "إصابات مضيّعة للوقت ضمن النطاق: %d (أيام الغياب: %d). يوصى بإكمال التحقيق في السبب الجذري ومشاركة الدروس المستفادة مع المقاولين.", S.Safety.LTA, S.Safety.DaysLost)})
+		out = append(out, Insight{"risk", i18n.Tf(l, "حوادث مهدرة للوقت (LTA) ضمن النطاق: %d (أيام الغياب: %d). يوصى بمشاركة الدروس المستفادة مع المقاولين.", S.Safety.LTA, S.Safety.DaysLost)})
 	}
 	if S.Safety.OpenHighRisk > 0 {
 		out = append(out, Insight{"risk", i18n.Tf(l, "حوادث وشيكة عالية الخطورة لم تُغلق: %d. كل منها إنذار مبكر؛ يوصى بإجراء تصحيحي قبل أن تتحول إلى إصابة.", S.Safety.OpenHighRisk)})

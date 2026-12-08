@@ -224,18 +224,11 @@ func (s *seeder) loadReference(ctx context.Context) error {
 	s.sitePins, s.woPins = map[int64]domain.Pin{}, map[int64]domain.Pin{}
 	for _, x := range sites {
 		s.sites = append(s.sites, lookup{x.ID, x.Name})
-		p := domain.PinOf(x.Lat, x.Lng)
-		if p == nil { // the holy sites and Makkah, for the demo maps
-			c, ok := siteCentres[x.Name]
-			if !ok {
-				c = siteCentres["المقر الرئيسي"]
-			}
-			if _, err := s.tx.Exec(ctx, "UPDATE sites SET lat = $2, lng = $3 WHERE id = $1", x.ID, c.Lat, c.Lng); err != nil {
-				return err
-			}
-			p = &c
+		c, ok := siteCentres[x.Name] // where the demo GPS fixes are drawn
+		if !ok {
+			c = siteCentres["حمى المشاعر"]
 		}
-		s.sitePins[x.ID] = *p
+		s.sitePins[x.ID] = c
 	}
 	systems, err := s.q.ListActiveSystems(ctx)
 	if err != nil {
@@ -269,13 +262,13 @@ func (s *seeder) loadReference(ctx context.Context) error {
 	return nil
 }
 
-// siteCentres are approximate centres of the demo sites.
+// siteCentres are approximate centres of the sites, only for drawing demo
+// GPS fixes (sites carry no pins).
 var siteCentres = map[string]domain.Pin{
-	"منى":           {Lat: 21.4133, Lng: 39.8933},
-	"عرفات":         {Lat: 21.3549, Lng: 39.9842},
-	"مزدلفة":        {Lat: 21.3836, Lng: 39.9367},
-	"مكة المكرمة":   {Lat: 21.4225, Lng: 39.8262},
-	"المقر الرئيسي": {Lat: 21.4180, Lng: 39.8500},
+	"منى":         {Lat: 21.4133, Lng: 39.8933},
+	"عرفات":       {Lat: 21.3549, Lng: 39.9842},
+	"مزدلفة":      {Lat: 21.3836, Lng: 39.9367},
+	"حمى المشاعر": {Lat: 21.3990, Lng: 39.9100},
 }
 
 func (s *seeder) createPeople(ctx context.Context) error {
@@ -391,7 +384,7 @@ func (s *seeder) assetCode(group, site string) string {
 			code = c
 		}
 	}
-	siteCode := map[string]string{"منى": "MN", "عرفات": "AR", "مزدلفة": "MZ", "مكة المكرمة": "MK"}[site]
+	siteCode := map[string]string{"منى": "MN", "عرفات": "AR", "مزدلفة": "MZ", "حمى المشاعر": "EX"}[site]
 	if siteCode == "" {
 		siteCode = "HQ"
 	}

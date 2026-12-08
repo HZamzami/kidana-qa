@@ -86,14 +86,14 @@ func WorkOrderTemplate(l i18n.Lang, sites, systems, assetGroups, contractors []s
 		if strict {
 			dv.SetError(excelize.DataValidationErrorStyleStop, i18n.T(l, "قيمة غير صحيحة"), i18n.T(l, "اختر من القائمة"))
 		} else {
-			// sites/systems/asset groups/contractors accept new names (they are created on import)
+			// systems/asset groups/contractors accept new names (they are created on import)
 			dv.SetError(excelize.DataValidationErrorStyleInformation, i18n.T(l, "قيمة جديدة"), i18n.T(l, "سيُضاف الاسم الجديد عند الاستيراد"))
 		}
 		_ = f.AddDataValidation(sh, dv)
 	}
 	// template column ← list column: type, site, system, asset group, contractor, priority
 	addList("B", "A", 2, true)
-	addList("C", "B", len(sites), false)
+	addList("C", "B", len(sites), true) // the four sites only
 	addList("E", "C", len(systems), false)
 	addList("F", "D", len(assetGroups), false)
 	addList("H", "E", len(contractors), false)
@@ -125,7 +125,7 @@ func WorkOrderTemplate(l i18n.Lang, sites, systems, assetGroups, contractors []s
 		i18n.T(l, "2) لا تغيّر عناوين الأعمدة — الاستيراد يعتمد عليها."),
 		i18n.T(l, "3) أعمدة التاريخ خلايا تاريخ حقيقية بصيغة dd/mm/yyyy (مثال 18/11/2026)، ويرفض Excel أي قيمة ليست تاريخاً. تأكد أن التاريخ المعروض يطابق ما تقصده. التاريخ الهجري يُعرض في النظام تلقائياً ولا يُدخل هنا."),
 		i18n.T(l, "4) أوامر العمل الموجودة مسبقاً (بنفس الرقم) تُتجاهل ولا تُعدَّل."),
-		i18n.T(l, "5) المواقع والمنظومات ومجموعات الأصول والمقاولون غير المسجلين يُضافون تلقائياً — راجعهم بعد الاستيراد من الإعدادات."),
+		i18n.T(l, "5) الموقع واحد من: منى، عرفات، مزدلفة، حمى المشاعر. المنظومات ومجموعات الأصول والمقاولون غير المسجلين يُضافون تلقائياً — راجعهم بعد الاستيراد من الإعدادات."),
 		i18n.T(l, "6) الأولوية: عادي أو عالي أو طارئ. إن تُركت فارغة تُعتبر «عادي»."),
 	}
 	for i, l := range lines {

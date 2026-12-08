@@ -320,12 +320,34 @@ func (s *Server) importExcel(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, views.DataPage(out))
 }
 
-// lookupResolver finds or creates sites/systems/asset groups/contractors by name during an import.
+// lookupResolver finds or creates systems/asset groups/contractors by name
+// during an import. Sites are a fixed list (the four places), matched by
+// their Arabic or English name and never created.
 type lookupResolver struct {
 	q       *gen.Queries
 	ctx     context.Context
 	cache   map[string]int64
+	sites   map[string]int64
 	created []string
+}
+
+// site finds an active site by name; ok is false for an unknown one.
+func (lr *lookupResolver) site(name string) (id int64, ok bool, err error) {
+	if lr.sites == nil {
+		rows, err := lr.q.ListActiveSites(lr.ctx)
+		if err != nil {
+			return 0, false, err
+		}
+		lr.sites = map[string]int64{}
+		for _, x := range rows {
+			lr.sites[excel.Norm(x.Name)] = x.ID
+			if x.NameEn != "" {
+				lr.sites[excel.Norm(x.NameEn)] = x.ID
+			}
+		}
+	}
+	id, ok = lr.sites[excel.Norm(name)]
+	return id, ok, nil
 }
 
 func (lr *lookupResolver) id(kind, name string) (int64, error) {
@@ -336,13 +358,6 @@ func (lr *lookupResolver) id(kind, name string) (int64, error) {
 	var id int64
 	var err error
 	switch kind {
-	case "site":
-		var x gen.Site
-		if x, err = lr.q.GetSiteByName(lr.ctx, name); errors.Is(err, pgx.ErrNoRows) {
-			x, err = lr.q.CreateSite(lr.ctx, gen.CreateSiteParams{Name: name, Sort: 100})
-			lr.created = append(lr.created, appctx.T(lr.ctx, "موقع: ")+name)
-		}
-		id = x.ID
 	case "system":
 		var x gen.System
 		if x, err = lr.q.GetSystemByName(lr.ctx, name); errors.Is(err, pgx.ErrNoRows) {
@@ -395,9 +410,14 @@ func (s *Server) importWorkOrders(ctx context.Context, res *excel.Result, out *v
 				out.Warnings = append(out.Warnings, appctx.Tf(ctx, "الصف %d: أمر العمل %s موجود مسبقاً — تم تجاهله", row.Row, row.Ref))
 				continue
 			}
-			siteID, err := lr.id("site", row.Site)
+			siteID, known, err := lr.site(row.Site)
 			if err != nil {
 				return err
+			}
+			if !known {
+				out.Skipped++
+				out.Warnings = append(out.Warnings, appctx.Tf(ctx, "الصف %d: الموقع «%s» غير معروف (المواقع: منى، عرفات، مزدلفة، حمى المشاعر) — تم تجاهله", row.Row, row.Site))
+				continue
 			}
 			systemID, err := lr.id("system", row.System)
 			if err != nil {

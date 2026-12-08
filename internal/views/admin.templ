@@ -11,14 +11,14 @@ import (
 )
 
 templ adminNav(active string) {
-	<nav class="mb-5 -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 border-b border-ink-10" aria-label={ t(ctx, "أقسام الإعدادات") }>
+	<nav class="mb-5 -mx-1 flex gap-1.5 overflow-x-auto px-1 py-1 border-b border-ink-10" aria-label={ t(ctx, "أقسام الإعدادات") }>
 		<a href="/admin" class="whitespace-nowrap rounded-full px-3 py-2 text-sm text-ink-80 hover:bg-ink-5 inline-flex items-center gap-1">{ backArrow(ctx) } { t(ctx, "كل الإعدادات") }</a>
 		for _, it := range []Option{{"/admin/checklists", t(ctx, "قوائم الفحص")}, {"/admin/lookups/sites", t(ctx, "المواقع")}, {"/admin/lookups/systems", t(ctx, "المنظومات")}, {"/admin/lookups/asset-groups", t(ctx, "مجموعات الأصول")}, {"/admin/lookups/contractors", t(ctx, "المقاولون")}, {"/admin/users", t(ctx, "المستخدمون")}, {"/admin/sla", t(ctx, "مدة المعالجة والتقييم")}, {"/admin/audit", t(ctx, "سجل التغييرات")}} {
 			<a
 				href={ templ.URL(it.Value) }
-				class={ "whitespace-nowrap rounded-full px-3 py-2 text-sm min-h-10 inline-flex items-center",
-					templ.KV("bg-gold-10 text-ink font-semibold ring-1 ring-gold", active == it.Value),
-					templ.KV("text-ink-80 hover:bg-ink-5", active != it.Value) }
+				class={ "whitespace-nowrap rounded-full border px-3 py-2 text-sm min-h-10 inline-flex items-center",
+					templ.KV("border-gold bg-gold-10 text-ink font-semibold", active == it.Value),
+					templ.KV("border-transparent text-ink-80 hover:bg-ink-5", active != it.Value) }
 				if active == it.Value {
 					aria-current="page"
 				}
@@ -60,7 +60,6 @@ type LookupRow struct {
 	Active      bool
 	ContactName string
 	Phone       string
-	Lat, Lng    *float64 // sites: map pin
 }
 
 type LookupData struct {
@@ -69,11 +68,10 @@ type LookupData struct {
 	Rows           []LookupRow
 	Errors         map[string]string
 	NewName        string
-	NewLat, NewLng string
 }
 
 func (d LookupData) isContractors() bool { return d.Kind == "contractors" }
-func (d LookupData) isSites() bool       { return d.Kind == "sites" }
+func (d LookupData) isAssetGroups() bool { return d.Kind == "asset-groups" }
 
 templ LookupPage(d LookupData) {
 	@App(t(ctx, d.Title)) {
@@ -99,20 +97,10 @@ templ LookupPage(d LookupData) {
 				</div>
 			}
 			<button type="submit" class="btn btn-primary">{ t(ctx, "إضافة") }</button>
-			if d.isSites() {
-				<details
-					class="basis-full"
-					if d.NewLat != "" || d.Errors["lat"] != "" || d.Errors["lng"] != "" {
-						open
-					}
-				>
-					<summary class="cursor-pointer text-sm text-ink-80">{ t(ctx, "الموقع على الخريطة (اختياري)") }</summary>
-					<div class="mt-2">
-						@LocationPicker(PickerOpts{ID: "site_new", Lat: d.NewLat, Lng: d.NewLng, Errors: d.Errors, Compact: true})
-					</div>
-				</details>
-			}
 		</form>
+		if d.isAssetGroups() {
+			@assetGroupsImport()
+		}
 		<div class="card overflow-hidden">
 			<div class="overflow-x-auto">
 				<table class="table">
@@ -135,22 +123,6 @@ templ LookupPage(d LookupData) {
 											{ t(ctx, "مفعّل") }
 										</label>
 										<button type="submit" class="btn btn-outline">{ t(ctx, "حفظ") }</button>
-										if d.isSites() {
-											<details class="basis-full">
-												<summary class="cursor-pointer text-xs text-ink-80">
-													{ t(ctx, "الموقع على الخريطة") }
-													if p := domain.PinOf(row.Lat, row.Lng); p != nil {
-														{ ": " }
-														@CoordText(*p)
-													} else {
-														{ t(ctx, ": غير محدد") }
-													}
-												</summary>
-												<div class="mt-2 pb-1">
-													@LocationPicker(PickerOpts{ID: "site" + idStr(row.ID), Lat: fmtPtr(row.Lat), Lng: fmtPtr(row.Lng), Compact: true})
-												</div>
-											</details>
-										}
 									</form>
 								</td>
 							</tr>
@@ -161,6 +133,22 @@ templ LookupPage(d LookupData) {
 		</div>
 		<p class="mt-3 text-xs text-ink-60">{ t(ctx, "لا يُحذف أي عنصر مستخدم في أوامر عمل سابقة؛ ألغِ تفعيله ليختفي من النماذج الجديدة.") }</p>
 	}
+}
+
+// assetGroupsImport adds many asset groups at once from an Excel list.
+templ assetGroupsImport() {
+	<details class="card p-4 mb-4">
+		<summary class="cursor-pointer font-medium">{ t(ctx, "إضافة عدة مجموعات من ملف Excel") }</summary>
+		<p class="mt-2 text-sm text-ink-80">{ t(ctx, "اكتب كل مجموعة في صف: الاسم بالعربية في العمود الأول، والاسم بالإنجليزية في الثاني إن وُجد. الأسماء الموجودة مسبقاً لا تتغير.") }</p>
+		<form method="post" action="/admin/lookups/asset-groups/import" enctype="multipart/form-data" class="mt-3 flex flex-wrap items-end gap-3">
+			<div class="flex-1 min-w-56">
+				<label class="label" for="ag_file">{ t(ctx, "ملف Excel (.xlsx)") }</label>
+				<input class="input py-1.5" type="file" id="ag_file" name="file" accept=".xlsx" required/>
+			</div>
+			<button type="submit" class="btn btn-primary">{ t(ctx, "استيراد") }</button>
+			<a class="btn btn-ghost underline" href="/admin/lookups/asset-groups/template.xlsx">{ t(ctx, "تنزيل ملف فارغ للتعبئة") }</a>
+		</form>
+	</details>
 }
 
 // ---------------------------------------------------------------- users
@@ -186,7 +174,7 @@ func roleOptions() []Option {
 
 templ UsersPage(d UsersData) {
 	@App(t(ctx, "المستخدمون")) {
-		@PageHeader(t(ctx, "المستخدمون"), t(ctx, "المدقق يسجّل الفحوصات والملاحظات، والمشاهد يطّلع فقط، والمقاول يرد على ملاحظات أعماله، والمدير يدير الإعدادات."))
+		@PageHeader(t(ctx, "المستخدمون"), t(ctx, "المدقق يسجّل الفحوصات والملاحظات، والمشاهد يطّلع فقط، والمدير يدير الإعدادات."))
 		@adminNav("/admin/users")
 		if d.Info != "" {
 			<div role="status" class="mb-4 rounded-lg border border-gold-50 bg-gold-10 px-4 py-3 text-sm">{ d.Info }</div>

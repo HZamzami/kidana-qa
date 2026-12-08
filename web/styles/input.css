@@ -105,12 +105,6 @@
   .sig-tab[aria-selected="true"] {
     @apply bg-white text-ink font-medium shadow-sm;
   }
-  /* Map pin (Leaflet divIcon) in Kidana gold */
-  .kq-pin span {
-    @apply block size-7 border-[3px] border-white bg-gold shadow;
-    border-radius: 50% 50% 50% 0;
-    transform: rotate(-45deg);
-  }
   .leaflet-container {
     font-family: inherit;
     @apply bg-ink-5;

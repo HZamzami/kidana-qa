@@ -41,12 +41,9 @@ func (d InspectionData) repChoice() string {
 	return domain.RepNow
 }
 
-// gpsMarkers are the inspector's GPS fix and the site's pin, for the map.
+// gpsMarkers is the inspector's GPS fix, for the map.
 func (d InspectionData) gpsMarkers(ctx context.Context) []MapMarker {
 	var ms []MapMarker
-	if p := domain.PinOf(d.WO.SiteLat, d.WO.SiteLng); p != nil {
-		ms = append(ms, MapMarker{Lat: p.Lat, Lng: p.Lng, Label: nm(ctx, d.WO.SiteName, d.WO.SiteNameEn), Kind: "pin"})
-	}
 	if d.I.Lat != nil && d.I.Lng != nil {
 		var acc float32
 		if d.I.Accuracy != nil {
@@ -152,7 +149,7 @@ templ inspectionFlow(d InspectionData) {
 					{ t(ctx, "بند حرج غير مطابق — الفحص غير مطابق مهما كانت النتيجة. أوقف العمل غير الآمن وسجّل ملاحظة.") }
 				</div>
 			</div>
-			<nav class="mt-2 flex gap-1.5 overflow-x-auto pb-1" aria-label={ t(ctx, "البنود") }>
+			<nav class="mt-1 -mx-1 flex gap-1.5 overflow-x-auto p-1" aria-label={ t(ctx, "البنود") }>
 				for i, it := range d.Items {
 					<button
 						type="button"

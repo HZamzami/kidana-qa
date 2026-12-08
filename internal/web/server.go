@@ -214,6 +214,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// admin
 	mux.HandleFunc("GET /admin", admin(s.adminHome))
+	mux.HandleFunc("GET /admin/lookups/asset-groups/template.xlsx", admin(s.assetGroupsTemplate))
+	mux.HandleFunc("POST /admin/lookups/asset-groups/import", admin(s.assetGroupsImport))
 	mux.HandleFunc("GET /admin/lookups/{kind}", admin(s.lookupList))
 	mux.HandleFunc("POST /admin/lookups/{kind}", admin(s.lookupCreate))
 	mux.HandleFunc("POST /admin/lookups/{kind}/{id}", admin(s.lookupUpdate))

@@ -9,11 +9,10 @@ SELECT * FROM sites WHERE active ORDER BY sort, name;
 SELECT * FROM sites WHERE name = $1;
 
 -- name: CreateSite :one
-INSERT INTO sites (name, name_en, sort, lat, lng) VALUES (sqlc.arg(name), sqlc.arg(name_en), sqlc.arg(sort), sqlc.narg(lat), sqlc.narg(lng)) RETURNING *;
+INSERT INTO sites (name, name_en, sort) VALUES (sqlc.arg(name), sqlc.arg(name_en), sqlc.arg(sort)) RETURNING *;
 
 -- name: UpdateSite :one
-UPDATE sites SET name = sqlc.arg(name), name_en = sqlc.arg(name_en), sort = sqlc.arg(sort), active = sqlc.arg(active),
-    lat = sqlc.narg(lat), lng = sqlc.narg(lng)
+UPDATE sites SET name = sqlc.arg(name), name_en = sqlc.arg(name_en), sort = sqlc.arg(sort), active = sqlc.arg(active)
 WHERE id = sqlc.arg(id) RETURNING *;
 
 -- ---------------------------------------------------------------- systems
@@ -42,6 +41,15 @@ SELECT * FROM asset_groups WHERE active ORDER BY sort, name;
 
 -- name: GetAssetGroupByName :one
 SELECT * FROM asset_groups WHERE name = $1;
+
+-- AddAssetGroup is the Excel import: a name already in the list is left as
+-- it is (no row comes back).
+-- name: AddAssetGroup :one
+INSERT INTO asset_groups (name, name_en, sort) VALUES (sqlc.arg(name), sqlc.arg(name_en), sqlc.arg(sort))
+ON CONFLICT (name) DO NOTHING RETURNING id;
+
+-- name: MaxAssetGroupSort :one
+SELECT COALESCE(max(sort), 0)::int FROM asset_groups;
 
 -- name: CreateAssetGroup :one
 INSERT INTO asset_groups (name, name_en, sort) VALUES (sqlc.arg(name), sqlc.arg(name_en), sqlc.arg(sort)) RETURNING *;

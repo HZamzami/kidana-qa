@@ -2,49 +2,29 @@ package web
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 )
 
-// TestLocations: site pins (typed, pasted, validated) and the inspection's
-// GPS stamp, shown on a map with the site's pin for reference. Work orders
-// and assets carry no pins of their own.
+// TestLocations: nobody types coordinates (sites, work orders and assets
+// carry none); the inspection records where the inspector was and shows it
+// on a map with links.
 func TestLocations(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	c := e.login("inspector@test.local")
 	admin := e.login("admin@test.local")
 
-	// Sites: pin on create and update; a bad pin changes nothing.
-	for name, v := range map[string]url.Values{
-		"latitude only":          {"lat": {"21.4"}},
-		"latitude out of range":  {"lat": {"95"}, "lng": {"39"}},
-		"longitude out of range": {"lat": {"21.4"}, "lng": {"200"}},
-		"not a number":           {"lat": {"منى"}, "lng": {"39.8"}},
-	} {
-		v.Set("name", "موقع جديد")
-		if res := e.post(admin, "/admin/lookups/sites", v); res.StatusCode != http.StatusUnprocessableEntity {
-			t.Fatalf("site %s: %d", name, res.StatusCode)
-		}
+	// The four sites, and no map on the site settings page.
+	if _, body := e.get(admin, "/admin/lookups/sites"); strings.Contains(body, `name="lat"`) || !strings.Contains(body, "حمى المشاعر") {
+		t.Fatal("sites: the four places and no pin fields")
 	}
-	// A pasted pair in Arabic digits goes in the first box.
-	if res := e.post(admin, "/admin/lookups/sites", url.Values{"name": {"موقع جديد"}, "lat": {"٢١٫٣٨، ٣٩٫٩٣"}}); res.StatusCode != http.StatusSeeOther {
-		t.Fatalf("site create: %d", res.StatusCode)
+	sites := must(e.q.ListSites(ctx))
+	if len(sites) != 4 {
+		t.Fatalf("want 4 sites, got %d", len(sites))
 	}
-	st := must(e.q.GetSiteByName(ctx, "موقع جديد"))
-	if st.Lat == nil || *st.Lat != 21.38 || *st.Lng != 39.93 {
-		t.Fatalf("site pin = %v, %v", st.Lat, st.Lng)
-	}
-	e.post(admin, "/admin/lookups/sites/"+idStr(st.ID), url.Values{"name": {"موقع جديد"}, "active": {"on"}, "lat": {"21.39"}})
-	if got := must(e.q.GetSiteByName(ctx, "موقع جديد")); *got.Lat != 21.38 {
-		t.Fatal("an invalid update must not change the site")
-	}
-	e.post(admin, "/admin/lookups/sites/"+idStr(st.ID), url.Values{"name": {"موقع جديد"}, "active": {"on"}, "lat": {"21.39"}, "lng": {"39.94"}})
-	if got := must(e.q.GetSiteByName(ctx, "موقع جديد")); *got.Lat != 21.39 {
-		t.Fatal("site pin update not saved")
-	}
+	st := must(e.q.GetSiteByName(ctx, "منى"))
 
 	// The work order form has no map any more.
 	if _, body := e.get(c, "/work-orders/new"); strings.Contains(body, `name="lat"`) {
@@ -66,9 +46,6 @@ func TestLocations(t *testing.T) {
 	_, body := e.get(c, "/inspections/"+idStr(in.ID))
 	if !strings.Contains(body, "21.355500, 39.984200") || !strings.Contains(body, "google.com/maps/search/?api=1&amp;query=21.355500,39.984200") {
 		t.Fatal("the inspection shows the GPS fix with a Google Maps link")
-	}
-	if !strings.Contains(body, "موقع جديد") {
-		t.Fatal("the map marks the site for reference")
 	}
 	if _, page := e.get(c, "/work-orders/"+idStr(wo.ID)+"/print"); !strings.Contains(page, "21.355500, 39.984200") {
 		t.Fatal("the print carries the inspector's location")

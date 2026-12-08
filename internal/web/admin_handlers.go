@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base32"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
@@ -18,6 +19,7 @@ import (
 	"github.com/HZamzami/kidana-quality/internal/db"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 	"github.com/HZamzami/kidana-quality/internal/domain"
+	"github.com/HZamzami/kidana-quality/internal/excel"
 	"github.com/HZamzami/kidana-quality/internal/i18n"
 	"github.com/HZamzami/kidana-quality/internal/views"
 )
@@ -40,7 +42,7 @@ func (s *Server) lookupData(r *http.Request, kind string) (views.LookupData, err
 			return d, err
 		}
 		for _, x := range rows {
-			d.Rows = append(d.Rows, views.LookupRow{ID: x.ID, Name: x.Name, NameEn: x.NameEn, Sort: x.Sort, Active: x.Active, Lat: x.Lat, Lng: x.Lng})
+			d.Rows = append(d.Rows, views.LookupRow{ID: x.ID, Name: x.Name, NameEn: x.NameEn, Sort: x.Sort, Active: x.Active})
 		}
 	case "systems":
 		rows, err := s.q.ListSystems(ctx)
@@ -97,18 +99,13 @@ func (s *Server) lookupCreate(w http.ResponseWriter, r *http.Request) {
 	f.MaxLen("name", 120)
 	f.MaxLen("name_en", 120)
 	sort := int32(f.Int("sort", 0)) //nolint:gosec // small admin-entered number
-	var pin *domain.Pin
-	if kind == "sites" {
-		pin = f.Pin("lat", "lng")
-	}
 	var err error
 	var id int64
 	if f.Valid() {
 		switch kind {
 		case "sites":
 			var x gen.Site
-			lat, lng := pin.Ptrs()
-			x, err = s.q.CreateSite(ctx, gen.CreateSiteParams{Name: name, NameEn: nameEn, Sort: sort, Lat: lat, Lng: lng})
+			x, err = s.q.CreateSite(ctx, gen.CreateSiteParams{Name: name, NameEn: nameEn, Sort: sort})
 			id = x.ID
 		case "systems":
 			var x gen.System
@@ -139,13 +136,83 @@ func (s *Server) lookupCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.Errors, d.NewName = f.Errors, name
-		d.NewLat, d.NewLng = f.Str("lat"), f.Str("lng")
 		s.render(w, r, http.StatusUnprocessableEntity, views.LookupPage(d))
 		return
 	}
 	s.audit(ctx, s.q, kind, id, "created", map[string]any{"name": name})
 	s.flash(ctx, appctx.T(ctx, "تمت الإضافة"), "ok")
 	http.Redirect(w, r, "/admin/lookups/"+kind, http.StatusSeeOther)
+}
+
+// assetGroupsTemplate is the empty name list for the asset group import.
+func (s *Server) assetGroupsTemplate(w http.ResponseWriter, r *http.Request) {
+	book, err := excel.NamesTemplate(appctx.Lang(r.Context()), "مجموعات الأصول")
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.sendWorkbook(w, r, book, "Kidana-Quality-Asset-Groups.xlsx")
+}
+
+// assetGroupsImport adds the asset groups listed in an Excel file: Arabic
+// name in the first column, English name (optional) in the second. Names
+// already in the list are left as they are.
+func (s *Server) assetGroupsImport(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	back := func(msg, tone string) {
+		s.flash(ctx, msg, tone)
+		http.Redirect(w, r, "/admin/lookups/asset-groups", http.StatusSeeOther)
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxImportBytes+1<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		back(appctx.T(ctx, "الملف كبير جداً (الحد 15MB) أو غير صالح."), "warn")
+		return
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	file, hdr, err := r.FormFile("file")
+	if err != nil || !strings.HasSuffix(strings.ToLower(hdr.Filename), ".xlsx") {
+		back(appctx.T(ctx, "اختر ملف Excel بصيغة \u200e.xlsx"), "warn")
+		return
+	}
+	defer func() { _ = file.Close() }()
+	rows, tooLong, err := excel.ParseNames(file, "مجموعة الأصل", "مجموعات الأصول")
+	if err != nil {
+		back(appctx.T(ctx, "تعذّرت قراءة الملف. تأكد أنه ملف Excel صالح."), "warn")
+		return
+	}
+	if len(rows) == 0 {
+		back(appctx.T(ctx, "لم نجد أسماء في الملف. اكتب كل اسم في العمود الأول من الورقة الأولى."), "warn")
+		return
+	}
+	added := 0
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+		q := s.q.WithTx(tx)
+		sort, err := q.MaxAssetGroupSort(ctx)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if _, err := q.AddAssetGroup(ctx, gen.AddAssetGroupParams{Name: row.Name, NameEn: row.NameEn, Sort: sort + int32(added) + 1}); err != nil { //nolint:gosec // bounded by the import cap
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue // already in the list
+				}
+				return err
+			}
+			added++
+		}
+		s.audit(ctx, q, "asset-groups", 0, "imported", map[string]any{"file": hdr.Filename, "added": added, "rows": len(rows)})
+		return nil
+	})
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	lang := appctx.Lang(ctx)
+	msg := appctx.Tf(ctx, "الجديدة: %s. الموجودة مسبقاً: %s.", domain.CountIn(lang, added, domain.NounGroup), domain.CountIn(lang, len(rows)-added, domain.NounGroup))
+	if len(tooLong) > 0 {
+		msg += " " + appctx.Tf(ctx, "تُركت %s لأن الاسم أطول من 120 حرفاً.", domain.CountIn(lang, len(tooLong), domain.NounRow))
+	}
+	back(msg, "ok")
 }
 
 func (s *Server) lookupUpdate(w http.ResponseWriter, r *http.Request) {
@@ -165,22 +232,10 @@ func (s *Server) lookupUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	sort := int32(f.Int("sort", 0)) //nolint:gosec // small admin-entered number
 	active := f.Bool("active")
-	var pin *domain.Pin
-	if kind == "sites" {
-		pin = f.Pin("lat", "lng")
-		if !f.Valid() {
-			for _, msg := range f.Errors {
-				s.flash(ctx, msg, "warn")
-			}
-			http.Redirect(w, r, "/admin/lookups/"+kind, http.StatusSeeOther)
-			return
-		}
-	}
 	var err error
 	switch kind {
 	case "sites":
-		lat, lng := pin.Ptrs()
-		_, err = s.q.UpdateSite(ctx, gen.UpdateSiteParams{ID: id, Name: name, NameEn: nameEn, Sort: sort, Active: active, Lat: lat, Lng: lng})
+		_, err = s.q.UpdateSite(ctx, gen.UpdateSiteParams{ID: id, Name: name, NameEn: nameEn, Sort: sort, Active: active})
 	case "systems":
 		_, err = s.q.UpdateSystem(ctx, gen.UpdateSystemParams{ID: id, Name: name, NameEn: nameEn, Sort: sort, Active: active})
 	case "asset-groups":
@@ -196,9 +251,6 @@ func (s *Server) lookupUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	default:
 		details := map[string]any{"name": name, "active": active}
-		if kind == "sites" {
-			details["lat"], details["lng"] = pinStr(pin, true), pinStr(pin, false)
-		}
 		s.audit(ctx, s.q, kind, id, "updated", details)
 		s.flash(ctx, appctx.T(ctx, "تم الحفظ"), "ok")
 	}
@@ -751,15 +803,4 @@ func (s *Server) checklistScopes(ctx context.Context, d *views.ChecklistFormData
 	}
 	d.Systems, d.AssetGroups = lk.Systems, lk.AssetGroups
 	return nil
-}
-
-// pinStr is one coordinate of an optional pin, for the change history.
-func pinStr(p *domain.Pin, lat bool) string {
-	switch {
-	case p == nil:
-		return ""
-	case lat:
-		return domain.FmtCoord(p.Lat)
-	}
-	return domain.FmtCoord(p.Lng)
 }
