@@ -700,6 +700,78 @@ with sync_playwright() as p:
         octx.close()
     s_offline()
 
+    @step("الفرضيات: seasonal evaluator on the phone, no-show, dashboard, library")
+    def s_drills():
+        import datetime
+        until = (datetime.date.today() + datetime.timedelta(days=30)).isoformat()
+        page.goto(BASE + "/admin/users")
+        page.fill("#f_name", "مقيّم فرضيات تجريبي"); page.fill("#f_email", f"frd{TAG}@kidana.local")
+        page.select_option("#f_role", "drill_evaluator"); page.fill("#f_active_until", until); page.fill("#f_password", "drill-password-1")
+        page.click("main form button:has-text('إضافة مستخدم')"); page.wait_for_load_state("networkidle")
+        fctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, locale="ar-SA", is_mobile=True, has_touch=True)
+        fp = login(fctx, f"frd{TAG}@kidana.local", "drill-password-1", "drill-evaluator")
+        assert fp.url.endswith("/drills/mine"), f"evaluator lands on their فرضيات, got {fp.url}"
+        assert fp.locator("a[href='/work-orders']").count() == 0, "no quality pages in the nav"
+        shot(fp, "drills-mine-phone")
+        assert fp.goto(BASE + "/work-orders").status == 403, "quality pages are closed to the evaluator"
+
+        def new_drill():
+            fp.goto(BASE + "/drills/new")
+            fp.select_option("#f_scenario_id", index=1); fp.select_option("#f_site_id", index=1); fp.select_option("#f_contractor_id", index=1)
+            fp.fill("#f_location", "مخيم 7")
+            fp.click("main form button:has-text('متابعة')"); fp.wait_for_load_state("networkidle")
+            assert "/drills/" in fp.url and "new" not in fp.url, "drill created"
+
+        def stamp(key):  # htmx swaps the clock card; wait for the stamped button to go
+            fp.click(f"#drill-times button[name=stamp][value={key}]")
+            fp.wait_for_selector(f"#drill-times button[name=stamp][value={key}]", state="detached")
+
+        def saved(action, part):  # an htmx autosave: wait for its response
+            with fp.expect_response(lambda res: part in res.url and res.request.method == "POST"):
+                action()
+
+        new_drill()
+        shot(fp, "drill-new-run-phone")
+        stamp("reported")
+        fp.wait_for_selector("#drill-times [x-data=elapsed]")
+        stamp("arrived"); stamp("restored")
+        assert fp.locator("#drill-times .text-green").count() == 3, "three times stamped"
+        crits = fp.locator("article.drill-crit")
+        for i in range(crits.count()):
+            c = crits.nth(i)
+            if i == 0:
+                saved(lambda: c.locator("label.chip-fail").click(), "/results/")
+                saved(lambda: c.locator(".drill-reasons label.chip:has-text('نقص الأدوات والمعدات')").click(), "/results/")
+            else:
+                saved(lambda: c.locator("label.chip-pass").click(), "/results/")
+        assert crits.nth(0).locator(".drill-reasons").is_visible(), "reasons show for «لم يتم»"
+        assert not crits.nth(1).locator(".drill-reasons").is_visible(), "no reasons for «تم»"
+        fp.fill("#f_ticket_no", "880123")
+        saved(lambda: fp.locator("#f_ticket_no").blur(), "/details")
+        fp.set_input_files("#drill-photos-0 input[type=file]", {"name": "fault.png", "mimeType": "image/png", "buffer": png_bytes()})
+        fp.wait_for_selector("#drill-photos-0 img")
+        shot(fp, "drill-filled-phone")
+        fp.click("button:has-text('إرسال الفرضية')"); fp.wait_for_load_state("networkidle")
+        assert fp.locator("text=اجتازت").count() > 0, "one miss out of many passes"
+        shot(fp, "drill-result-phone")
+
+        new_drill()
+        stamp("reported")
+        fp.click("#drill-times button:has-text('المقاول لم يحضر')"); fp.click("#drill-times button:has-text('نعم')")
+        fp.wait_for_load_state("networkidle")
+        assert fp.locator("text=سُجّل أن المقاول لم يحضر.").count() == 1, "no-show recorded"
+        fp.click("button:has-text('إرسال الفرضية')"); fp.wait_for_load_state("networkidle")
+        assert fp.locator("text=لم تجتز").count() > 0, "a no-show fails"
+        shot(fp, "drill-no-show-phone")
+        fctx.close()
+
+        page.goto(BASE + "/drills"); page.wait_for_load_state("networkidle"); shot(page, "drills-dashboard")
+        page.goto(BASE + "/drills/list"); shot(page, "drills-list", full=False)
+        page.goto(BASE + "/drill-scenarios"); shot(page, "drill-scenarios", full=False)
+        page.locator("tbody a").first.click(); page.wait_for_load_state("networkidle"); shot(page, "drill-scenario-edit")
+        page.goto(BASE + "/contractors"); shot(page, "contractors-with-drills", full=False)
+    s_drills()
+
     @step("user menu + logout")
     def s_logout():
         page.goto(BASE + "/")
