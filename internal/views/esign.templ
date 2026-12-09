@@ -181,6 +181,9 @@ templ SignatureCard(s gen.Signature) {
 			</span>
 		</p>
 		<p class="text-xs text-ink-60">{ t(ctx, domain.Label(domain.SignMethodLabels, s.Method)) }</p>
+		if s.Reservations != "" {
+			<p class="mt-2 rounded-md bg-gold-10 p-2 text-sm"><span class="font-medium">{ t(ctx, "تحفظات: ") }</span><span class="whitespace-pre-line">{ s.Reservations }</span></p>
+		}
 		if c := sigCode(s); c != "" {
 			<a href={ u("/verify/%s", c) } class="mt-1 inline-flex items-center gap-1 text-xs underline">
 				{ t(ctx, "رمز التحقق") } <span class="num" dir="ltr">{ c }</span>
@@ -316,6 +319,13 @@ templ VerifyPage(d VerifyData) {
 							}
 							@Fact(t(ctx, "نوع التوقيع")) {
 								{ t(ctx, domain.Label(domain.SignPurposeLabels, c.Sig.Purpose)) }
+							}
+							if c.Sig.Reservations != "" {
+								<div class="sm:col-span-2">
+									@Fact(t(ctx, "تحفظات ممثل المقاول")) {
+										<span class="font-normal whitespace-pre-line">{ c.Sig.Reservations }</span>
+									}
+								</div>
 							}
 							if d.WO != nil {
 								@Fact(t(ctx, "أمر العمل")) {

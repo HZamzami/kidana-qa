@@ -1365,6 +1365,7 @@ type Signature struct {
 	RevokedAt      *time.Time
 	RevokedBy      *int64
 	RevokedReason  string
+	Reservations   string
 }
 
 type Site struct {

@@ -94,7 +94,13 @@ type signPart struct {
 	PNG     []byte
 	Name    string
 	UserID  *int64 // the signed-in signer; nil for a representative signing on the inspector's device
+	// Reservations are تحفظات the contractor's representative writes when
+	// signing (optional, sealed with the signature).
+	Reservations string
 }
+
+// MaxReservations caps the reservations text.
+const MaxReservations = 1000
 
 // readSignature reads the fields "<p>_method", "<p>_data", "<p>_consent"
 // and (for someone without an account here) "<p>_name". signer is the
@@ -106,6 +112,7 @@ func (s *Server) readSignature(ctx context.Context, r *http.Request, p, purpose 
 		sp.Name, sp.UserID = signer.Name, &signer.ID
 	} else {
 		sp.Name = strings.Join(strings.Fields(r.PostFormValue(p+"_name")), " ")
+		sp.Reservations = strings.TrimSpace(r.PostFormValue(p + "_reservations"))
 	}
 	if sp.Method == domain.MethodSaved {
 		if signer != nil && signer.SignatureKey != nil {
@@ -124,6 +131,9 @@ func (s *Server) readSignature(ctx context.Context, r *http.Request, p, purpose 
 	errs := map[string]string{}
 	for k, v := range raw {
 		errs[p+"_"+k] = v
+	}
+	if len([]rune(sp.Reservations)) > MaxReservations {
+		errs[p+"_reservations"] = appctx.Tf(ctx, "النص أطول من المسموح (%d حرفاً)", MaxReservations)
 	}
 	return sp, errs
 }
@@ -193,7 +203,7 @@ func sealSignature(ctx context.Context, q *gen.Queries, store storage.Store, key
 		Method: sp.Method, SignedAt: ev.At.UTC().Truncate(domain.SignedAtPrecision),
 		ImageSHA256: hex.EncodeToString(sum[:]), ConsentVersion: domain.ConsentVersion, ConsentText: ev.Consent,
 		IP: ev.IP, UserAgent: ev.UserAgent, Lat: ev.Lat, Lng: ev.Lng, Accuracy: ev.Accuracy,
-		Countersigns: t.Countersigns, Inspection: t.Inspection, Approval: t.Approval,
+		Countersigns: t.Countersigns, Inspection: t.Inspection, Approval: t.Approval, Reservations: sp.Reservations,
 	}
 	body, hash := env.Canonical()
 	seal := domain.Seal(key, hash)
@@ -212,7 +222,7 @@ func sealSignature(ctx context.Context, q *gen.Queries, store storage.Store, key
 		SignerName: sp.Name, Method: sp.Method, ImageKey: imgKey, ImageSha256: env.ImageSHA256,
 		ConsentVersion: env.ConsentVersion, ConsentText: env.ConsentText, SignedAt: env.SignedAt,
 		Ip: env.IP, UserAgent: env.UserAgent, Lat: ev.Lat, Lng: ev.Lng, Accuracy: ev.Accuracy,
-		Payload: body, ContentHash: hash, Seal: seal, VerifyCode: &code,
+		Payload: body, ContentHash: hash, Seal: seal, VerifyCode: &code, Reservations: sp.Reservations,
 	})
 }
 

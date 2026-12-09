@@ -665,6 +665,10 @@ templ repSignOff(d InspectionData) {
 		@FieldError(d.Sign.Errors, "rep_choice")
 		<div class="mt-3" x-show="isNow">
 			@SignField(SignFieldOpts{Prefix: "sig_rep", Purpose: domain.SignContractorRep, Label: t(ctx, "توقيع ممثل المقاول"), Form: d.Sign})
+			<div class="mt-3">
+				@TextArea("sig_rep_reservations", t(ctx, "تحفظات ممثل المقاول (اختياري)"), d.Sign.v("sig_rep_reservations"), 2, d.Sign.Errors)
+				<p class="mt-1 text-xs text-ink-60">{ t(ctx, "إن كان لدى المقاول ملاحظة على نتيجة الفحص يكتبها هنا قبل التوقيع، وتُحفظ مع توقيعه.") }</p>
+			</div>
 		</div>
 		<div class="mt-3" x-show="isAbsent" x-cloak>
 			@TextArea("rep_absent_reason", t(ctx, "سبب عدم التوقيع"), d.Sign.v("rep_absent_reason"), 2, d.Sign.Errors)

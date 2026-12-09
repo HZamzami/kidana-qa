@@ -204,7 +204,7 @@ func TestESignatures(t *testing.T) {
 	}
 	// Submit; the representative signs now on the inspector's device.
 	repNow := url.Values{"rep_choice": {"now"}, "sig_rep_method": {"typed"}, "sig_rep_data": {sigDataURL()}, "sig_rep_name": {"خالد المقاول"},
-		"sig_rep_consent": {"1"}, "lat": {"21.4133"}, "lng": {"39.8933"}, "accuracy": {"9"}}
+		"sig_rep_reservations": {"القطعة البديلة لم تصل بعد"}, "sig_rep_consent": {"1"}, "lat": {"21.4133"}, "lng": {"39.8933"}, "accuracy": {"9"}}
 	if res := e.post(insp, path+"/submit", signOff(repNow)); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("submit: %d", res.StatusCode)
 	}
@@ -236,6 +236,9 @@ func TestESignatures(t *testing.T) {
 	_ = json.Unmarshal(rsig.Payload, &env)
 	if rsig.SignerName != "خالد المقاول" || rsig.SignerUserID != nil || env.Countersigns != isig.ContentHash || env.Inspection == nil {
 		t.Fatal("the representative's on-site signature names them and countersigns the inspector's")
+	}
+	if rsig.Reservations != "القطعة البديلة لم تصل بعد" || env.Reservations != rsig.Reservations {
+		t.Fatalf("the representative's reservations are stored and sealed: %q / %q", rsig.Reservations, env.Reservations)
 	}
 
 	// Tampering: a changed record shows as modified; edited evidence as invalid.

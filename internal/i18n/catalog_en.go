@@ -1783,4 +1783,11 @@ var en = map[string]string{
 	"اختر النوع: «حادث وشيك (Near Miss)» إن لم يحدث ضرر، أو «حادث مهدر للوقت (LTA)» إن ضاع وقت عمل، بإصابة أو بدونها.":                                                                                                                             "Choose the kind: «Near Miss» if no harm was done, or «Lost-time accident (LTA)» if work time was lost, with or without an injury.",
 	"أضف الشهود واحداً واحداً مع أرقام جوالاتهم، وأي تقرير من جهة خارجية مثل الشرطة أو الدفاع المدني.":                                                                                                                                             "Add the witnesses one by one with their mobile numbers, and any report from an outside body such as the police or civil defence.",
 	"الحادث الوشيك (Near Miss): لم يحدث ضرر لكن كان يمكن أن يحدث. الحادث المهدر للوقت (LTA): حادث ضيّع وقت عمل أو أوقف العمل، سواء أُصيب أحد أم لا؛ وإن أُصيب شخص تُسجَّل بياناته وأيام غيابه المتوقعة. الإبلاغ عن الاثنين يساعد على منع التكرار.": "Near Miss: no harm was done, but it could have been. Lost-time accident (LTA): an accident that cost work time or stopped work, whether or not someone was hurt; if someone was, record their details and expected days off. Reporting both helps stop it happening again.",
+
+	// contractor reservations
+	"تحفظات ممثل المقاول (اختياري)": "Contractor representative's reservations (optional)",
+	"إن كان لدى المقاول ملاحظة على نتيجة الفحص يكتبها هنا قبل التوقيع، وتُحفظ مع توقيعه.": "If the contractor disagrees with anything in the result, they write it here before signing; it is kept with their signature.",
+	"تحفظات: ":              "Reservations: ",
+	"تحفظات ممثل المقاول":   "Contractor representative's reservations",
+	"تحفظات ممثل المقاول: ": "Contractor representative's reservations: ",
 }

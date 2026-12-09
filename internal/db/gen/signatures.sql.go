@@ -12,12 +12,13 @@ import (
 
 const createSignature = `-- name: CreateSignature :one
 INSERT INTO signatures (work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256,
-                        consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code)
+                        consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code,
+                        reservations)
 VALUES ($1, $2, $3, $4, $5,
         $6, $7, $8, $9, $10,
         $11, $12, $13, $14, $15, $16,
-        $17, $18, $19, $20)
-RETURNING id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason
+        $17, $18, $19, $20, $21)
+RETURNING id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason, reservations
 `
 
 type CreateSignatureParams struct {
@@ -41,6 +42,7 @@ type CreateSignatureParams struct {
 	ContentHash    string
 	Seal           string
 	VerifyCode     *string
+	Reservations   string
 }
 
 func (q *Queries) CreateSignature(ctx context.Context, arg CreateSignatureParams) (Signature, error) {
@@ -65,6 +67,7 @@ func (q *Queries) CreateSignature(ctx context.Context, arg CreateSignatureParams
 		arg.ContentHash,
 		arg.Seal,
 		arg.VerifyCode,
+		arg.Reservations,
 	)
 	var i Signature
 	err := row.Scan(
@@ -92,12 +95,13 @@ func (q *Queries) CreateSignature(ctx context.Context, arg CreateSignatureParams
 		&i.RevokedAt,
 		&i.RevokedBy,
 		&i.RevokedReason,
+		&i.Reservations,
 	)
 	return i, err
 }
 
 const getActiveInspectionSignature = `-- name: GetActiveInspectionSignature :one
-SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason FROM signatures WHERE inspection_id = $1 AND purpose = $2 AND revoked_at IS NULL
+SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason, reservations FROM signatures WHERE inspection_id = $1 AND purpose = $2 AND revoked_at IS NULL
 `
 
 type GetActiveInspectionSignatureParams struct {
@@ -133,12 +137,13 @@ func (q *Queries) GetActiveInspectionSignature(ctx context.Context, arg GetActiv
 		&i.RevokedAt,
 		&i.RevokedBy,
 		&i.RevokedReason,
+		&i.Reservations,
 	)
 	return i, err
 }
 
 const getActiveQualityApproval = `-- name: GetActiveQualityApproval :one
-SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason FROM signatures WHERE work_order_id = $1 AND purpose = 'quality_approval' AND revoked_at IS NULL
+SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason, reservations FROM signatures WHERE work_order_id = $1 AND purpose = 'quality_approval' AND revoked_at IS NULL
 `
 
 func (q *Queries) GetActiveQualityApproval(ctx context.Context, workOrderID int64) (Signature, error) {
@@ -169,12 +174,13 @@ func (q *Queries) GetActiveQualityApproval(ctx context.Context, workOrderID int6
 		&i.RevokedAt,
 		&i.RevokedBy,
 		&i.RevokedReason,
+		&i.Reservations,
 	)
 	return i, err
 }
 
 const getSignature = `-- name: GetSignature :one
-SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason FROM signatures WHERE id = $1
+SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason, reservations FROM signatures WHERE id = $1
 `
 
 func (q *Queries) GetSignature(ctx context.Context, id int64) (Signature, error) {
@@ -205,12 +211,13 @@ func (q *Queries) GetSignature(ctx context.Context, id int64) (Signature, error)
 		&i.RevokedAt,
 		&i.RevokedBy,
 		&i.RevokedReason,
+		&i.Reservations,
 	)
 	return i, err
 }
 
 const getSignatureByCode = `-- name: GetSignatureByCode :one
-SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason FROM signatures WHERE verify_code = $1
+SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason, reservations FROM signatures WHERE verify_code = $1
 `
 
 func (q *Queries) GetSignatureByCode(ctx context.Context, verifyCode *string) (Signature, error) {
@@ -241,12 +248,13 @@ func (q *Queries) GetSignatureByCode(ctx context.Context, verifyCode *string) (S
 		&i.RevokedAt,
 		&i.RevokedBy,
 		&i.RevokedReason,
+		&i.Reservations,
 	)
 	return i, err
 }
 
 const listActiveSignaturesForWorkOrders = `-- name: ListActiveSignaturesForWorkOrders :many
-SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason FROM signatures WHERE work_order_id = ANY($1::bigint[]) AND revoked_at IS NULL ORDER BY signed_at
+SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason, reservations FROM signatures WHERE work_order_id = ANY($1::bigint[]) AND revoked_at IS NULL ORDER BY signed_at
 `
 
 func (q *Queries) ListActiveSignaturesForWorkOrders(ctx context.Context, ids []int64) ([]Signature, error) {
@@ -283,6 +291,7 @@ func (q *Queries) ListActiveSignaturesForWorkOrders(ctx context.Context, ids []i
 			&i.RevokedAt,
 			&i.RevokedBy,
 			&i.RevokedReason,
+			&i.Reservations,
 		); err != nil {
 			return nil, err
 		}
@@ -319,7 +328,7 @@ func (q *Queries) ListSignatureKeysByWorkOrder(ctx context.Context, workOrderID 
 }
 
 const listSignaturesByInspection = `-- name: ListSignaturesByInspection :many
-SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason FROM signatures WHERE inspection_id = $1 ORDER BY revoked_at IS NOT NULL, signed_at DESC
+SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason, reservations FROM signatures WHERE inspection_id = $1 ORDER BY revoked_at IS NOT NULL, signed_at DESC
 `
 
 // Active and revoked signatures of one inspection, newest first.
@@ -357,6 +366,7 @@ func (q *Queries) ListSignaturesByInspection(ctx context.Context, inspectionID *
 			&i.RevokedAt,
 			&i.RevokedBy,
 			&i.RevokedReason,
+			&i.Reservations,
 		); err != nil {
 			return nil, err
 		}
@@ -369,7 +379,7 @@ func (q *Queries) ListSignaturesByInspection(ctx context.Context, inspectionID *
 }
 
 const listSignaturesByWorkOrder = `-- name: ListSignaturesByWorkOrder :many
-SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason FROM signatures WHERE work_order_id = $1 ORDER BY signed_at DESC
+SELECT id, work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256, consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code, revoked_at, revoked_by, revoked_reason, reservations FROM signatures WHERE work_order_id = $1 ORDER BY signed_at DESC
 `
 
 // Every signature of one work order (also those of deleted drafts), newest first.
@@ -407,6 +417,7 @@ func (q *Queries) ListSignaturesByWorkOrder(ctx context.Context, workOrderID int
 			&i.RevokedAt,
 			&i.RevokedBy,
 			&i.RevokedReason,
+			&i.Reservations,
 		); err != nil {
 			return nil, err
 		}

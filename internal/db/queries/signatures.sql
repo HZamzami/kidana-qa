@@ -1,10 +1,11 @@
 -- name: CreateSignature :one
 INSERT INTO signatures (work_order_id, inspection_id, purpose, signer_user_id, signer_name, method, image_key, image_sha256,
-                        consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code)
+                        consent_version, consent_text, signed_at, ip, user_agent, lat, lng, accuracy, payload, content_hash, seal, verify_code,
+                        reservations)
 VALUES (sqlc.arg(work_order_id), sqlc.narg(inspection_id), sqlc.arg(purpose), sqlc.narg(signer_user_id), sqlc.arg(signer_name),
         sqlc.arg(method), sqlc.arg(image_key), sqlc.arg(image_sha256), sqlc.arg(consent_version), sqlc.arg(consent_text),
         sqlc.arg(signed_at), sqlc.arg(ip), sqlc.arg(user_agent), sqlc.narg(lat), sqlc.narg(lng), sqlc.narg(accuracy),
-        sqlc.arg(payload), sqlc.arg(content_hash), sqlc.arg(seal), sqlc.narg(verify_code))
+        sqlc.arg(payload), sqlc.arg(content_hash), sqlc.arg(seal), sqlc.narg(verify_code), sqlc.arg(reservations))
 RETURNING *;
 
 -- name: GetSignature :one

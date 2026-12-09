@@ -31,7 +31,7 @@ type submitSign struct {
 // formKeys are the sign-off fields kept when the form is shown again.
 var formKeys = []string{
 	"sig_inspector_method", "sig_inspector_data", "rep_choice", "rep_absent_reason",
-	"sig_rep_method", "sig_rep_data", "sig_rep_name",
+	"sig_rep_method", "sig_rep_data", "sig_rep_name", "sig_rep_reservations",
 }
 
 // readSubmitSignatures reads and checks the sign-off fields.

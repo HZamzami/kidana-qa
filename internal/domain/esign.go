@@ -152,6 +152,7 @@ type Envelope struct {
 	Lng            *float64           `json:"lng,omitempty"`
 	Accuracy       *float32           `json:"accuracy,omitempty"`
 	Countersigns   string             `json:"countersigns,omitempty"` // contractor rep: the inspector's content hash
+	Reservations   string             `json:"reservations,omitempty"` // contractor rep: تحفظات written when signing
 	Inspection     *InspectionPayload `json:"inspection,omitempty"`
 	Approval       *ApprovalPayload   `json:"approval,omitempty"`
 }
