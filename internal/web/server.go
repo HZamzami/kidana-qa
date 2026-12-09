@@ -184,6 +184,19 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /findings/{id}/reopen", edit(s.findingReopen))
 	mux.HandleFunc("POST /findings/{id}/delete", edit(s.findingDelete))
 
+	// محضر إثبات حالة: formal signed records of a violation on a work order
+	mux.HandleFunc("GET /records", s.recordsList)
+	mux.HandleFunc("GET /records/new", edit(s.recordNew))
+	mux.HandleFunc("POST /records/new", edit(s.recordCreate))
+	mux.HandleFunc("GET /records/{id}", s.recordShow)
+	mux.HandleFunc("GET /records/{id}/print", s.recordPrint)
+	mux.HandleFunc("GET /records/{id}/edit", edit(s.recordEdit))
+	mux.HandleFunc("POST /records/{id}", edit(s.recordUpdate))
+	mux.HandleFunc("POST /records/{id}/photos", edit(s.recordPhotoUpload))
+	mux.HandleFunc("POST /records/{id}/photos/{aid}/delete", edit(s.recordPhotoDelete))
+	mux.HandleFunc("POST /records/{id}/sign", edit(s.recordSign))
+	mux.HandleFunc("POST /records/{id}/delete", edit(s.recordDelete))
+
 	// help: a plain-language guide, and the first-visit banner
 	mux.HandleFunc("GET /help", s.helpPage)
 	mux.HandleFunc("POST /help/dismiss", s.helpDismiss)

@@ -98,6 +98,9 @@ func (s *Server) findingEditData(ctx context.Context, f gen.GetFindingRow, v vie
 		return d, err
 	}
 	d.Photos = photos
+	if d.Records, err = s.q.ListRecordsByFinding(ctx, &f.ID); err != nil {
+		return d, err
+	}
 	return d, nil
 }
 

@@ -97,6 +97,7 @@ func run(log *slog.Logger, n int, reset bool) error {
 			// contractors, and a cascade would also empty users and checklists.
 			for _, q := range []string{
 				`DELETE FROM drills`,      // فرضيات (their results and photos go with them)
+				`DELETE FROM incidents`,   // also those without a work order
 				`DELETE FROM work_orders`, // inspections, findings, photos and assignments go with them
 				`DELETE FROM audit_log`,
 				`DELETE FROM users WHERE email LIKE '%@` + demoDomain + `'`,
@@ -126,7 +127,7 @@ func run(log *slog.Logger, n int, reset bool) error {
 		return err
 	}
 	log.Info("seeded dummy data",
-		slog.Int("work_orders", n), slog.Int("inspections", s.inspections), slog.Int("findings", s.findings), slog.Int("incidents", s.incidents),
+		slog.Int("work_orders", n), slog.Int("inspections", s.inspections), slog.Int("findings", s.findings), slog.Int("incidents", s.incidents), slog.Int("records", s.records),
 		slog.Int("signatures", s.signatures),
 		slog.String("inspector_login", "insp1@"+demoDomain), slog.String("drill_evaluator_login", "frd1@"+demoDomain),
 		slog.String("password", demoPassword))
@@ -196,7 +197,7 @@ type seeder struct {
 	woPins    map[int64]domain.Pin // where each job is (for inspection GPS fixes)
 	signFiles []string             // stored images, removed if seeding fails
 
-	inspections, findings, signatures, incidents int
+	inspections, findings, signatures, incidents, records int
 }
 
 func (s *seeder) seed(ctx context.Context, n int) error {
@@ -873,6 +874,12 @@ func (s *seeder) finding(ctx context.Context, woID, inID int64, cr gen.TemplateC
 		return err
 	}
 	s.findings++
+	// Some critical findings are documented with a محضر إثبات حالة.
+	if critical && s.chance(0.35) {
+		if err := s.record(ctx, woID, f, day, by); err != nil {
+			return err
+		}
+	}
 	// Older findings are mostly closed; recent ones are still being worked on.
 	age := int(s.today.Sub(day).Hours() / 24)
 	switch {
@@ -956,4 +963,67 @@ func (s *seeder) assign(ctx context.Context, woID int64, stage gen.InspectionSta
 func (s *seeder) note(ctx context.Context, user int64, kind string, params map[string]string, link string) {
 	b, _ := json.Marshal(params)
 	_ = s.q.CreateNotification(ctx, gen.CreateNotificationParams{UserID: user, Kind: kind, Params: b, Link: link})
+}
+
+var recordReservations = []string{"", "", "العامل كان يستخدم الحزام قبل وصول المدقق بدقائق", "المواد معتمدة من الاستشاري وسنرفق الاعتماد"}
+
+var refusedReasons = []string{"رفض ممثل المقاول التوقيع دون إبداء سبب", "طلب الرجوع إلى مدير المشروع قبل التوقيع"}
+
+// record drafts a محضر from a critical finding; most are signed, a few stay
+// drafts, and sometimes the representative refuses to sign.
+func (s *seeder) record(ctx context.Context, woID int64, f gen.Finding, day time.Time, by int64) error {
+	var siteID int64
+	var conID *int64
+	var location string
+	if err := s.tx.QueryRow(ctx, "SELECT site_id, contractor_id, location FROM work_orders WHERE id = $1", woID).Scan(&siteID, &conID, &location); err != nil {
+		return err
+	}
+	typ := "safety"
+	if s.chance(0.4) {
+		typ = []string{"workmanship", "materials", "no_permit"}[s.rng.IntN(3)]
+	}
+	at := time.Date(day.Year(), day.Month(), day.Day(), 10+s.rng.IntN(5), s.rng.IntN(60), 0, 0, dates.Riyadh)
+	rec, err := s.q.CreateRecord(ctx, gen.CreateRecordParams{
+		WorkOrderID: woID, FindingID: &f.ID, SiteID: siteID, Location: location, ContractorID: conID, OccurredAt: at,
+		ViolationType: typ, Description: f.Description, ActionRequired: f.CorrectiveAction, CreatedBy: &by,
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := s.tx.Exec(ctx, "UPDATE violation_records SET created_at = $2, updated_at = $2 WHERE id = $1", rec.ID, at); err != nil {
+		return err
+	}
+	for i := range s.rng.IntN(3) {
+		if err := s.q.AddRecordWitness(ctx, gen.AddRecordWitnessParams{
+			RecordID: rec.ID, Pos: int32(i + 1), Name: witnessNames[s.rng.IntN(len(witnessNames))], Phone: fmt.Sprintf("05%08d", s.rng.IntN(100000000)), //nolint:gosec // small
+		}); err != nil {
+			return err
+		}
+	}
+	s.records++
+	if s.today.Sub(day) < 48*time.Hour && s.chance(0.5) {
+		return nil // still a draft
+	}
+	isig, err := web.SeedRecordSignature(ctx, s.q, s.store, s.key, woID, rec.ID, domain.SignRecordInspector, domain.MethodDrawn,
+		s.names[by], "", "", &by, signatureImage(s.rng, 6), at.Add(20*time.Minute))
+	if err != nil {
+		return err
+	}
+	s.signFiles = append(s.signFiles, isig.ImageKey)
+	refused := ""
+	if s.chance(0.2) {
+		refused = refusedReasons[s.rng.IntN(len(refusedReasons))]
+	} else {
+		rsig, err := web.SeedRecordSignature(ctx, s.q, s.store, s.key, woID, rec.ID, domain.SignRecordRep, domain.MethodDrawn,
+			repNames[s.rng.IntN(len(repNames))], recordReservations[s.rng.IntN(len(recordReservations))], isig.ContentHash, nil, signatureImage(s.rng, 5), at.Add(23*time.Minute))
+		if err != nil {
+			return err
+		}
+		s.signFiles = append(s.signFiles, rsig.ImageKey)
+	}
+	if err := s.q.SignRecord(ctx, gen.SignRecordParams{ID: rec.ID, RepRefusedReason: refused}); err != nil {
+		return err
+	}
+	_, err = s.tx.Exec(ctx, "UPDATE violation_records SET signed_at = $2 WHERE id = $1", rec.ID, at.Add(25*time.Minute))
+	return err
 }

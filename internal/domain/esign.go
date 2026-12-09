@@ -30,6 +30,8 @@ const (
 	SignInspector       = "inspector"
 	SignContractorRep   = "contractor_rep"
 	SignQualityApproval = "quality_approval"
+	SignRecordInspector = "record_inspector" // محضر إثبات حالة
+	SignRecordRep       = "record_rep"
 )
 
 // Signature methods: how the signature image was made.
@@ -61,6 +63,10 @@ func ConsentText(lang i18n.Lang, purpose string) string {
 	switch purpose {
 	case SignContractorRep:
 		return i18n.T(lang, "أقرّ بأنني اطلعت على نتيجة هذا الفحص وما سُجّل فيه من ملاحظات، وأن هذا توقيعي الإلكتروني ويعادل توقيعي الخطي وفق نظام التعاملات الإلكترونية.")
+	case SignRecordInspector:
+		return i18n.T(lang, "أقرّ بأن ما ورد في هذا المحضر شاهدته وصحيح، وأن هذا توقيعي الإلكتروني ويعادل توقيعي الخطي وفق نظام التعاملات الإلكترونية.")
+	case SignRecordRep:
+		return i18n.T(lang, "أقرّ بأنني اطلعت على هذا المحضر وما ورد فيه، وأن توقيعي لا يمنعني من إبداء تحفظاتي المكتوبة أعلاه، وأن هذا توقيعي الإلكتروني ويعادل توقيعي الخطي وفق نظام التعاملات الإلكترونية.")
 	case SignQualityApproval:
 		return i18n.T(lang, "أعتمد أمر العمل هذا بعد التحقق من نتيجة فحص ما بعد التنفيذ وإغلاق جميع ملاحظاته، وأقرّ بأن هذا توقيعي الإلكتروني ويعادل توقيعي الخطي وفق نظام التعاملات الإلكترونية.")
 	default:
@@ -155,6 +161,7 @@ type Envelope struct {
 	Reservations   string             `json:"reservations,omitempty"` // contractor rep: تحفظات written when signing
 	Inspection     *InspectionPayload `json:"inspection,omitempty"`
 	Approval       *ApprovalPayload   `json:"approval,omitempty"`
+	Record         *RecordPayload     `json:"record,omitempty"`
 }
 
 // SignedAtPrecision is how precisely the database stores time; the signing
@@ -172,6 +179,13 @@ func (e Envelope) Canonical() (body []byte, hash string) {
 		p.Findings = append([]SealedFinding(nil), p.Findings...)
 		p.Normalize()
 		e.Inspection = &p
+	}
+	if e.Record != nil {
+		p := *e.Record
+		p.Witnesses = append([]string(nil), p.Witnesses...)
+		p.Photos = append([]string(nil), p.Photos...)
+		p.Normalize()
+		e.Record = &p
 	}
 	if e.Approval != nil {
 		p := *e.Approval

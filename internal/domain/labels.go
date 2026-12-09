@@ -115,6 +115,27 @@ var SignPurposeLabels = map[string]string{
 	"inspector":        "توقيع المدقق",
 	"contractor_rep":   "توقيع ممثل المقاول",
 	"quality_approval": "اعتماد إدارة الجودة",
+	"record_inspector": "توقيع المدقق على المحضر",
+	"record_rep":       "توقيع ممثل المقاول على المحضر",
+}
+
+// ViolationTypeOrder: the kind of violation a محضر إثبات حالة records.
+var ViolationTypeOrder = []string{"safety", "no_permit", "workmanship", "materials", "damage", "environment", "absence", "other"}
+
+var ViolationTypeLabels = map[string]string{
+	"safety":      "مخالفة سلامة",
+	"no_permit":   "العمل بدون تصريح",
+	"workmanship": "سوء تنفيذ",
+	"materials":   "مواد غير مطابقة أو غير معتمدة",
+	"damage":      "إتلاف ممتلكات",
+	"environment": "مخالفة بيئية أو نظافة",
+	"absence":     "عدم حضور أو ترك الموقع",
+	"other":       "أخرى",
+}
+
+var RecordStatusLabels = map[string]string{
+	"draft":  "مسودة",
+	"signed": "موقّع",
 }
 
 // SignMethodLabels name how a signature was made.

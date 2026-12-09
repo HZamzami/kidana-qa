@@ -1035,29 +1035,30 @@ type AssetGroup struct {
 }
 
 type Attachment struct {
-	ID               int64
-	InspectionID     *int64
-	CriterionID      *int64
-	FindingID        *int64
-	StorageKey       string
-	Filename         string
-	ContentType      string
-	SizeBytes        int64
-	UploadedBy       *int64
-	CreatedAt        time.Time
-	Purpose          string
-	Kind             string
-	SignerName       string
-	SignerRole       string
-	Lat              *float64
-	Lng              *float64
-	Accuracy         *float32
-	CapturedAt       *time.Time
-	AnnotatedOf      *int64
-	IncidentID       *int64
-	DrillID          *int64
-	DrillPos         *int32
-	ExternalReportID *int64
+	ID                int64
+	InspectionID      *int64
+	CriterionID       *int64
+	FindingID         *int64
+	StorageKey        string
+	Filename          string
+	ContentType       string
+	SizeBytes         int64
+	UploadedBy        *int64
+	CreatedAt         time.Time
+	Purpose           string
+	Kind              string
+	SignerName        string
+	SignerRole        string
+	Lat               *float64
+	Lng               *float64
+	Accuracy          *float32
+	CapturedAt        *time.Time
+	AnnotatedOf       *int64
+	IncidentID        *int64
+	DrillID           *int64
+	DrillPos          *int32
+	ExternalReportID  *int64
+	ViolationRecordID *int64
 }
 
 type AuditLog struct {
@@ -1341,31 +1342,32 @@ type Setting struct {
 }
 
 type Signature struct {
-	ID             int64
-	WorkOrderID    int64
-	InspectionID   *int64
-	Purpose        string
-	SignerUserID   *int64
-	SignerName     string
-	Method         string
-	ImageKey       string
-	ImageSha256    string
-	ConsentVersion string
-	ConsentText    string
-	SignedAt       time.Time
-	Ip             string
-	UserAgent      string
-	Lat            *float64
-	Lng            *float64
-	Accuracy       *float32
-	Payload        []byte
-	ContentHash    string
-	Seal           string
-	VerifyCode     *string
-	RevokedAt      *time.Time
-	RevokedBy      *int64
-	RevokedReason  string
-	Reservations   string
+	ID                int64
+	WorkOrderID       int64
+	InspectionID      *int64
+	Purpose           string
+	SignerUserID      *int64
+	SignerName        string
+	Method            string
+	ImageKey          string
+	ImageSha256       string
+	ConsentVersion    string
+	ConsentText       string
+	SignedAt          time.Time
+	Ip                string
+	UserAgent         string
+	Lat               *float64
+	Lng               *float64
+	Accuracy          *float32
+	Payload           []byte
+	ContentHash       string
+	Seal              string
+	VerifyCode        *string
+	RevokedAt         *time.Time
+	RevokedBy         *int64
+	RevokedReason     string
+	Reservations      string
+	ViolationRecordID *int64
 }
 
 type Site struct {
@@ -1422,6 +1424,35 @@ type User struct {
 	SignatureUpdatedAt *time.Time
 	OnboardedAt        *time.Time
 	ActiveUntil        *time.Time
+}
+
+type ViolationRecord struct {
+	ID                 int64
+	Ref                string
+	WorkOrderID        int64
+	FindingID          *int64
+	SiteID             int64
+	Location           string
+	ContractorID       *int64
+	OccurredAt         time.Time
+	ViolationType      string
+	ViolationTypeOther string
+	Description        string
+	ActionRequired     string
+	Status             string
+	RepRefusedReason   string
+	SignedAt           *time.Time
+	CreatedBy          *int64
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
+type ViolationRecordWitness struct {
+	ID       int64
+	RecordID int64
+	Pos      int32
+	Name     string
+	Phone    string
 }
 
 type WorkOrder struct {

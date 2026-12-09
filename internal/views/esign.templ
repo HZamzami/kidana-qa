@@ -332,6 +332,15 @@ templ VerifyPage(d VerifyData) {
 									<a class="underline num" href={ u("/work-orders/%d", d.WO.ID) }>{ d.WO.Ref }</a>
 								}
 							}
+							if c.Env.Record != nil {
+								@Fact(t(ctx, "المحضر")) {
+									if c.Sig.ViolationRecordID != nil {
+										<a class="underline num" href={ u("/records/%d", *c.Sig.ViolationRecordID) }>{ c.Env.Record.Ref }</a>
+									} else {
+										<span class="num">{ c.Env.Record.Ref }</span>
+									}
+								}
+							}
 							if c.Env.Inspection != nil {
 								@Fact(t(ctx, "الفحص")) {
 									if c.Sig.InspectionID != nil {

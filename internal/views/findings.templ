@@ -34,6 +34,7 @@ templ FindingsPage(d FindingsListData) {
 	@App(t(ctx, "الملاحظات")) {
 		@PageHeader(t(ctx, "الملاحظات والإجراءات التصحيحية"), t(ctx, "متابعة عدم المطابقة حتى الإغلاق. لا يُعتمد أمر العمل وفيه ملاحظة مفتوحة.")) {
 			<a href="/findings" class="btn btn-ghost">{ t(ctx, "إعادة ضبط الفلاتر") }</a>
+			<a href="/records" class="btn btn-outline">{ t(ctx, "محاضر إثبات الحالة") }</a>
 		}
 		@QuickTabs("/findings", d.Query, findingTabs)
 		<form
@@ -166,8 +167,9 @@ type FindingFormValues struct {
 type FindingEditData struct {
 	F      gen.GetFindingRow
 	V      FindingFormValues
-	Photos []gen.Attachment
-	Errors map[string]string
+	Photos  []gen.Attachment
+	Records []gen.ViolationRecord // محاضر إثبات حالة made from this finding
+	Errors  map[string]string
 }
 
 func rootCauseOptions() []Option {
@@ -228,6 +230,7 @@ templ FindingEdit(d FindingEditData) {
 				@findingPhotos(d)
 			</section>
 			<aside class="space-y-5">
+				@findingRecords(d)
 				if domain.FindingAllowed(string(d.F.Status), domain.FindingClose, appctx.CanEdit(ctx)) {
 					@closeForm(d)
 				}
@@ -371,4 +374,28 @@ templ closeForm(d FindingEditData) {
 			</form>
 		</div>
 	</section>
+}
+
+// findingRecords offers a محضر إثبات حالة: the main next step on an open
+// critical finding, a quiet link otherwise.
+templ findingRecords(d FindingEditData) {
+	if len(d.Records) > 0 || (appctx.CanEdit(ctx) && d.F.Status != gen.FindingStatusClosed) {
+		<div class={ "card p-5", templ.KV("border-s-4 border-s-fail", d.F.Severity == gen.FindingSeverityCritical && len(d.Records) == 0) }>
+			<h2 class="font-semibold">{ t(ctx, "محضر إثبات حالة") }</h2>
+			for _, r := range d.Records {
+				<a href={ u("/records/%d", r.ID) } class="mt-2 flex items-center gap-2 rounded-lg border border-ink-10 p-2.5 text-sm hover:bg-gold-10">
+					<span class="num font-medium">{ r.Ref }</span>
+					@RecordStatusPill(r.Status)
+				</a>
+			}
+			if appctx.CanEdit(ctx) && d.F.Status != gen.FindingStatusClosed {
+				if d.F.Severity == gen.FindingSeverityCritical && len(d.Records) == 0 {
+					<p class="mt-1 text-sm text-ink-80">{ t(ctx, "ملاحظة جسيمة: وثّقها بمحضر رسمي يوقّعه ممثل المقاول.") }</p>
+					<a href={ templ.URL(path("/records/new?finding=%d", d.F.ID)) } class="btn btn-gold w-full mt-3">{ t(ctx, "تحرير محضر إثبات حالة") }</a>
+				} else {
+					<a href={ templ.URL(path("/records/new?finding=%d", d.F.ID)) } class="btn btn-outline w-full mt-3">{ t(ctx, "تحرير محضر إثبات حالة") }</a>
+				}
+			}
+		</div>
+	}
 }

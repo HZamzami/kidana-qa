@@ -269,11 +269,17 @@ func (s *Server) renderWorkOrderShow(w http.ResponseWriter, r *http.Request, id 
 		s.serverError(w, r, err)
 		return
 	}
+	recs, err := s.q.ListRecordsByWorkOrder(ctx, id)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	if sign.Values == nil {
 		sign.Values = map[string]string{}
 	}
 	d := views.WOShowData{
-		WO: wo, Inspections: ins, Findings: fs, Assignments: as, Today: time.Now().Format(time.DateOnly),
+		Records: recs,
+		WO:      wo, Inspections: ins, Findings: fs, Assignments: as, Today: time.Now().Format(time.DateOnly),
 		Signatures: sigs, Sign: sign, Incidents: incs,
 	}
 	if appctx.IsAdmin(ctx) && wo.Status == gen.WoStatusAccepted {

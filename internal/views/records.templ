@@ -1,0 +1,594 @@
+package views
+
+import (
+	"context"
+	"net/url"
+	"time"
+
+	"github.com/HZamzami/kidana-quality/internal/appctx"
+	"github.com/HZamzami/kidana-quality/internal/dates"
+	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
+)
+
+// محضر إثبات حالة: a formal, signed record of a serious violation.
+
+type RecordsListData struct {
+	Rows        []gen.ListRecordsRow
+	Query       url.Values
+	Sites       []Option
+	Contractors []Option
+}
+
+type RecordFormValues struct {
+	OccurredAt, Location, ViolationType, ViolationOther, Description, ActionRequired string
+	Witnesses                                                                        []domain.Person
+}
+
+type RecordFormData struct {
+	ID      int64 // 0 for a new record
+	WO      gen.GetWorkOrderRow
+	Finding *gen.GetFindingRow
+	V       RecordFormValues
+	Errors  map[string]string
+}
+
+func (d RecordFormData) isNew() bool { return d.ID == 0 }
+
+type RecordShowData struct {
+	R           gen.GetRecordRow
+	Witnesses   []gen.ViolationRecordWitness
+	Photos      []gen.Attachment
+	Signatures  []gen.Signature
+	HasSavedSig bool
+	Sign        SignForm
+	Errors      map[string]string
+}
+
+func (d RecordShowData) draft() bool { return domain.RecordEditable(d.R.Status) }
+
+func (d RecordShowData) sig(purpose string) *gen.Signature {
+	for i := range d.Signatures {
+		if d.Signatures[i].Purpose == purpose {
+			return &d.Signatures[i]
+		}
+	}
+	return nil
+}
+
+func (d RecordShowData) repChoice() string {
+	if c := d.Sign.v("rep_choice"); c != "" {
+		return c
+	}
+	return domain.RecordRepNow
+}
+
+func (d RecordShowData) people() []domain.Person {
+	out := make([]domain.Person, len(d.Witnesses))
+	for i, w := range d.Witnesses {
+		out[i] = domain.Person{Name: w.Name, Phone: w.Phone}
+	}
+	return out
+}
+
+type RecordPrintData struct {
+	RecordShowData
+	Printed    time.Time
+	PrintedBy  string
+	VerifyCode string
+	VerifyQR   string
+}
+
+func recordType(ctx context.Context, typ, other string) string {
+	return domain.WithOther(t(ctx, domain.Label(domain.ViolationTypeLabels, typ)), typ, other)
+}
+
+templ RecordStatusPill(status string) {
+	if status == domain.RecordSigned {
+		<span class="pill bg-pass-10 text-pass">{ t(ctx, domain.Label(domain.RecordStatusLabels, status)) }</span>
+	} else {
+		<span class="pill bg-gold-10 text-ink">{ t(ctx, domain.Label(domain.RecordStatusLabels, status)) }</span>
+	}
+}
+
+// ---------------------------------------------------------------- list
+
+templ RecordsPage(d RecordsListData) {
+	@App(t(ctx, "محاضر إثبات الحالة")) {
+		@PageHeader(t(ctx, "محاضر إثبات الحالة"), t(ctx, "محضر رسمي موقّع يثبت مخالفة جسيمة على أمر عمل. يُحرَّر من الملاحظة أو من صفحة أمر العمل.")) {
+			<a href="/records" class="btn btn-ghost">{ t(ctx, "إعادة ضبط الفلاتر") }</a>
+		}
+		<form
+			class="card p-3 mb-4 grid grid-cols-2 md:grid-cols-5 items-end gap-3"
+			method="get"
+			action="/records"
+			hx-get="/records"
+			hx-trigger="change, input from:#flt_rq delay:350ms"
+			hx-target="#records-results"
+			hx-select="#records-results"
+			hx-swap="outerHTML"
+			hx-push-url="true"
+		>
+			<div class="col-span-2 min-w-0">
+				<label class="label" for="flt_rq">{ t(ctx, "بحث") }</label>
+				<input class="input h-9" type="search" id="flt_rq" name="q" value={ d.Query.Get("q") } placeholder={ t(ctx, "رقم المحضر، رقم أمر العمل، الوصف…") }/>
+			</div>
+			@FilterSelect("status", t(ctx, "الحالة"), d.Query.Get("status"), labelOptions([]string{domain.RecordDraft, domain.RecordSigned}, domain.RecordStatusLabels))
+			@FilterSelect("site", t(ctx, "الموقع"), d.Query.Get("site"), d.Sites)
+			@FilterSelect("contractor", t(ctx, "المقاول"), d.Query.Get("contractor"), d.Contractors)
+			<noscript><button class="btn btn-primary">{ t(ctx, "تطبيق") }</button></noscript>
+		</form>
+		<div id="records-results" class="card overflow-hidden">
+			if len(d.Rows) == 0 {
+				@EmptyState(t(ctx, "لا توجد محاضر ضمن هذا العرض"), t(ctx, "حرّر محضراً من صفحة الملاحظة الجسيمة أو من صفحة أمر العمل."))
+			} else {
+				<div class="px-3 py-2.5 border-b border-ink-10 text-xs text-ink-80">{ count(ctx, len(d.Rows), domain.NounRecord) }</div>
+				<div class="overflow-x-auto">
+					<table class="table">
+						<thead>
+							<tr>
+								<th>{ t(ctx, "المحضر") }</th>
+								<th>{ t(ctx, "نوع المخالفة") }</th>
+								<th>{ t(ctx, "وقت المخالفة") }</th>
+								<th>{ t(ctx, "أمر العمل") }</th>
+								<th>{ t(ctx, "الموقع") }</th>
+								<th>{ t(ctx, "المقاول") }</th>
+								<th>{ t(ctx, "الحالة") }</th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, r := range d.Rows {
+								<tr>
+									<td><a class="num font-medium underline decoration-gold-50 underline-offset-4 hover:decoration-gold" href={ u("/records/%d", r.ID) }>{ r.Ref }</a></td>
+									<td>{ recordType(ctx, r.ViolationType, r.ViolationTypeOther) }</td>
+									<td class="num whitespace-nowrap">{ dateTime(r.OccurredAt) }</td>
+									<td><a class="num underline decoration-gold-50 underline-offset-4" href={ u("/work-orders/%d", r.WorkOrderID) }>{ r.WoRef }</a></td>
+									<td>{ nm(ctx, r.SiteName, r.SiteNameEn) }</td>
+									<td>{ orDash(nm(ctx, r.ContractorName, r.ContractorNameEn)) }</td>
+									<td>
+										@RecordStatusPill(r.Status)
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	}
+}
+
+// ---------------------------------------------------------------- form
+
+templ RecordForm(d RecordFormData) {
+	@App(tern(d.isNew(), t(ctx, "تحرير محضر إثبات حالة"), t(ctx, "تعديل المحضر"))) {
+		<div class="mb-4 text-sm">
+			<a href="/records" class="text-ink-80 hover:text-ink">{ t(ctx, "محاضر إثبات الحالة") }</a>
+			<span class="text-ink-30 mx-1">/</span>
+			<a href={ u("/work-orders/%d", d.WO.ID) } class="text-ink-80 hover:text-ink num">{ d.WO.Ref }</a>
+		</div>
+		<div class="mx-auto max-w-3xl">
+			<h1 class="text-xl font-semibold">{ tern(d.isNew(), t(ctx, "تحرير محضر إثبات حالة"), t(ctx, "تعديل المحضر")) }</h1>
+			<p class="mt-1 mb-4 text-sm text-ink-80">{ t(ctx, "يثبت المحضر ما شاهدته من مخالفة، بالوقت والمكان والصور والشهود، ثم يوقّعه المدقق وممثل المقاول. بعد التوقيع لا يمكن تعديله.") }</p>
+			<form
+				method="post"
+				if d.isNew() {
+					action="/records/new"
+					enctype="multipart/form-data"
+				} else {
+					action={ u("/records/%d", d.ID) }
+				}
+				class="space-y-4"
+				novalidate
+			>
+				if d.isNew() {
+					<input type="hidden" name="work_order_id" value={ idStr(d.WO.ID) }/>
+					if d.Finding != nil {
+						<input type="hidden" name="finding_id" value={ idStr(d.Finding.ID) }/>
+					}
+				}
+				<div class="card p-4 text-sm grid gap-3 grid-cols-2 sm:grid-cols-4">
+					@Fact(t(ctx, "أمر العمل")) {
+						<span class="num">{ d.WO.Ref }</span>
+					}
+					@Fact(t(ctx, "الموقع")) {
+						{ nm(ctx, d.WO.SiteName, d.WO.SiteNameEn) }
+					}
+					@Fact(t(ctx, "المقاول")) {
+						{ orDash(nm(ctx, d.WO.ContractorName, d.WO.ContractorNameEn)) }
+					}
+					@Fact(t(ctx, "الملاحظة")) {
+						if d.Finding != nil {
+							<a class="underline" href={ u("/findings/%d/edit", d.Finding.ID) }>{ t(ctx, "ملاحظة #") }{ idStr(d.Finding.ID) }</a>
+						} else {
+							{ "—" }
+						}
+					}
+				</div>
+				@incidentSection("1", t(ctx, "متى وأين؟"), "") {
+					<div class="grid gap-3 sm:grid-cols-2">
+						@TextField("occurred_at", t(ctx, "وقت المخالفة"), d.V.OccurredAt, true, d.Errors, templ.Attributes{"type": "datetime-local"})
+						@TextField("location", t(ctx, "المكان بالتحديد"), d.V.Location, false, d.Errors, templ.Attributes{"maxlength": "200"})
+					</div>
+				}
+				@incidentSection("2", t(ctx, "ما المخالفة؟"), t(ctx, "صف ما شاهدته بدقة وبدون رأي: ماذا، ومن، وكيف.")) {
+					<div x-data="otherToggle" x-on:change="sync" class="space-y-3">
+						@chipGroup("violation_type", t(ctx, "نوع المخالفة"), labelOptions(domain.ViolationTypeOrder, domain.ViolationTypeLabels), d.V.ViolationType, true, d.Errors, "grid-cols-2 sm:grid-cols-4", nil)
+						@OtherInput("violation_type_other", t(ctx, "ما المخالفة الأخرى؟"), d.V.ViolationOther, d.V.ViolationType == domain.OtherKey, d.Errors)
+					</div>
+					@TextArea("description", t(ctx, "وصف المخالفة"), d.V.Description, 4, d.Errors)
+					@TextArea("action_required", t(ctx, "الإجراء المطلوب من المقاول (اختياري)"), d.V.ActionRequired, 2, d.Errors)
+				}
+				@incidentSection("3", t(ctx, "الإثبات"), t(ctx, "الصور والشهود يقوّون المحضر.")) {
+					if d.isNew() {
+						<div>
+							<label class="label" for="rec_photos">{ t(ctx, "صور المخالفة (اختياري)") }</label>
+							<input class="input py-1.5" type="file" id="rec_photos" name="photos" accept="image/*" multiple capture="environment"/>
+							<p class="mt-1 text-xs text-ink-60">{ t(ctx, "حتى 8 صور. يمكن إضافة المزيد من صفحة المحضر قبل التوقيع.") }</p>
+						</div>
+					}
+					@PeopleRows("witness", t(ctx, "الشهود (اختياري)"), t(ctx, "إضافة شاهد"), d.V.Witnesses, d.Errors)
+				}
+				<div class="grid gap-2 sm:grid-cols-[1fr_auto] pt-1">
+					<button type="submit" class="btn btn-gold btn-lg">{ tern(d.isNew(), t(ctx, "حفظ المحضر"), t(ctx, "حفظ التعديلات")) }</button>
+					if d.isNew() {
+						<a href={ u("/work-orders/%d", d.WO.ID) } class="btn btn-ghost btn-lg">{ t(ctx, "إلغاء") }</a>
+					} else {
+						<a href={ u("/records/%d", d.ID) } class="btn btn-ghost btn-lg">{ t(ctx, "إلغاء") }</a>
+					}
+				</div>
+			</form>
+		</div>
+	}
+}
+
+// ---------------------------------------------------------------- show
+
+templ RecordShow(d RecordShowData) {
+	@App(t(ctx, "محضر ") + d.R.Ref) {
+		<div class="mb-4 text-sm">
+			<a href="/records" class="text-ink-80 hover:text-ink">{ t(ctx, "محاضر إثبات الحالة") }</a>
+			<span class="text-ink-30 mx-1">/</span>
+			<a href={ u("/work-orders/%d", d.R.WorkOrderID) } class="text-ink-80 hover:text-ink num">{ d.R.WoRef }</a>
+		</div>
+		<div class="grid gap-5 lg:grid-cols-3">
+			<section class="lg:col-span-2 space-y-5">
+				<div class="card p-5">
+					<div class="flex flex-wrap items-center gap-2 mb-4">
+						<h1 class="text-lg font-semibold">{ t(ctx, "محضر إثبات حالة") } <span class="num">{ d.R.Ref }</span></h1>
+						@RecordStatusPill(d.R.Status)
+						<div class="ms-auto flex flex-wrap gap-2">
+							<a href={ u("/records/%d/print", d.R.ID) } class="btn btn-outline">{ t(ctx, "طباعة") }</a>
+							if d.draft() && appctx.CanEdit(ctx) {
+								<a href={ u("/records/%d/edit", d.R.ID) } class="btn btn-outline">{ t(ctx, "تعديل") }</a>
+							}
+						</div>
+					</div>
+					@recordFacts(d)
+				</div>
+				@recordPhotos(d)
+				if !d.draft() {
+					<div class="card p-5">
+						<h2 class="font-semibold mb-3">{ t(ctx, "التوقيعات") }</h2>
+						@SignaturesSection(d.Signatures)
+						if d.R.RepRefusedReason != "" {
+							<p class="mt-3 rounded-md bg-fail-10 p-3 text-sm text-fail"><span class="font-medium">{ t(ctx, "لم يوقّع ممثل المقاول: ") }</span>{ d.R.RepRefusedReason }</p>
+						}
+					</div>
+				}
+			</section>
+			<aside class="space-y-5">
+				if d.draft() && appctx.CanEdit(ctx) {
+					@recordSignCard(d)
+					<div class="card p-5">
+						@ConfirmPost(u("/records/%d/delete", d.R.ID), t(ctx, "حذف المسودة"), t(ctx, "حذف مسودة المحضر نهائياً؟"), "btn btn-ghost w-full text-fail")
+					</div>
+				} else if !d.draft() {
+					<div class="card p-5 text-sm">
+						<p class="font-medium">{ t(ctx, "المحضر موقّع ومختوم") }</p>
+						if d.R.SignedAt != nil {
+							<p class="mt-1 text-ink-80"><span class="num">{ dateTime(*d.R.SignedAt) }</span></p>
+						}
+						<p class="mt-2 text-ink-80">{ t(ctx, "لا يمكن تعديله. أي تغيير في محتواه يظهر عند التحقق من التوقيع.") }</p>
+					</div>
+				}
+			</aside>
+		</div>
+	}
+}
+
+templ recordFacts(d RecordShowData) {
+	<dl class="grid gap-4 grid-cols-2 md:grid-cols-3 text-sm">
+		@Fact(t(ctx, "وقت المخالفة")) {
+			<span class="num">{ dateTime(d.R.OccurredAt) }</span>
+		}
+		@Fact(t(ctx, "الموقع")) {
+			{ nm(ctx, d.R.SiteName, d.R.SiteNameEn) }
+			if d.R.Location != "" {
+				<span class="block text-ink-80 font-normal">{ d.R.Location }</span>
+			}
+		}
+		@Fact(t(ctx, "المقاول")) {
+			{ orDash(nm(ctx, d.R.ContractorName, d.R.ContractorNameEn)) }
+		}
+		@Fact(t(ctx, "نوع المخالفة")) {
+			{ recordType(ctx, d.R.ViolationType, d.R.ViolationTypeOther) }
+		}
+		@Fact(t(ctx, "أمر العمل")) {
+			<a class="num underline decoration-gold-50 underline-offset-4" href={ u("/work-orders/%d", d.R.WorkOrderID) }>{ d.R.WoRef }</a>
+		}
+		@Fact(t(ctx, "الملاحظة")) {
+			if d.R.FindingID != nil {
+				<a class="underline" href={ u("/findings/%d/edit", *d.R.FindingID) }>{ t(ctx, "ملاحظة #") }{ idStr(*d.R.FindingID) }</a>
+			} else {
+				{ "—" }
+			}
+		}
+		@Fact(t(ctx, "حرّره")) {
+			{ orDash(d.R.CreatedByName) }
+		}
+	</dl>
+	<div class="mt-4 border-t border-ink-10 pt-4 space-y-3 text-sm">
+		<div>
+			<p class="label">{ t(ctx, "وصف المخالفة") }</p>
+			<p class="whitespace-pre-line">{ d.R.Description }</p>
+		</div>
+		if d.R.ActionRequired != "" {
+			<div>
+				<p class="label">{ t(ctx, "الإجراء المطلوب من المقاول") }</p>
+				<p class="whitespace-pre-line">{ d.R.ActionRequired }</p>
+			</div>
+		}
+		<div>
+			<p class="label">{ t(ctx, "الشهود") }</p>
+			if len(d.Witnesses) == 0 {
+				<p class="text-ink-60">{ t(ctx, "لا يوجد شهود.") }</p>
+			} else {
+				@PeopleList(d.people())
+			}
+		</div>
+	</div>
+}
+
+templ recordPhotos(d RecordShowData) {
+	<div class="card p-5">
+		<h2 class="font-semibold mb-3">{ t(ctx, "الصور") }</h2>
+		if len(d.Photos) == 0 {
+			<p class="text-sm text-ink-60">{ t(ctx, "لا توجد صور.") }</p>
+		} else {
+			<div class="flex flex-wrap gap-3">
+				for _, p := range d.Photos {
+					<div class="relative">
+						<a href={ u("/attachments/%d", p.ID) } target="_blank" rel="noopener">
+							<img src={ path("/attachments/%d", p.ID) } alt={ p.Filename } loading="lazy" class="size-24 rounded-lg object-cover border border-ink-10"/>
+						</a>
+						if d.draft() && appctx.CanEdit(ctx) {
+							<form method="post" action={ u("/records/%d/photos/%d/delete", d.R.ID, p.ID) } class="absolute top-1 end-1">
+								<button type="submit" class="grid size-7 place-items-center rounded-full bg-white/90 text-fail shadow" aria-label={ t(ctx, "حذف الصورة") }>✕</button>
+							</form>
+						}
+					</div>
+				}
+			</div>
+		}
+		if d.draft() && appctx.CanEdit(ctx) {
+			<form method="post" action={ u("/records/%d/photos", d.R.ID) } enctype="multipart/form-data" class="mt-4 flex flex-wrap items-end gap-2">
+				<div>
+					<label class="label" for="rec_more_photos">{ t(ctx, "إضافة صور") }</label>
+					<input class="input py-1.5" type="file" id="rec_more_photos" name="photos" accept="image/*" multiple capture="environment"/>
+				</div>
+				<button type="submit" class="btn btn-outline">{ t(ctx, "رفع") }</button>
+			</form>
+		}
+		@FieldError(d.Errors, "photos")
+	</div>
+}
+
+// recordSignCard: the inspector signs, and the contractor's representative
+// signs with optional reservations or is recorded as refusing.
+templ recordSignCard(d RecordShowData) {
+	<div class="card p-5" id="sign">
+		<h2 class="font-semibold">{ t(ctx, "التوقيع على المحضر") }</h2>
+		<p class="mt-1 mb-3 text-sm text-ink-80">{ t(ctx, "راجع المحضر والصور أولاً. بعد التوقيع يُختم ولا يمكن تعديله.") }</p>
+		if len(d.Sign.Errors) > 0 {
+			<div role="alert" class="mb-3 rounded-lg border border-fail-20 bg-fail-10 px-3 py-2 text-sm text-fail">{ t(ctx, "صحّح ما هو معلّم بالأحمر ثم وقّع مرة أخرى.") }</div>
+		}
+		<form method="post" action={ u("/records/%d/sign", d.R.ID) } class="space-y-3" x-data="offlineGuard" novalidate>
+			@SignField(SignFieldOpts{
+				Prefix: "sig_inspector", Purpose: domain.SignRecordInspector, Label: t(ctx, "توقيع المدقق"),
+				SignerName: appctx.User(ctx).Name, AllowSaved: d.HasSavedSig, Form: d.Sign,
+			})
+			<fieldset x-data="repChoice" data-choice={ d.repChoice() } class="min-w-0 rounded-lg border border-ink-10 bg-white p-3">
+				<legend class="label px-1">{ t(ctx, "ممثل المقاول") }</legend>
+				<div class="grid gap-2" role="radiogroup">
+					<label class="flex items-start gap-2 rounded-md border border-ink-10 p-2.5 has-checked:border-gold has-checked:bg-gold-10">
+						<input type="radio" name="rep_choice" value={ domain.RecordRepNow } class="mt-1 accent-gold" x-on:change="pick" checked?={ d.repChoice() == domain.RecordRepNow }/>
+						<span class="font-medium">{ t(ctx, "يوقّع الآن") }</span>
+					</label>
+					<label class="flex items-start gap-2 rounded-md border border-ink-10 p-2.5 has-checked:border-gold has-checked:bg-gold-10">
+						<input type="radio" name="rep_choice" value={ domain.RecordRepRefused } class="mt-1 accent-gold" x-on:change="pick" checked?={ d.repChoice() == domain.RecordRepRefused }/>
+						<span><span class="font-medium">{ t(ctx, "رفض التوقيع أو لم يحضر") }</span><span class="block text-xs text-ink-80">{ t(ctx, "يُسجَّل السبب في المحضر") }</span></span>
+					</label>
+				</div>
+				@FieldError(d.Sign.Errors, "rep_choice")
+				<div class="mt-3" x-show="isNow">
+					@SignField(SignFieldOpts{Prefix: "sig_rep", Purpose: domain.SignRecordRep, Label: t(ctx, "توقيع ممثل المقاول"), Form: d.Sign})
+					<div class="mt-3">
+						@TextArea("sig_rep_reservations", t(ctx, "تحفظات ممثل المقاول (اختياري)"), d.Sign.v("sig_rep_reservations"), 2, d.Sign.Errors)
+					</div>
+				</div>
+				<div class="mt-3" x-show="isAbsent" x-cloak>
+					@TextArea("rep_absent_reason", t(ctx, "سبب عدم التوقيع"), d.Sign.v("rep_absent_reason"), 2, d.Sign.Errors)
+				</div>
+			</fieldset>
+			@SignGeo()
+			<p class="text-sm text-fail" x-show="blocked" x-cloak x-text="blockedText"></p>
+			<button type="submit" class="btn btn-gold btn-lg w-full" x-bind:disabled="blocked">{ t(ctx, "توقيع المحضر") }</button>
+		</form>
+	</div>
+}
+
+// ---------------------------------------------------------------- print (A4)
+
+templ RecordPrint(d RecordPrintData) {
+	@Base(t(ctx, "محضر ") + d.R.Ref) {
+		<div class="print-root" x-data="printPage" data-auto="0">
+			<div class="no-print sticky top-0 z-10 bg-white border-b border-ink-10 shadow-sm">
+				<div class="mx-auto max-w-[210mm] px-4 py-3 flex flex-wrap items-center gap-3">
+					<p class="font-semibold">{ t(ctx, "محضر ") }<span class="num">{ d.R.Ref }</span></p>
+					<div class="ms-auto flex gap-2">
+						<a href={ u("/records/%d", d.R.ID) } class="btn btn-ghost">{ t(ctx, "رجوع") }</a>
+						<button type="button" class="btn btn-primary" x-on:click="print">{ t(ctx, "طباعة / حفظ PDF") }</button>
+					</div>
+				</div>
+			</div>
+			<div class="sheets">
+				<article class="sheet text-sm flex flex-col">
+					<header class="flex items-start gap-4 border-b-2 border-sky pb-3">
+						<img src={ asset("/static/img/kidana-logo.png") } alt={ t(ctx, "كدانة") } class="h-10 w-auto"/>
+						<div class="flex-1">
+							<div class="text-lg font-semibold">{ t(ctx, "محضر إثبات حالة") }</div>
+							<div class="text-ink-80">{ recordType(ctx, d.R.ViolationType, d.R.ViolationTypeOther) }</div>
+						</div>
+						<div class="text-end">
+							<div class="num font-semibold">{ d.R.Ref }</div>
+							if !d.draft() {
+								@RecordStatusPill(d.R.Status)
+							} else {
+								<div class="text-fail font-semibold">{ t(ctx, "مسودة — غير موقّع") }</div>
+							}
+						</div>
+					</header>
+					<dl class="grid grid-cols-3 gap-3 mt-4">
+						@Fact(t(ctx, "وقت المخالفة")) {
+							<span class="num">{ dateTime(d.R.OccurredAt) }</span>
+							<span class="block text-[7.5pt] font-normal text-ink-60">
+								@HijriText(d.R.OccurredAt.In(dates.Riyadh))
+							</span>
+						}
+						@Fact(t(ctx, "الموقع")) {
+							{ nm(ctx, d.R.SiteName, d.R.SiteNameEn) }
+							if d.R.Location != "" {
+								<span class="block font-normal">{ d.R.Location }</span>
+							}
+						}
+						@Fact(t(ctx, "المقاول")) {
+							{ orDash(nm(ctx, d.R.ContractorName, d.R.ContractorNameEn)) }
+						}
+						@Fact(t(ctx, "أمر العمل")) {
+							<span class="num">{ d.R.WoRef }</span>
+						}
+						@Fact(t(ctx, "حرّره")) {
+							{ orDash(d.R.CreatedByName) }
+						}
+					</dl>
+					<section class="mt-4">
+						<p class="pr-label">{ t(ctx, "وصف المخالفة") }</p>
+						<p class="whitespace-pre-line">{ d.R.Description }</p>
+					</section>
+					if d.R.ActionRequired != "" {
+						<section class="mt-3">
+							<p class="pr-label">{ t(ctx, "الإجراء المطلوب من المقاول") }</p>
+							<p class="whitespace-pre-line">{ d.R.ActionRequired }</p>
+						</section>
+					}
+					if len(d.Witnesses) > 0 {
+						<section class="mt-3">
+							<p class="pr-label">{ t(ctx, "الشهود") }</p>
+							@PeopleList(d.people())
+						</section>
+					}
+					if len(d.Photos) > 0 {
+						<section class="mt-3 print-avoid-break">
+							<p class="pr-label">{ t(ctx, "الصور") }</p>
+							<div class="mt-1 grid grid-cols-4 gap-2">
+								for _, p := range d.Photos {
+									<img src={ path("/attachments/%d", p.ID) } alt={ p.Filename } class="aspect-square w-full rounded object-cover border border-ink-10"/>
+								}
+							</div>
+						</section>
+					}
+					<section class="mt-4 grid grid-cols-2 gap-3 print-avoid-break">
+						@signBox(t(ctx, "المدقق"), recordSigner(d, domain.SignRecordInspector), d.sig(domain.SignRecordInspector), "")
+						@signBox(t(ctx, "ممثل المقاول"), recordSigner(d, domain.SignRecordRep), d.sig(domain.SignRecordRep), recordRepNote(ctx, d))
+					</section>
+					if s := d.sig(domain.SignRecordRep); s != nil && s.Reservations != "" {
+						<p class="mt-2 rounded border border-ink-10 p-2 text-[8pt] print-avoid-break"><span class="font-semibold">{ t(ctx, "تحفظات ممثل المقاول: ") }</span><span class="whitespace-pre-line">{ s.Reservations }</span></p>
+					}
+					<footer class="mt-auto pt-3">
+						<div class="flex items-center gap-3 border-t border-ink-10 pt-1.5 text-[7pt] text-ink-60">
+							<span>{ t(ctx, "سجل جودة — يُحفظ ضمن سجلات إدارة جودة العمليات") }</span>
+							<span class="mx-auto">
+								{ t(ctx, "طُبع في ") }
+								<span class="num">{ dmy(d.Printed) }</span>
+								if d.PrintedBy != "" {
+									{ t(ctx, " · بواسطة ") + d.PrintedBy }
+								}
+							</span>
+							<span class="num" dir="ltr">{ d.R.Ref }</span>
+						</div>
+						if d.VerifyQR != "" {
+							<div class="mt-1.5 flex items-center gap-2 text-[7pt] text-ink-60">
+								<img src={ templ.SafeURL(d.VerifyQR) } alt={ t(ctx, "رمز QR للتحقق من التوقيع") } class="size-[16mm]"/>
+								<p>
+									{ t(ctx, "للتحقق من صحة التوقيعات وسلامة هذا السجل امسح الرمز أو أدخل رمز التحقق في صفحة «التحقق من توقيع»:") }
+									<span class="num text-ink font-medium" dir="ltr">{ d.VerifyCode }</span>
+								</p>
+							</div>
+						}
+					</footer>
+				</article>
+			</div>
+		</div>
+	}
+}
+
+func recordSigner(d RecordPrintData, purpose string) string {
+	if s := d.sig(purpose); s != nil {
+		return s.SignerName
+	}
+	if purpose == domain.SignRecordRep {
+		return ""
+	}
+	return d.R.CreatedByName
+}
+
+func recordRepNote(ctx context.Context, d RecordPrintData) string {
+	if d.R.RepRefusedReason != "" {
+		return t(ctx, "لم يوقّع: ") + d.R.RepRefusedReason
+	}
+	return ""
+}
+
+// RecordsCard lists a work order's محاضر إثبات حالة with a button for a new one.
+templ RecordsCard(woID int64, rows []gen.ViolationRecord) {
+	<div class="card p-5">
+		<div class="flex items-center gap-2">
+			<h2 class="font-semibold">{ t(ctx, "محاضر إثبات الحالة") }</h2>
+			if len(rows) > 0 {
+				<span class="text-ink-60 text-sm num">{ itoa(len(rows)) }</span>
+			}
+			if appctx.CanEdit(ctx) {
+				<a href={ templ.URL(path("/records/new?work_order=%d", woID)) } class="btn btn-outline ms-auto">{ t(ctx, "تحرير محضر") }</a>
+			}
+		</div>
+		if len(rows) == 0 {
+			<p class="mt-2 text-sm text-ink-60">{ t(ctx, "لا توجد محاضر. يُحرَّر المحضر لإثبات مخالفة جسيمة بتوقيع ممثل المقاول.") }</p>
+		} else {
+			<ul class="mt-3 space-y-2">
+				for _, r := range rows {
+					<li>
+						<a href={ u("/records/%d", r.ID) } class="block rounded-lg border border-ink-10 p-3 hover:bg-gold-10">
+							<span class="flex flex-wrap items-center gap-2">
+								<span class="num font-medium">{ r.Ref }</span>
+								@RecordStatusPill(r.Status)
+								<span class="text-xs text-ink-60 num ms-auto">{ dateTime(r.OccurredAt) }</span>
+							</span>
+							<span class="mt-1 block text-sm">{ recordType(ctx, r.ViolationType, r.ViolationTypeOther) } — { clipText(r.Description, 90) }</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</div>
+}

@@ -155,6 +155,8 @@ type sealTarget struct {
 	InspectionID *int64
 	Inspection   *domain.InspectionPayload
 	Approval     *domain.ApprovalPayload
+	RecordID     *int64
+	Record       *domain.RecordPayload
 	Countersigns string
 }
 
@@ -204,6 +206,7 @@ func sealSignature(ctx context.Context, q *gen.Queries, store storage.Store, key
 		ImageSHA256: hex.EncodeToString(sum[:]), ConsentVersion: domain.ConsentVersion, ConsentText: ev.Consent,
 		IP: ev.IP, UserAgent: ev.UserAgent, Lat: ev.Lat, Lng: ev.Lng, Accuracy: ev.Accuracy,
 		Countersigns: t.Countersigns, Inspection: t.Inspection, Approval: t.Approval, Reservations: sp.Reservations,
+		Record: t.Record,
 	}
 	body, hash := env.Canonical()
 	seal := domain.Seal(key, hash)
@@ -223,6 +226,7 @@ func sealSignature(ctx context.Context, q *gen.Queries, store storage.Store, key
 		ConsentVersion: env.ConsentVersion, ConsentText: env.ConsentText, SignedAt: env.SignedAt,
 		Ip: env.IP, UserAgent: env.UserAgent, Lat: ev.Lat, Lng: ev.Lng, Accuracy: ev.Accuracy,
 		Payload: body, ContentHash: hash, Seal: seal, VerifyCode: &code, Reservations: sp.Reservations,
+		ViolationRecordID: t.RecordID,
 	})
 }
 
@@ -435,6 +439,17 @@ func (s *Server) checkSignature(ctx context.Context, sig gen.Signature) views.Si
 			break
 		}
 		out.Changes = domain.ApprovalChanges(*env.Approval, now)
+	case env.Record != nil:
+		if sig.ViolationRecordID == nil {
+			out.Changes = []string{"المحضر محذوف"}
+			break
+		}
+		now, err := recordPayload(ctx, s.q, *sig.ViolationRecordID)
+		if err != nil {
+			out.Changes = []string{"المحضر محذوف"}
+			break
+		}
+		out.Changes = domain.RecordChanges(*env.Record, now)
 	default:
 		c.HashOK = false
 	}
@@ -466,4 +481,20 @@ func (s *Server) signatureImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("Content-Disposition", "inline")
 	http.ServeContent(w, r, "", sig.SignedAt, f)
+}
+
+// SeedRecordSignature signs a محضر إثبات حالة for demo data (cmd/seed), as
+// the app would. countersigns is the inspector's content hash for the rep.
+func SeedRecordSignature(ctx context.Context, q *gen.Queries, store storage.Store, key []byte, woID, recordID int64,
+	purpose, method, name, reservations, countersigns string, userID *int64, img []byte, at time.Time,
+) (gen.Signature, error) {
+	p, err := recordPayload(ctx, q, recordID)
+	if err != nil {
+		return gen.Signature{}, err
+	}
+	t := sealTarget{WorkOrderID: woID, RecordID: &recordID, Record: &p, Countersigns: countersigns}
+	var files []string
+	ev := evidence{At: at, IP: "10.20.0.15", UserAgent: "Mozilla/5.0 (seed)", Consent: domain.ConsentText("ar", purpose)}
+	sp := signPart{Purpose: purpose, Method: method, PNG: img, Name: name, UserID: userID, Reservations: reservations}
+	return sealSignature(ctx, q, store, key, sp, t, ev, &files)
 }
