@@ -237,7 +237,7 @@ func (q *Queries) FailAllDrillResults(ctx context.Context, drillID int64) error 
 
 const getDrill = `-- name: GetDrill :one
 SELECT d.id, d.ref, d.scenario_id, d.site_id, d.location, d.system_id, d.contractor_id, d.consultant, d.status, d.repeat_no, d.evaluator_id, d.planned_by, d.planned_on, d.ticket_no, d.asset_code, d.parties, d.services, d.reported_at, d.arrived_at, d.restored_at, d.no_show, d.note, d.score, d.passed, d.lat, d.lng, d.accuracy, d.started_at, d.submitted_at, d.created_by, d.created_at, d.updated_at, d.contractor_other, d.plan_id, sc.name AS scenario_name, sc.target_system, sc.description AS scenario_description, sc.method, sc.mitigation,
-       sc.target_response_min, sc.pass_mark, sc.measure_method,
+       sc.target_response_min, sc.pass_mark, sc.measure_method, sc.needs_power, sc.needs_water, sc.water_point,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
        COALESCE(ct.name, NULLIF(d.contractor_other, ''), '')::text AS contractor_name,
@@ -296,6 +296,9 @@ type GetDrillRow struct {
 	TargetResponseMin   *int32
 	PassMark            float64
 	MeasureMethod       string
+	NeedsPower          bool
+	NeedsWater          bool
+	WaterPoint          string
 	SiteName            string
 	SiteNameEn          string
 	SystemName          string
@@ -352,6 +355,9 @@ func (q *Queries) GetDrill(ctx context.Context, id int64) (GetDrillRow, error) {
 		&i.TargetResponseMin,
 		&i.PassMark,
 		&i.MeasureMethod,
+		&i.NeedsPower,
+		&i.NeedsWater,
+		&i.WaterPoint,
 		&i.SiteName,
 		&i.SiteNameEn,
 		&i.SystemName,
@@ -365,7 +371,7 @@ func (q *Queries) GetDrill(ctx context.Context, id int64) (GetDrillRow, error) {
 }
 
 const getDrillScenario = `-- name: GetDrillScenario :one
-SELECT id, name, target_system, system_id, description, method, mitigation, target_response_min, active, created_at, updated_at, pass_mark, measure_method FROM drill_scenarios WHERE id = $1
+SELECT id, name, target_system, system_id, description, method, mitigation, target_response_min, active, created_at, updated_at, pass_mark, measure_method, needs_power, needs_water, water_point FROM drill_scenarios WHERE id = $1
 `
 
 func (q *Queries) GetDrillScenario(ctx context.Context, id int64) (DrillScenario, error) {
@@ -385,6 +391,9 @@ func (q *Queries) GetDrillScenario(ctx context.Context, id int64) (DrillScenario
 		&i.UpdatedAt,
 		&i.PassMark,
 		&i.MeasureMethod,
+		&i.NeedsPower,
+		&i.NeedsWater,
+		&i.WaterPoint,
 	)
 	return i, err
 }
@@ -569,7 +578,7 @@ func (q *Queries) ListDrillResultsFor(ctx context.Context, ids []int64) ([]ListD
 const listDrillScenarios = `-- name: ListDrillScenarios :many
 
 
-SELECT sc.id, sc.name, sc.target_system, sc.system_id, sc.description, sc.method, sc.mitigation, sc.target_response_min, sc.active, sc.created_at, sc.updated_at, sc.pass_mark, sc.measure_method, COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
+SELECT sc.id, sc.name, sc.target_system, sc.system_id, sc.description, sc.method, sc.mitigation, sc.target_response_min, sc.active, sc.created_at, sc.updated_at, sc.pass_mark, sc.measure_method, sc.needs_power, sc.needs_water, sc.water_point, COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
        (SELECT count(*) FROM drill_criteria c WHERE c.scenario_id = sc.id AND c.active)::int AS criteria,
        (SELECT count(*) FROM drills d WHERE d.scenario_id = sc.id AND d.status = 'submitted')::int AS runs
 FROM drill_scenarios sc
@@ -591,6 +600,9 @@ type ListDrillScenariosRow struct {
 	UpdatedAt         time.Time
 	PassMark          float64
 	MeasureMethod     string
+	NeedsPower        bool
+	NeedsWater        bool
+	WaterPoint        string
 	SystemName        string
 	SystemNameEn      string
 	Criteria          int32
@@ -622,6 +634,9 @@ func (q *Queries) ListDrillScenarios(ctx context.Context) ([]ListDrillScenariosR
 			&i.UpdatedAt,
 			&i.PassMark,
 			&i.MeasureMethod,
+			&i.NeedsPower,
+			&i.NeedsWater,
+			&i.WaterPoint,
 			&i.SystemName,
 			&i.SystemNameEn,
 			&i.Criteria,
@@ -894,6 +909,21 @@ type SetDrillScoreParams struct {
 
 func (q *Queries) SetDrillScore(ctx context.Context, arg SetDrillScoreParams) error {
 	_, err := q.db.Exec(ctx, setDrillScore, arg.Score, arg.Passed, arg.ID)
+	return err
+}
+
+const setDrillServicesIfEmpty = `-- name: SetDrillServicesIfEmpty :exec
+UPDATE drills SET services = $1 WHERE id = $2 AND services = ''
+`
+
+type SetDrillServicesIfEmptyParams struct {
+	Services string
+	ID       int64
+}
+
+// «الخدمات المتوفرة» from the availability settings, unless already answered.
+func (q *Queries) SetDrillServicesIfEmpty(ctx context.Context, arg SetDrillServicesIfEmptyParams) error {
+	_, err := q.db.Exec(ctx, setDrillServicesIfEmpty, arg.Services, arg.ID)
 	return err
 }
 

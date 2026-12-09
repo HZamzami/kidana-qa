@@ -85,7 +85,7 @@ WHERE c.scenario_id = sqlc.arg(scenario_id) AND c.active;
 
 -- name: GetDrill :one
 SELECT d.*, sc.name AS scenario_name, sc.target_system, sc.description AS scenario_description, sc.method, sc.mitigation,
-       sc.target_response_min, sc.pass_mark, sc.measure_method,
+       sc.target_response_min, sc.pass_mark, sc.measure_method, sc.needs_power, sc.needs_water, sc.water_point,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
        COALESCE(ct.name, NULLIF(d.contractor_other, ''), '')::text AS contractor_name,
@@ -210,3 +210,7 @@ SELECT id, name FROM users WHERE active AND role IN ('admin', 'inspector', 'dril
 
 -- name: ResetNoShowResults :exec
 UPDATE drill_results SET result = NULL, reason = '' WHERE drill_id = $1 AND reason = 'no_show';
+
+-- «الخدمات المتوفرة» from the availability settings, unless already answered.
+-- name: SetDrillServicesIfEmpty :exec
+UPDATE drills SET services = sqlc.arg(services) WHERE id = sqlc.arg(id) AND services = '';

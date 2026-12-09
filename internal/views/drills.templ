@@ -2,6 +2,7 @@ package views
 
 import (
 	"context"
+	"strings"
 	"net/url"
 	"slices"
 	"time"
@@ -39,6 +40,7 @@ type DrillShowData struct {
 	Count                                     domain.DrillCount
 	Contractors                               []Option
 	Editable, CanReopen, CanDelete, CanRepeat bool
+	UtilityBlocks, UtilityWarnings            []string // توفر الخدمات on the run's day
 	Errors                                    map[string]string
 	Today                                     time.Time // Riyadh, for the time editor's day chips
 }
@@ -102,7 +104,8 @@ type DrillsListData struct {
 type ScenarioValues struct {
 	Name, TargetSystem, System, Description, Method, MeasureMethod, Mitigation, TargetMin, PassMark string
 	Crits                                                                                           []domain.CriterionInput
-	Active                                                                                          bool
+	Active, NeedsPower, NeedsWater                                                                  bool
+	WaterPoint                                                                                      string
 }
 
 type ScenarioFormData struct {
@@ -228,6 +231,7 @@ templ drillNav(active string) {
 		}
 		if appctx.IsAdmin(ctx) {
 			@drillTab("/drill-scenarios", t(ctx, "مكتبة السيناريوهات"), active == "scenarios")
+			@drillTab("/drill-utilities", t(ctx, "توفر الخدمات"), active == "utilities")
 		}
 	</nav>
 }
@@ -346,7 +350,10 @@ templ DrillShow(d DrillShowData) {
 				}
 			</div>
 			@drillHeader(d)
-			@ErrorSummary(d.Errors)
+			@UtilityBanner(d.UtilityBlocks, d.UtilityWarnings)
+			if d.Errors["utility"] == "" || len(d.Errors) > 1 {
+				@ErrorSummary(withoutKey(d.Errors, "utility"))
+			}
 			if d.Editable {
 				@DrillTimesCard(d)
 				@drillCriteriaEdit(d)
@@ -1199,7 +1206,12 @@ templ DrillScenarios(rows []gen.ListDrillScenariosRow, plans map[int64]domain.Pl
 					<tbody>
 						for _, r := range rows {
 							<tr data-search={ r.Name + " " + r.TargetSystem }>
-								<td><a class="font-medium underline decoration-sky underline-offset-4" href={ u("/drill-scenarios/%d", r.ID) }>{ r.Name }</a></td>
+								<td>
+									<a class="font-medium underline decoration-sky underline-offset-4" href={ u("/drill-scenarios/%d", r.ID) }>{ r.Name }</a>
+									if needs := scenarioNeeds(ctx, r.NeedsPower, r.NeedsWater, r.WaterPoint); needs != "" {
+										<div class="text-xs text-ink-60 mt-0.5">{ needs }</div>
+									}
+								</td>
 								<td>{ orDash(r.TargetSystem) }</td>
 								<td class="num">{ itoa(int(r.Criteria)) }</td>
 								<td class="num">{ itoa(int(r.Runs)) }</td>
@@ -1247,6 +1259,21 @@ templ DrillScenarioForm(d ScenarioFormData) {
 					@TextArea("measure_method", t(ctx, "طريقة اختبار معايير القياس"), d.V.MeasureMethod, 3, d.Errors)
 					@TextArea("mitigation", t(ctx, "خطة التخفيف"), d.V.Mitigation, 3, d.Errors)
 				</div>
+				<fieldset class="card p-4 sm:p-5 space-y-3">
+					<legend class="font-semibold px-1">{ t(ctx, "الخدمات التي يحتاجها التنفيذ") }</legend>
+					<p class="text-xs text-ink-60">{ t(ctx, "لا تبدأ فرضية تحتاج خدمة قبل تاريخ توفرها في «توفر الخدمات».") }</p>
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" name="needs_power" value="on" checked?={ d.V.NeedsPower } class="size-4"/>
+						{ t(ctx, "الكهرباء") }
+					</label>
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" name="needs_water" value="on" checked?={ d.V.NeedsWater } class="size-4"/>
+						{ t(ctx, "المياه") }
+					</label>
+					<div class="max-w-xs">
+						@SelectField("water_point", t(ctx, "نقطة المياه"), d.V.WaterPoint, waterPointOptions(), t(ctx, "أي نقطة"), false, nil)
+					</div>
+				</fieldset>
 				@criteriaEditor(d)
 				<div class="card p-4 sm:p-5 space-y-3">
 					<div class="max-w-xs">
@@ -1458,4 +1485,54 @@ func photoBoxID(pos int, phase string) string {
 		return "drill-photos-" + itoa(pos) + "-" + phase
 	}
 	return "drill-photos-" + itoa(pos)
+}
+
+func withoutKey(m map[string]string, key string) map[string]string {
+	if _, ok := m[key]; !ok {
+		return m
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		if k != key {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// UtilityBanner: a service the run needs isn't available yet (blocks), or
+// its date isn't set (warnings).
+templ UtilityBanner(blocks, warnings []string) {
+	for _, b := range blocks {
+		<div class="rounded-xl border border-fail-20 bg-fail-10 p-3 text-sm flex gap-2" role="alert">
+			@Icon("x", "size-5 text-fail mt-0.5")
+			<p>{ b }</p>
+		</div>
+	}
+	for _, w := range warnings {
+		<div class="rounded-xl border border-sky-60 bg-sky-15 p-3 text-sm" role="status">
+			<p>{ w }</p>
+		</div>
+	}
+}
+
+func waterPointOptions() []Option { return labelOptions(domain.WaterPointOrder, domain.WaterPointLabels) }
+
+// scenarioNeeds reads «يحتاج: الكهرباء، المياه (الرذاذ)».
+func scenarioNeeds(ctx context.Context, power, water bool, point string) string {
+	var parts []string
+	if power {
+		parts = append(parts, t(ctx, "الكهرباء"))
+	}
+	if water {
+		w := t(ctx, "المياه")
+		if point != "" {
+			w += " (" + t(ctx, domain.Label(domain.WaterPointLabels, point)) + ")"
+		}
+		parts = append(parts, w)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return t(ctx, "يحتاج: ") + strings.Join(parts, t(ctx, "، "))
 }

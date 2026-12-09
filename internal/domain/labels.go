@@ -336,3 +336,19 @@ var DrillServiceLabels = map[string]string{
 	"water": "مياه فقط",
 	"none":  "لا توجد خدمات",
 }
+
+// UtilityLabels names the services of توفر الخدمات.
+var UtilityLabels = map[string]string{
+	UtilityPower: "الكهرباء",
+	UtilityWater: "المياه",
+}
+
+// WaterPointLabels names the water points.
+var WaterPointLabels = map[string]string{
+	"mist":     "الرذاذ",
+	"drinking": "المشارب",
+	"coolers":  "البرادات",
+	"tents":    "الخيام",
+	"towers":   "الأبراج",
+	"other":    "أخرى",
+}

@@ -1,7 +1,7 @@
 -- خطط الفرضيات. "done" counts submitted runs started from the plan.
 
 -- name: ListDrillPlans :many
-SELECT p.*, sc.name AS scenario_name, sc.target_system,
+SELECT p.*, sc.name AS scenario_name, sc.target_system, sc.needs_power, sc.needs_water, sc.water_point,
        COALESCE(s.name, '')::text AS site_name, COALESCE(s.name_en, '')::text AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
        COALESCE(ct.name, NULLIF(p.contractor_other, ''), '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en,

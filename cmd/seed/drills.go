@@ -192,7 +192,15 @@ func (s *seeder) drillPlans(ctx context.Context) error {
 			return err
 		}
 	}
-	_, err = s.tx.Exec(ctx, `UPDATE drills d SET plan_id = p.id FROM drill_plans p WHERE p.scenario_id = d.scenario_id AND p.site_id = d.site_id`)
+	if _, err = s.tx.Exec(ctx, `UPDATE drills d SET plan_id = p.id FROM drill_plans p WHERE p.scenario_id = d.scenario_id AND p.site_id = d.site_id`); err != nil {
+		return err
+	}
+	// توفر الخدمات: power and most water are in; the mist water (فقيه) comes
+	// in ten days, so mist scenarios show as waiting.
+	_, err = s.tx.Exec(ctx, `UPDATE utility_availability SET available_from = CASE
+			WHEN utility = 'water' AND water_point = 'mist' THEN $1::date + 10
+			ELSE $1::date - 30 END,
+		provider = CASE WHEN utility = 'power' AND provider = '' THEN 'الشركة السعودية للكهرباء' ELSE provider END`, s.today)
 	return err
 }
 

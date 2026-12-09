@@ -16,6 +16,7 @@ type DrillPlansData struct {
 	F                                         DrillPlanFilter
 	Sites, Contractors, Scenarios, Systems    []Option
 	Total                                     domain.PlanProgress
+	Blocked                                   map[int64]string // plans waiting for power or water today
 }
 
 type DrillPlanValues struct {
@@ -104,7 +105,7 @@ templ DrillPlansPage(d DrillPlansData) {
 						</thead>
 						<tbody>
 							for _, p := range d.Rows {
-								<tr class={ templ.KV("opacity-60", !p.Active) }>
+								<tr class={ templ.KV("opacity-60", !p.Active || d.Blocked[p.ID] != "") }>
 									<td class="num">
 										if appctx.IsAdmin(ctx) {
 											<a class="underline decoration-sky underline-offset-4" href={ u("/drill-plans/%d", p.ID) }>{ itoa(int(p.PlanNo)) }</a>
@@ -117,6 +118,9 @@ templ DrillPlansPage(d DrillPlansData) {
 										if p.DrillType != "" {
 											<div class="text-xs text-ink-60">{ p.DrillType }</div>
 										}
+										if msg := d.Blocked[p.ID]; msg != "" {
+											<div class="mt-1 text-xs text-fail">{ msg }</div>
+										}
 									</td>
 									<td>{ drillWhere(ctx, p.SiteName, p.SiteNameEn, p.Location) }</td>
 									<td class="hidden md:table-cell">{ orDash(nm(ctx, p.SystemName, p.SystemNameEn)) }</td>
@@ -128,7 +132,7 @@ templ DrillPlansPage(d DrillPlansData) {
 										}
 									</td>
 									<td class="text-end">
-										if p.Active && appctx.CanRunDrills(ctx) {
+										if p.Active && appctx.CanRunDrills(ctx) && d.Blocked[p.ID] == "" {
 											<a class={ "btn btn-sm", templ.KV("btn-primary", planProgress(p).Behind()), templ.KV("btn-outline", !planProgress(p).Behind()) } href={ u("/drills/new?plan=%d", p.ID) }>{ t(ctx, "ابدأ فرضية") }</a>
 										}
 									</td>

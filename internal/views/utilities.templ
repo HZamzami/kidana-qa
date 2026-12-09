@@ -1,0 +1,84 @@
+package views
+
+import (
+	"context"
+
+	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
+)
+
+type UtilitiesData struct {
+	Rows   []gen.ListUtilityRulesRow
+	Sites  []Option
+	Errors map[string]string
+}
+
+func utilityScope(ctx context.Context, r gen.ListUtilityRulesRow) string {
+	site := t(ctx, "كل المواقع")
+	if r.SiteID != nil {
+		site = nm(ctx, r.SiteName, r.SiteNameEn)
+	}
+	if r.Utility == domain.UtilityWater {
+		point := t(ctx, "كل النقاط")
+		if r.WaterPoint != "" {
+			point = t(ctx, domain.Label(domain.WaterPointLabels, r.WaterPoint))
+		}
+		return point + " · " + site
+	}
+	return site
+}
+
+
+templ UtilitiesPage(d UtilitiesData) {
+	@App(t(ctx, "توفر الخدمات")) {
+		<div class="mx-auto max-w-4xl">
+			@drillNav("utilities")
+			@PageHeader(t(ctx, "توفر الخدمات"), t(ctx, "متى تصل الكهرباء والمياه إلى المواقع، ومن أي جهة. الفرضية التي تحتاج خدمة لا تبدأ ولا تُرسل قبل تاريخ توفرها. التاريخ الفارغ يعني «لم يُحدَّد بعد» فيظهر تنبيه فقط."))
+			@ErrorSummary(d.Errors)
+			<p class="mb-3 text-sm text-ink-80">{ t(ctx, "يُطبَّق السطر الأدق: الموقع ونقطة المياه معاً، ثم الموقع، ثم نقطة المياه، ثم السطر العام.") }</p>
+			<div class="space-y-3">
+				for _, r := range d.Rows {
+					<form method="post" action={ u("/drill-utilities/%d", r.ID) } class="card p-3 sm:p-4 grid gap-3 sm:grid-cols-[10rem_1fr_9rem_1fr_auto] sm:items-end">
+						<div>
+							<div class="font-semibold">{ t(ctx, domain.Label(domain.UtilityLabels, r.Utility)) }</div>
+							<div class="text-xs text-ink-80">{ utilityScope(ctx, r) }</div>
+						</div>
+						<div>
+							<label class="label" for={ path("prov-%d", r.ID) }>{ t(ctx, "الجهة") }</label>
+							<input class="input h-10" id={ path("prov-%d", r.ID) } name="provider" value={ r.Provider } maxlength="120"/>
+						</div>
+						<div>
+							<label class="label" for={ path("from-%d", r.ID) }>{ t(ctx, "متوفرة من") }</label>
+							<input class="input h-10" type="date" id={ path("from-%d", r.ID) } name="available_from" value={ isoDate(r.AvailableFrom) }/>
+						</div>
+						<div>
+							<label class="label" for={ path("note-%d", r.ID) }>{ t(ctx, "ملاحظة") }</label>
+							<input class="input h-10" id={ path("note-%d", r.ID) } name="note" value={ r.Note } maxlength="300"/>
+						</div>
+						<div class="flex gap-1">
+							<button class="btn btn-primary btn-sm">{ t(ctx, "حفظ") }</button>
+						</div>
+					</form>
+					if r.SiteID != nil || r.WaterPoint != "" {
+						<div class="-mt-2 text-end">
+							@ConfirmPost(u("/drill-utilities/%d/delete", r.ID), t(ctx, "حذف السطر"), t(ctx, "حذف هذا السطر؟"), "btn btn-ghost btn-sm text-fail")
+						</div>
+					}
+				}
+			</div>
+			<form method="post" action="/drill-utilities/new" class="card p-4 sm:p-5 mt-6 space-y-3">
+				<h2 class="font-semibold">{ t(ctx, "إضافة استثناء") }</h2>
+				<p class="text-xs text-ink-60">{ t(ctx, "لموقع أو نقطة مياه تختلف جهتها أو تاريخها عن السطر العام.") }</p>
+				<div class="grid gap-3 sm:grid-cols-3">
+					@SelectField("utility", t(ctx, "الخدمة"), "water", labelOptions([]string{domain.UtilityPower, domain.UtilityWater}, domain.UtilityLabels), "", true, d.Errors)
+					@SelectField("site_id", t(ctx, "الموقع"), "", d.Sites, t(ctx, "كل المواقع"), false, d.Errors)
+					@SelectField("water_point", t(ctx, "نقطة المياه"), "", waterPointOptions(), t(ctx, "كل النقاط"), false, d.Errors)
+					@TextField("provider", t(ctx, "الجهة"), "", false, d.Errors, templ.Attributes{"maxlength": "120"})
+					@TextField("available_from", t(ctx, "متوفرة من"), "", false, d.Errors, templ.Attributes{"type": "date"})
+					@TextField("note", t(ctx, "ملاحظة"), "", false, d.Errors, templ.Attributes{"maxlength": "300"})
+				</div>
+				<button class="btn btn-outline">{ t(ctx, "إضافة") }</button>
+			</form>
+		</div>
+	}
+}

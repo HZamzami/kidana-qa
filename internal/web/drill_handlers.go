@@ -208,6 +208,12 @@ func (s *Server) renderDrill(w http.ResponseWriter, r *http.Request, status int,
 		domain.CanReopenDrill(appctx.IsAdmin(ctx), isMine(ctx, d.EvaluatorID, d.CreatedBy), d.SubmittedAt, time.Now())
 	v.CanDelete = appctx.IsAdmin(ctx) || (d.Status != gen.DrillStatusSubmitted && isMine(ctx, d.CreatedBy))
 	v.CanRepeat = appctx.CanRunDrills(ctx) && d.Status == gen.DrillStatusSubmitted
+	if d.Status != gen.DrillStatusSubmitted {
+		if v.UtilityBlocks, v.UtilityWarnings, err = s.drillUtilityState(ctx, drillNeed(d), d.SiteID, drillDay(d)); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+	}
 	if v.Editable {
 		lk, err := s.lookupOptions(ctx, true)
 		if err != nil {
@@ -534,9 +540,32 @@ func (s *Server) drillCreate(w http.ResponseWriter, r *http.Request) {
 	} else {
 		evaluator, plannedOn = currentUserID(ctx), nil
 	}
+	var planWarn []string
 	if f.Valid() {
 		if crit, err := s.q.ListDrillCriteria(ctx, scenarioID); err != nil || len(crit) == 0 {
 			f.Errors["scenario_id"] = appctx.T(ctx, "هذا السيناريو بلا معايير. أكمله من مكتبة السيناريوهات.")
+		}
+	}
+	if f.Valid() {
+		sc, err := s.q.GetDrillScenario(ctx, scenarioID)
+		if err != nil {
+			s.dbError(w, r, err)
+			return
+		}
+		day := dates.Today()
+		if status == gen.DrillStatusPlanned {
+			day = *plannedOn
+		}
+		blocks, _, err := s.drillUtilityState(ctx, scenarioNeed(sc), siteID, day)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		switch {
+		case len(blocks) > 0 && status == gen.DrillStatusPlanned:
+			planWarn = blocks // planned before the service: saved, with a warning
+		case len(blocks) > 0:
+			f.Errors["scenario_id"] = blocks[0]
 		}
 	}
 	if !f.Valid() {
@@ -563,6 +592,17 @@ func (s *Server) drillCreate(w http.ResponseWriter, r *http.Request) {
 		if err := q.CopyDrillCriteria(ctx, gen.CopyDrillCriteriaParams{DrillID: id, ScenarioID: scenarioID}); err != nil {
 			return err
 		}
+		if status == gen.DrillStatusDraft {
+			rules, err := s.utilityRules(ctx)
+			if err != nil {
+				return err
+			}
+			if sv := domain.ServicesOn(siteID, dates.Today(), rules); sv != "" {
+				if err := q.SetDrillServicesIfEmpty(ctx, gen.SetDrillServicesIfEmptyParams{ID: id, Services: sv}); err != nil {
+					return err
+				}
+			}
+		}
 		s.audit(ctx, q, "drill", id, "created", map[string]any{"scenario": scenarioID, "site": siteID, "status": status})
 		if status == gen.DrillStatusPlanned {
 			d, err := q.GetDrill(ctx, id)
@@ -581,7 +621,11 @@ func (s *Server) drillCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if status == gen.DrillStatusPlanned {
-		s.flash(ctx, appctx.T(ctx, "تم تخطيط الفرضية وتنبيه المقيّم"), "ok")
+		if len(planWarn) > 0 {
+			s.flash(ctx, appctx.T(ctx, "تم تخطيط الفرضية وتنبيه المقيّم، لكن موعدها قبل توفر الخدمة: ")+planWarn[0], "warn")
+		} else {
+			s.flash(ctx, appctx.T(ctx, "تم تخطيط الفرضية وتنبيه المقيّم"), "ok")
+		}
 	}
 	http.Redirect(w, r, "/drills/"+idStr(id), http.StatusSeeOther)
 }
@@ -879,14 +923,24 @@ func (s *Server) drillSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Answers = append(in.Answers, a)
 	}
-	if errs := domain.ValidateDrill(in); len(errs) > 0 {
-		for k, msg := range errs {
-			errs[k] = appctx.T(ctx, msg)
-		}
-		if msg, ok := errs[""]; ok {
-			delete(errs, "")
-			errs["criteria"] = msg
-		}
+	errs := domain.ValidateDrill(in)
+	for k, msg := range errs {
+		errs[k] = appctx.T(ctx, msg)
+	}
+	if msg, ok := errs[""]; ok {
+		delete(errs, "")
+		errs["criteria"] = msg
+	}
+	// A service the scenario needs wasn't there yet on the day of the run.
+	blocks, _, err := s.drillUtilityState(ctx, drillNeed(d), d.SiteID, drillDay(d))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if len(blocks) > 0 {
+		errs["utility"] = blocks[0]
+	}
+	if len(errs) > 0 {
 		s.renderDrill(w, r, http.StatusUnprocessableEntity, d, errs)
 		return
 	}
@@ -1117,6 +1171,7 @@ func (s *Server) drillScenarioEdit(w http.ResponseWriter, r *http.Request) {
 	v := views.ScenarioValues{
 		Name: sc.Name, TargetSystem: sc.TargetSystem, Description: sc.Description, Method: sc.Method,
 		MeasureMethod: sc.MeasureMethod, Mitigation: sc.Mitigation, Active: sc.Active, PassMark: domain.Fmt2(sc.PassMark),
+		NeedsPower: sc.NeedsPower, NeedsWater: sc.NeedsWater, WaterPoint: sc.WaterPoint,
 	}
 	for _, c := range crit {
 		if !c.Active {
@@ -1188,6 +1243,7 @@ func (s *Server) drillScenarioSave(w http.ResponseWriter, r *http.Request) {
 		Description: f.Str("description"), Method: f.Str("method"), MeasureMethod: f.Str("measure_method"), Mitigation: f.Str("mitigation"),
 		TargetMin: domain.ASCIIDigits(f.Str("target_response_min")), Active: id == 0 || f.Bool("active"),
 		PassMark: domain.ASCIIDigits(f.Str("pass_mark")), Crits: readCriteriaCards(r),
+		NeedsPower: f.Bool("needs_power"), NeedsWater: f.Bool("needs_water"), WaterPoint: f.Str("water_point"),
 	}
 	f.MaxLen("name", 120)
 	f.MaxLen("target_system", 80)
@@ -1246,6 +1302,13 @@ func (s *Server) drillScenarioSave(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if err := saveScenarioCriteria(ctx, q, id, v.Crits); err != nil {
+			return err
+		}
+		point := v.WaterPoint
+		if !v.NeedsWater || !slices.Contains(domain.WaterPointOrder, point) {
+			point = ""
+		}
+		if err := q.SetScenarioNeeds(ctx, gen.SetScenarioNeedsParams{ID: id, NeedsPower: v.NeedsPower, NeedsWater: v.NeedsWater, WaterPoint: point}); err != nil {
 			return err
 		}
 		if recalculated, err = recalcScenarioDrills(ctx, q, id, passMark); err != nil {
@@ -1318,4 +1381,17 @@ func saveScenarioCriteria(ctx context.Context, q *gen.Queries, scenarioID int64,
 		}
 	}
 	return nil
+}
+
+// drillDay is the day a run takes place: when the report was raised, else
+// its planned day, else today (Riyadh).
+func drillDay(d gen.GetDrillRow) time.Time {
+	switch {
+	case d.ReportedAt != nil:
+		y, m, dd := d.ReportedAt.In(dates.Riyadh).Date()
+		return time.Date(y, m, dd, 0, 0, 0, 0, time.UTC)
+	case d.PlannedOn != nil:
+		return *d.PlannedOn
+	}
+	return dates.Today()
 }

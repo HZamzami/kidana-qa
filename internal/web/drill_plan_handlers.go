@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/HZamzami/kidana-quality/internal/appctx"
+	"github.com/HZamzami/kidana-quality/internal/dates"
 	"github.com/HZamzami/kidana-quality/internal/db"
 	"github.com/HZamzami/kidana-quality/internal/db/gen"
 	"github.com/HZamzami/kidana-quality/internal/domain"
@@ -72,7 +73,22 @@ func (s *Server) drillPlans(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	d := views.DrillPlansData{Rows: rows, F: f, Sites: sites, Contractors: contractors, Scenarios: scenarios, Systems: systems}
+	d := views.DrillPlansData{Rows: rows, F: f, Sites: sites, Contractors: contractors, Scenarios: scenarios, Systems: systems,
+		Blocked: map[int64]string{}}
+	rules, err := s.utilityRules(ctx)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	for _, p := range rows {
+		if p.SiteID == nil {
+			continue
+		}
+		need := domain.UtilityNeed{Power: p.NeedsPower, Water: p.NeedsWater, WaterPoint: p.WaterPoint}
+		if bs, _ := domain.UtilityBlocks(need, *p.SiteID, dates.Today(), rules); len(bs) > 0 {
+			d.Blocked[p.ID] = utilityText(ctx, bs[0])
+		}
+	}
 	for _, p := range rows {
 		d.Total.Target += int(p.TargetRuns)
 		d.Total.Done += min(int(p.Done), int(p.TargetRuns))

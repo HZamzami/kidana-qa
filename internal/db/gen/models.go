@@ -1195,6 +1195,9 @@ type DrillScenario struct {
 	UpdatedAt         time.Time
 	PassMark          float64
 	MeasureMethod     string
+	NeedsPower        bool
+	NeedsWater        bool
+	WaterPoint        string
 }
 
 type Finding struct {
@@ -1456,6 +1459,17 @@ type User struct {
 	SignatureUpdatedAt *time.Time
 	OnboardedAt        *time.Time
 	ActiveUntil        *time.Time
+}
+
+type UtilityAvailability struct {
+	ID            int64
+	Utility       string
+	SiteID        *int64
+	WaterPoint    string
+	Provider      string
+	AvailableFrom *time.Time
+	Note          string
+	UpdatedAt     time.Time
 }
 
 type ViolationRecord struct {

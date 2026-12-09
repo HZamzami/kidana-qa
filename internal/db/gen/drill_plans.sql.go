@@ -188,7 +188,7 @@ func (q *Queries) GetDrillPlan(ctx context.Context, id int64) (GetDrillPlanRow, 
 }
 
 const getDrillScenarioByName = `-- name: GetDrillScenarioByName :one
-SELECT id, name, target_system, system_id, description, method, mitigation, target_response_min, active, created_at, updated_at, pass_mark, measure_method FROM drill_scenarios WHERE lower(name) = lower($1::text)
+SELECT id, name, target_system, system_id, description, method, mitigation, target_response_min, active, created_at, updated_at, pass_mark, measure_method, needs_power, needs_water, water_point FROM drill_scenarios WHERE lower(name) = lower($1::text)
 `
 
 // Scenario lookups for the import.
@@ -209,13 +209,16 @@ func (q *Queries) GetDrillScenarioByName(ctx context.Context, name string) (Dril
 		&i.UpdatedAt,
 		&i.PassMark,
 		&i.MeasureMethod,
+		&i.NeedsPower,
+		&i.NeedsWater,
+		&i.WaterPoint,
 	)
 	return i, err
 }
 
 const listDrillPlans = `-- name: ListDrillPlans :many
 
-SELECT p.id, p.plan_no, p.drill_type, p.owner_sector, p.owner_department, p.system_id, p.site_id, p.location, p.scenario_id, p.contractor_id, p.contractor_other, p.consultant, p.target_runs, p.active, p.created_at, p.updated_at, sc.name AS scenario_name, sc.target_system,
+SELECT p.id, p.plan_no, p.drill_type, p.owner_sector, p.owner_department, p.system_id, p.site_id, p.location, p.scenario_id, p.contractor_id, p.contractor_other, p.consultant, p.target_runs, p.active, p.created_at, p.updated_at, sc.name AS scenario_name, sc.target_system, sc.needs_power, sc.needs_water, sc.water_point,
        COALESCE(s.name, '')::text AS site_name, COALESCE(s.name_en, '')::text AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
        COALESCE(ct.name, NULLIF(p.contractor_other, ''), '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en,
@@ -264,6 +267,9 @@ type ListDrillPlansRow struct {
 	UpdatedAt        time.Time
 	ScenarioName     string
 	TargetSystem     string
+	NeedsPower       bool
+	NeedsWater       bool
+	WaterPoint       string
 	SiteName         string
 	SiteNameEn       string
 	SystemName       string
@@ -310,6 +316,9 @@ func (q *Queries) ListDrillPlans(ctx context.Context, arg ListDrillPlansParams) 
 			&i.UpdatedAt,
 			&i.ScenarioName,
 			&i.TargetSystem,
+			&i.NeedsPower,
+			&i.NeedsWater,
+			&i.WaterPoint,
 			&i.SiteName,
 			&i.SiteNameEn,
 			&i.SystemName,
