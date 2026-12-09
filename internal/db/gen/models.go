@@ -1188,6 +1188,7 @@ type Finding struct {
 	RejectionNote     string
 	RepeatOf          *int64
 	IncidentID        *int64
+	RootCauseOther    string
 }
 
 type Incident struct {

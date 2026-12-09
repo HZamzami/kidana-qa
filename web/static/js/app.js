@@ -149,6 +149,52 @@ document.addEventListener("alpine:init", () => {
     close() { this.open = false; },
   }));
 
+  // «أخرى» → a text box. Wrap a choice (select, radio or checkbox chips) and
+  // its views.OtherInput in x-data="otherToggle" x-on:change="sync".
+  Alpine.data("otherToggle", () => ({
+    isOther: false, ready: false,
+    init() { this.sync(); this.ready = true; },
+    sync() {
+      let on = false;
+      this.$el.querySelectorAll("input[type=radio], input[type=checkbox]").forEach((i) => { if (i.value === "other" && i.checked) on = true; });
+      this.$el.querySelectorAll("select").forEach((s) => { if (s.value === "other") on = true; });
+      const opened = on && !this.isOther && this.ready;
+      this.isOther = on;
+      if (opened) this.$nextTick(() => { const i = this.$el.querySelector("[data-other-input]"); if (i) i.focus(); });
+    },
+  }));
+
+  // A list that grows one row at a time: «＋» copies the <template
+  // data-row-template> into [data-rows]; ✕ removes its own [data-row].
+  // Rows are plain DOM (no x-for), so names stay in the server's order.
+  Alpine.data("repeater", () => ({
+    count: 0, max: 20,
+    init() {
+      this.max = Number(this.$el.dataset.max || 20);
+      this.recount();
+      if (this.count === 0) this.add(null, false);
+    },
+    recount() { this.count = this.$el.querySelectorAll("[data-rows] [data-row]").length; },
+    add(e, focus) {
+      if (this.count >= this.max) return;
+      const tpl = this.$el.querySelector("template[data-row-template]");
+      const list = this.$el.querySelector("[data-rows]");
+      list.appendChild(tpl.content.cloneNode(true));
+      this.recount();
+      if (focus === false) return;
+      const rows = list.querySelectorAll("[data-row]");
+      const first = rows[rows.length - 1].querySelector("input, select, textarea");
+      if (first) first.focus();
+    },
+    remove(e) {
+      const row = e.target.closest("[data-row]");
+      if (row) row.remove();
+      this.recount();
+      if (this.count === 0) this.add(null, false);
+    },
+    get full() { return this.count >= this.max; },
+  }));
+
   // Filter panel: folded on phones unless filters are in use. The layout
   // itself is CSS (hidden md:grid, data-open=true → grid), so it never
   // depends on this script.

@@ -159,6 +159,7 @@ func findingAction(ctx context.Context, st gen.FindingStatus) string {
 
 type FindingFormValues struct {
 	Description, CorrectiveAction, Owner, DueDate, Severity, Status, ClosureNote string
+	RootCauseOther                                                                            string
 	RootCauseCategory, RootCause, ResponseNote                                                string
 }
 
@@ -203,7 +204,7 @@ templ FindingEdit(d FindingEditData) {
 					}
 					@findingFacts(d)
 					if domain.FindingAllowed(string(d.F.Status), domain.FindingEdit, appctx.CanEdit(ctx)) {
-						<div class="mt-4 border-t border-ink-10 pt-4" x-data="disclosure" data-open={ tern(hasAny(d.Errors, "description", "corrective_action", "owner", "due_date", "severity", "status", "root_cause_category", "root_cause"), "true", "false") }>
+						<div class="mt-4 border-t border-ink-10 pt-4" x-data="disclosure" data-open={ tern(hasAny(d.Errors, "description", "corrective_action", "owner", "due_date", "severity", "status", "root_cause_category", "root_cause", "root_cause_other"), "true", "false") }>
 							<button type="button" class="btn btn-outline" x-on:click="toggle" x-show="!open">{ t(ctx, "تعديل البيانات") }</button>
 							<div x-show="open" x-cloak>
 								@findingEditForm(d)
@@ -267,7 +268,7 @@ templ findingFacts(d FindingEditData) {
 		if d.F.RootCauseCategory != nil {
 			<div class="sm:col-span-2">
 				@Fact(t(ctx, "السبب الجذري")) {
-					{ t(ctx, domain.Label(domain.RootCauseLabels, string(*d.F.RootCauseCategory))) }
+					{ domain.WithOther(t(ctx, domain.Label(domain.RootCauseLabels, string(*d.F.RootCauseCategory))), string(*d.F.RootCauseCategory), d.F.RootCauseOther) }
 					if d.F.RootCause != "" {
 						<span class="block text-ink-80 font-normal">{ d.F.RootCause }</span>
 					}
@@ -295,7 +296,10 @@ templ findingEditForm(d FindingEditData) {
 			if d.F.Status != gen.FindingStatusResponded {
 				@SelectField("status", t(ctx, "الحالة"), d.V.Status, []Option{{"open", "مفتوحة"}, {"in_progress", "قيد المعالجة"}}, "", true, d.Errors)
 			}
-			@SelectField("root_cause_category", t(ctx, "السبب الجذري"), d.V.RootCauseCategory, rootCauseOptions(), "—", false, d.Errors)
+			<div x-data="otherToggle" x-on:change="sync" class="space-y-3">
+				@SelectField("root_cause_category", t(ctx, "السبب الجذري"), d.V.RootCauseCategory, rootCauseOptions(), "—", false, d.Errors)
+				@OtherInput("root_cause_other", t(ctx, "ما السبب الآخر؟"), d.V.RootCauseOther, d.V.RootCauseCategory == domain.OtherKey, d.Errors)
+			</div>
 		</div>
 		@TextArea("root_cause", t(ctx, "تحليل السبب الجذري"), d.V.RootCause, 2, d.Errors)
 		<button type="submit" class="btn btn-primary">{ t(ctx, "حفظ التعديلات") }</button>

@@ -215,6 +215,54 @@ func (f *form) Bool(name string) bool {
 
 func (f *form) Valid() bool { return len(f.Errors) == 0 }
 
+// Other reads the «أخرى» text box <name>_other for a single choice: empty
+// unless choice is «أخرى», and required when it is.
+func (f *form) Other(name, choice string) string {
+	v, ok := domain.OtherText(choice, f.Str(name+"_other"))
+	if !ok {
+		f.otherError(name, v)
+	}
+	return v
+}
+
+// OtherIn is Other for a multiple choice.
+func (f *form) OtherIn(name string, choices []string) string {
+	v, ok := domain.OtherTextIn(choices, f.Str(name+"_other"))
+	if !ok {
+		f.otherError(name, v)
+	}
+	return v
+}
+
+func (f *form) otherError(name, v string) {
+	if v == "" {
+		f.Errors[name+"_other"] = appctx.T(f.r.Context(), "اكتب ما هو «أخرى»")
+	} else {
+		f.Errors[name+"_other"] = appctx.Tf(f.r.Context(), "النص أطول من المسموح (%d حرفاً)", domain.MaxOtherLen)
+	}
+}
+
+// Phone reads an optional phone number.
+func (f *form) Phone(name string) string {
+	v, ok := domain.NormPhone(f.Str(name))
+	if !ok {
+		f.Errors[name] = appctx.T(f.r.Context(), "رقم جوال غير صالح (مثال 0551234567)")
+	}
+	return v
+}
+
+// People reads a views.PeopleRows list (<prefix>_name, <prefix>_phone).
+func (f *form) People(prefix string) []domain.Person {
+	ps, bad := domain.CleanPeople(f.r.PostForm[prefix+"_name"], f.r.PostForm[prefix+"_phone"])
+	switch {
+	case bad > domain.MaxPeople:
+		f.Errors[prefix] = appctx.Tf(f.r.Context(), "الحد الأقصى %d", domain.MaxPeople)
+	case bad > 0:
+		f.Errors[prefix] = appctx.Tf(f.r.Context(), "السطر %d: اكتب الاسم، ورقم الجوال إن وُجد بصيغة صحيحة (مثال 0551234567)", bad)
+	}
+	return ps
+}
+
 // ---------------------------------------------------------------- query parsing
 
 func queryID(r *http.Request, name string) *int64 {

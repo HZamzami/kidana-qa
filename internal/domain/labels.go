@@ -104,7 +104,7 @@ var AuditFieldLabels = map[string]string{ //nolint:gosec // labels, not credenti
 	"asset_group": "مجموعة الأصل", "asset": "الأصل", "contractor": "المقاول", "technician": "الفني", "priority": "الأولوية",
 	"description": "الوصف", "planned_date": "التاريخ المجدول", "actual_date": "التنفيذ الفعلي", "status": "الحالة",
 	"corrective_action": "الإجراء التصحيحي", "owner": "المسؤول", "owner_user": "مسؤول المقاول", "due_date": "الإغلاق المستهدف",
-	"severity": "الأهمية", "root_cause_category": "السبب الجذري", "root_cause": "تحليل السبب الجذري",
+	"severity": "الأهمية", "root_cause_category": "السبب الجذري", "root_cause": "تحليل السبب الجذري", "root_cause_other": "السبب الآخر",
 	"from": "من", "to": "إلى", "score": "النتيجة", "passed": "مطابق", "reason": "السبب", "stage": "المرحلة",
 	"purpose": "نوع التوقيع", "method": "طريقة التوقيع", "signer": "الموقّع", "code": "رمز التحقق",
 	"lat": "خط العرض", "lng": "خط الطول",

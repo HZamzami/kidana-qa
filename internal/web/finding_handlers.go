@@ -68,7 +68,7 @@ func (s *Server) findingsList(w http.ResponseWriter, r *http.Request) {
 func findingValues(f gen.GetFindingRow) views.FindingFormValues {
 	v := views.FindingFormValues{
 		Description: f.Description, CorrectiveAction: f.CorrectiveAction, Owner: f.Owner,
-		DueDate: fmtDate(f.DueDate), Severity: string(f.Severity), Status: string(f.Status), RootCause: f.RootCause,
+		DueDate: fmtDate(f.DueDate), Severity: string(f.Severity), Status: string(f.Status), RootCause: f.RootCause, RootCauseOther: f.RootCauseOther,
 	}
 	if f.RootCauseCategory != nil {
 		v.RootCauseCategory = string(*f.RootCauseCategory)
@@ -139,6 +139,7 @@ func (s *Server) findingUpdate(w http.ResponseWriter, r *http.Request) {
 	f.MaxLen("corrective_action", 1000)
 	f.MaxLen("owner", 80)
 	f.MaxLen("root_cause", 1000)
+	v.RootCauseOther = f.Other("root_cause", v.RootCauseCategory)
 	sev, st := gen.FindingSeverity(v.Severity), gen.FindingStatus(v.Status)
 	if !sev.Valid() {
 		f.Errors["severity"] = appctx.T(ctx, "قيمة غير صالحة")
@@ -157,6 +158,7 @@ func (s *Server) findingUpdate(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.q.UpdateFinding(ctx, gen.UpdateFindingParams{
 		ID: cur.ID, Description: v.Description, CorrectiveAction: v.CorrectiveAction, Owner: v.Owner,
 		DueDate: due, Severity: sev, Status: st, RootCauseCategory: rc, RootCause: v.RootCause,
+		RootCauseOther: v.RootCauseOther,
 	}); err != nil {
 		s.serverError(w, r, err)
 		return
@@ -172,11 +174,11 @@ func findingDiff(cur gen.GetFindingRow, v views.FindingFormValues) map[string]an
 	return domain.Diff(map[string]string{
 		"description": b.Description, "corrective_action": b.CorrectiveAction, "owner": b.Owner,
 		"due_date": b.DueDate, "severity": b.Severity, "status": b.Status,
-		"root_cause_category": b.RootCauseCategory, "root_cause": b.RootCause,
+		"root_cause_category": b.RootCauseCategory, "root_cause": b.RootCause, "root_cause_other": b.RootCauseOther,
 	}, map[string]string{
 		"description": v.Description, "corrective_action": v.CorrectiveAction, "owner": v.Owner,
 		"due_date": v.DueDate, "severity": v.Severity, "status": v.Status,
-		"root_cause_category": v.RootCauseCategory, "root_cause": v.RootCause,
+		"root_cause_category": v.RootCauseCategory, "root_cause": v.RootCause, "root_cause_other": v.RootCauseOther,
 	})
 }
 

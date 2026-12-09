@@ -1,0 +1,66 @@
+package views
+
+import "github.com/HZamzami/kidana-quality/internal/domain"
+
+// OtherInput is the text box under a choice that has «أخرى». Put the choice
+// and this box inside one element with x-data="otherToggle" and
+// x-on:change="sync": the box shows only while «أخرى» is picked. open is
+// whether «أخرى» is picked now, so the page renders right before scripts run.
+templ OtherInput(name, label, value string, open bool, errs map[string]string) {
+	<div
+		x-show="isOther"
+		if !open {
+			x-cloak
+		}
+	>
+		@TextField(name, label, value, true, errs, templ.Attributes{"maxlength": "120", "data-other-input": "1", "placeholder": t(ctx, "اكتب ما هو")})
+	</div>
+}
+
+// PeopleRows is a list of people (name and phone) that grows one row at a
+// time with «＋». The server reads <prefix>_name and <prefix>_phone in order.
+templ PeopleRows(prefix, label, addLabel string, people []domain.Person, errs map[string]string) {
+	<fieldset id={ "f_" + prefix } class="scroll-mt-24" x-data="repeater" data-max="20">
+		<legend class="label">{ label }</legend>
+		<div data-rows class="space-y-2">
+			for _, p := range people {
+				@personRow(prefix, p)
+			}
+		</div>
+		<template data-row-template>
+			@personRow(prefix, domain.Person{})
+		</template>
+		<button type="button" class="btn btn-outline mt-2" x-on:click="add" x-show="!full">
+			<span aria-hidden="true">＋</span> { addLabel }
+		</button>
+		@FieldError(errs, prefix)
+	</fieldset>
+}
+
+templ personRow(prefix string, p domain.Person) {
+	<div data-row class="grid grid-cols-[minmax(0,1fr)_minmax(0,9.5rem)_auto] gap-2 items-center">
+		<input class="input" name={ prefix + "_name" } value={ p.Name } maxlength="120" placeholder={ t(ctx, "الاسم") } aria-label={ t(ctx, "الاسم") } dir="auto"/>
+		<input class="input num" name={ prefix + "_phone" } value={ p.Phone } maxlength="20" inputmode="tel" dir="ltr" placeholder="05xxxxxxxx" aria-label={ t(ctx, "رقم الجوال") }/>
+		<button type="button" class="btn btn-ghost px-3" x-on:click="remove" aria-label={ t(ctx, "حذف") } title={ t(ctx, "حذف") }>
+			<span aria-hidden="true">✕</span>
+		</button>
+	</div>
+}
+
+// PeopleList shows witnesses (or any people) on a detail page or print.
+templ PeopleList(people []domain.Person) {
+	if len(people) == 0 {
+		—
+	} else {
+		<ul class="space-y-0.5">
+			for _, p := range people {
+				<li>
+					<span dir="auto">{ p.Name }</span>
+					if p.Phone != "" {
+						<span class="text-ink-80 font-normal"> · </span><a class="num font-normal underline decoration-ink-30" dir="ltr" href={ templ.SafeURL("tel:" + p.Phone) }>{ p.Phone }</a>
+					}
+				</li>
+			}
+		</ul>
+	}
+}

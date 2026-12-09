@@ -1707,4 +1707,16 @@ var en = map[string]string{
 	"رقم ماكسيمو: ":                    "Maximo number: ",
 	"رقم ماكسيمو":                      "Maximo number",
 	"7) النوع واحد من: صيانة وقائية (PM)، صيانة تصحيحية (CM)، صيانة طارئة (EM)، صيانة تنبؤية (PdM). «رقم ماكسيمو» اختياري: رقم الأمر المقابل في IBM Maximo إن وجد.": "7) The type is one of: Preventive maintenance (PM), Corrective maintenance (CM), Emergency maintenance (EM), Predictive maintenance (PdM). «Maximo number» is optional: the matching IBM Maximo order number, if any.",
+
+	// other text, phone numbers, people lists
+	"اكتب ما هو":                          "Say what it is",
+	"اكتب ما هو «أخرى»":                   "Say what «Other» is",
+	"رقم جوال غير صالح (مثال 0551234567)": "Invalid mobile number (e.g. 0551234567)",
+	"السطر %d: اكتب الاسم، ورقم الجوال إن وُجد بصيغة صحيحة (مثال 0551234567)": "Line %d: enter the name, and the mobile number if any in a valid form (e.g. 0551234567)",
+	"الحد الأقصى %d": "At most %d",
+	"رقم الجوال":     "Mobile number",
+
+	// finding root cause other
+	"ما السبب الآخر؟": "What is the other cause?",
+	"السبب الآخر":     "Other cause",
 }

@@ -66,7 +66,7 @@ LIMIT 500;
 UPDATE findings SET description = $2, corrective_action = $3, owner = $4, due_date = $5,
                     severity = $6, status = $7,
                     root_cause_category = sqlc.narg(root_cause_category), root_cause = sqlc.arg(root_cause),
-                    updated_at = now()
+                    root_cause_other = sqlc.arg(root_cause_other), updated_at = now()
 WHERE id = $1
 RETURNING *;
 
