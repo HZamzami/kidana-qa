@@ -580,6 +580,103 @@ document.addEventListener("alpine:init", () => {
 
   // Drill time editor: the report's day and clock time, then the response
   // and repair durations as h:mm with ± buttons; shows the total live.
+  // Live weighted score while filling a فرضية: «تم» full weight, «تم جزئياً»
+  // half, «لا ينطبق» left out (as domain.DrillScoreWeighted).
+  Alpine.data("drillLiveScore", () => ({
+    text: "—",
+    cls: "",
+    left: "",
+    init() {
+      this.root = this.$el;
+      this.recalc();
+    },
+    recalc() {
+      const credit = { pass: 1, partial: 0.5, fail: 0 };
+      let got = 0, total = 0, open = 0, msg = "";
+      this.root.querySelectorAll(".drill-crit").forEach((c) => {
+        const w = parseFloat(c.dataset.weight || "0");
+        msg = c.dataset.leftMsg || msg;
+        const on = c.querySelector('input[name="result"]:checked');
+        if (!on) { open++; return; }
+        if (!(on.value in credit) || w <= 0) return;
+        got += w * credit[on.value];
+        total += w;
+      });
+      const mark = parseFloat(this.root.dataset.passMark || "70");
+      if (total === 0) { this.text = "—"; this.cls = ""; }
+      else {
+        const v = Math.round((got / total) * 10000) / 100;
+        this.text = v + "%";
+        this.cls = v >= mark ? "text-green" : "text-fail";
+      }
+      this.left = open > 0 ? msg.replace("%d", open) : "";
+    },
+  }));
+
+  // Scenario editor: one card per معيار; the weights must add up to 100.
+  Alpine.data("criteriaEditor", () => ({
+    total: "0",
+    ok: false,
+    init() {
+      this.root = this.$el;
+      this.list = this.root.querySelector("[data-cards]");
+      this.tpl = this.root.querySelector("template[data-card-template]");
+      this.recalc();
+    },
+    cards() {
+      return Array.from(this.list.querySelectorAll("[data-card]"));
+    },
+    num(v) {
+      v = String(v || "").replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace("\u066b", ".");
+      const n = parseFloat(v);
+      return isNaN(n) ? 0 : n;
+    },
+    recalc() {
+      let sum = 0;
+      this.cards().forEach((c, i) => {
+        c.querySelector("[data-num]").textContent = i + 1;
+        sum += this.num(c.querySelector('[name="crit_weight"]').value);
+      });
+      sum = Math.round(sum * 100) / 100;
+      this.total = String(sum);
+      this.ok = Math.abs(sum - 100) <= 0.05;
+    },
+    add() {
+      const node = this.tpl.content.firstElementChild.cloneNode(true);
+      this.list.appendChild(node);
+      node.querySelector('[name="crit_label"]').focus();
+      this.recalc();
+    },
+    card(e) {
+      return e.target.closest("[data-card]");
+    },
+    up(e) {
+      const c = this.card(e), p = c.previousElementSibling;
+      if (p) this.list.insertBefore(c, p);
+      this.recalc();
+    },
+    down(e) {
+      const c = this.card(e), n = c.nextElementSibling;
+      if (n) this.list.insertBefore(n, c);
+      this.recalc();
+    },
+    remove(e) {
+      const c = this.card(e);
+      if (this.cards().length > 1) c.remove();
+      else c.querySelectorAll("input, textarea").forEach((i) => (i.value = ""));
+      this.recalc();
+    },
+    even() {
+      const cs = this.cards(), n = cs.length;
+      const each = Math.floor(10000 / n) / 100;
+      cs.forEach((c, i) => {
+        const w = i === n - 1 ? Math.round((100 - each * (n - 1)) * 100) / 100 : each;
+        c.querySelector('[name="crit_weight"]').value = String(w);
+      });
+      this.recalc();
+    },
+  }));
+
   Alpine.data("drillTimeEditor", () => ({
     total: "—", root: null,
     init() { this.root = this.$el; this.recalc(); },

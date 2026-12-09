@@ -359,9 +359,9 @@ func HelpPage() templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var19 string
-					templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "لكل معيار اختر «تم» أو «لم يتم» مع السبب. ما ليس بيد المقاول أو لا يخص هذه الفرضية اختر له «لا ينطبق» فلا يُحسب. ثم «إرسال الفرضية». أخطأت بعد الإرسال؟ يمكنك إعادة فتح فرضيتك خلال 24 ساعة."))
+					templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "اقرأ «كيف أتحقق؟» تحت كل معيار، ثم اضغط «تم». إن تحقق بعضه اختر «تم جزئياً» واكتب ما نقص، وإن لم يتحقق اختر «لم يتم» مع السبب وأرفق صورة. ما ليس بيد المقاول اختر له «لا ينطبق» فلا يُحسب. ثم «إرسال الفرضية». أخطأت بعد الإرسال؟ يمكنك إعادة فتح فرضيتك خلال 24 ساعة."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 64, Col: 355}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 64, Col: 488}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
 					if templ_7745c5c3_Err != nil {
@@ -977,9 +977,9 @@ func HelpPage() templ.Component {
 				}
 				ctx = templ.InitializeContext(ctx)
 				var templ_7745c5c3_Var55 string
-				templ_7745c5c3_Var55, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "الفرضية اختبار مفاجئ لجاهزية المقاول: نفتعل عطلاً ونقيس سرعة استجابته وهل جاء بالأدوات واتبع السلامة. النتيجة = ما تم ÷ (ما تم + ما لم يتم)، وتنجح من 70%. تدخل في تقييم المقاول بعد 3 فرضيات في الفترة، ولا علاقة لها بفحوصات أوامر العمل."))
+				templ_7745c5c3_Var55, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "الفرضية اختبار مفاجئ لجاهزية المقاول: نفتعل عطلاً ونقيس سرعة استجابته وهل جاء بالأدوات واتبع السلامة. لكل معيار وزن، و«تم جزئياً» يأخذ نصف وزنه؛ النتيجة = أوزان ما تم ÷ أوزان المعايير المحتسبة، ولكل سيناريو حد نجاح (70% ما لم يُغيَّر). تدخل في تقييم المقاول بعد 3 فرضيات في الفترة، ولا علاقة لها بفحوصات أوامر العمل."))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 148, Col: 431}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 148, Col: 583}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var55))
 				if templ_7745c5c3_Err != nil {

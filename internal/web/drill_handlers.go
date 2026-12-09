@@ -117,7 +117,64 @@ func (s *Server) loadDrill(ctx context.Context, d gen.GetDrillRow) (views.DrillS
 	return v, nil
 }
 
-func drillOutcomes(rs []gen.DrillResult) []string {
+// weightedAnswers pairs a run's results with their criteria's current weights.
+func weightedAnswers(rs []gen.ListDrillResultsRow) []domain.WeightedAnswer {
+	out := make([]domain.WeightedAnswer, len(rs))
+	for i, r := range rs {
+		out[i] = domain.WeightedAnswer{Weight: r.Weight, Retired: r.Retired}
+		if r.Result != nil {
+			out[i].Result = string(*r.Result)
+		}
+	}
+	return out
+}
+
+// drillScoreOf scores a run with its scenario's weights and pass mark;
+// nil, nil when nothing counts.
+func drillScoreOf(rs []gen.ListDrillResultsRow, passMark float64) (*float64, *bool) {
+	v := domain.DrillScoreWeighted(weightedAnswers(rs))
+	if v < 0 {
+		return nil, nil
+	}
+	p := domain.DrillPassedAt(v, passMark)
+	return &v, &p
+}
+
+// recalcScenarioDrills re-scores every submitted run of a scenario after its
+// weights or pass mark changed, and returns how many scores moved.
+func recalcScenarioDrills(ctx context.Context, q *gen.Queries, scenarioID int64, passMark float64) (int, error) {
+	ids, err := q.ListSubmittedDrillIDs(ctx, scenarioID)
+	if err != nil {
+		return 0, err
+	}
+	changed := 0
+	for _, id := range ids {
+		d, err := q.GetDrill(ctx, id)
+		if err != nil {
+			return changed, err
+		}
+		rs, err := q.ListDrillResults(ctx, id)
+		if err != nil {
+			return changed, err
+		}
+		score, passed := drillScoreOf(rs, passMark)
+		if eqFloatPtr(score, d.Score) && eqBoolPtr(passed, d.Passed) {
+			continue
+		}
+		if err := q.SetDrillScore(ctx, gen.SetDrillScoreParams{ID: id, Score: score, Passed: passed}); err != nil {
+			return changed, err
+		}
+		changed++
+	}
+	return changed, nil
+}
+
+func eqFloatPtr(a, b *float64) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+func eqBoolPtr(a, b *bool) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
+
+func drillOutcomes(rs []gen.ListDrillResultsRow) []string {
 	out := make([]string, len(rs))
 	for i, r := range rs {
 		if r.Result != nil {
@@ -265,7 +322,7 @@ func (s *Server) drillsDashboard(w http.ResponseWriter, r *http.Request) {
 		default:
 			t := domain.MeasureDrill(row.ReportedAt, row.ArrivedAt, row.RestoredAt)
 			runs = append(runs, domain.DrillRun{
-				Score: row.Score, NoShow: row.NoShow, Response: t.Response, Repair: t.Repair,
+				Score: row.Score, Passed: row.Passed, NoShow: row.NoShow, Response: t.Response, Repair: t.Repair,
 				Site: i18n.Pick(l, row.SiteName, row.SiteNameEn), Contractor: i18n.Pick(l, row.ContractorName, row.ContractorNameEn),
 				Scenario: row.ScenarioName, System: i18n.Pick(l, row.SystemName, row.SystemNameEn),
 			})
@@ -341,7 +398,11 @@ func (s *Server) drillsExport(w http.ResponseWriter, r *http.Request) {
 		}
 		byDrill[rs.DrillID] = append(byDrill[rs.DrillID], excel.DrillResultExport{
 			Pos: int(rs.Pos), Label: rs.Label, Expected: rs.Expected, Result: res, Reason: rs.Reason, Note: rs.Note,
+			Weight: rs.Weight,
 		})
+		if rs.Retired {
+			byDrill[rs.DrillID][len(byDrill[rs.DrillID])-1].Weight = -1
+		}
 	}
 	l := appctx.Lang(ctx)
 	items := make([]excel.DrillExport, len(rows))
@@ -655,6 +716,9 @@ func (s *Server) drillResult(w http.ResponseWriter, r *http.Request) {
 	if result == nil || *result != gen.DrillOutcomeFail || !slices.Contains(domain.DrillReasonOrder, reason) {
 		reason = ""
 	}
+	if result != nil && !(*result).Valid() {
+		result = nil
+	}
 	if err := s.q.SetDrillResult(ctx, gen.SetDrillResultParams{
 		DrillID: d.ID, Pos: int32(pos), Result: result, Reason: reason, Note: clip(f.Str("note"), 500), //nolint:gosec // 1..40
 	}); err != nil {
@@ -763,9 +827,20 @@ func (s *Server) drillSubmit(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
+	photos, err := s.q.ListAttachmentsByDrill(ctx, &d.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	hasPhoto := map[int32]bool{}
+	for _, p := range photos {
+		if p.DrillPos != nil {
+			hasPhoto[*p.DrillPos] = true
+		}
+	}
 	in := domain.DrillSubmit{Reported: d.ReportedAt, Arrived: d.ArrivedAt, Restored: d.RestoredAt, NoShow: d.NoShow}
 	for _, rs := range results {
-		a := domain.DrillAnswer{Reason: rs.Reason}
+		a := domain.DrillAnswer{Reason: rs.Reason, Note: rs.Note, HasPhoto: hasPhoto[rs.Pos]}
 		if rs.Result != nil {
 			a.Result = string(*rs.Result)
 		}
@@ -782,12 +857,7 @@ func (s *Server) drillSubmit(w http.ResponseWriter, r *http.Request) {
 		s.renderDrill(w, r, http.StatusUnprocessableEntity, d, errs)
 		return
 	}
-	var score *float64
-	var passed *bool
-	if v := domain.DrillScore(drillOutcomes(results)); v >= 0 {
-		p := domain.DrillPassed(v)
-		score, passed = &v, &p
-	}
+	score, passed := drillScoreOf(results, d.PassMark)
 	_ = r.ParseForm()
 	lat, lng, acc, _ := geoFields(r)
 	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
@@ -1002,13 +1072,17 @@ func (s *Server) drillScenarioEdit(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	lines := make([]domain.CriterionLine, len(crit))
-	for i, c := range crit {
-		lines[i] = domain.CriterionLine{Label: c.Label, Expected: c.Expected}
-	}
 	v := views.ScenarioValues{
 		Name: sc.Name, TargetSystem: sc.TargetSystem, Description: sc.Description, Method: sc.Method,
-		Mitigation: sc.Mitigation, Criteria: domain.CriteriaText(lines), Active: sc.Active,
+		MeasureMethod: sc.MeasureMethod, Mitigation: sc.Mitigation, Active: sc.Active, PassMark: domain.Fmt2(sc.PassMark),
+	}
+	for _, c := range crit {
+		if !c.Active {
+			continue
+		}
+		v.Crits = append(v.Crits, domain.CriterionInput{
+			ID: c.ID, Label: c.Label, Expected: c.Expected, Guidance: c.Guidance, Weight: c.Weight, WeightText: domain.Fmt2(c.Weight),
+		})
 	}
 	if sc.SystemID != nil {
 		v.System = idStr(*sc.SystemID)
@@ -1016,7 +1090,44 @@ func (s *Server) drillScenarioEdit(w http.ResponseWriter, r *http.Request) {
 	if sc.TargetResponseMin != nil {
 		v.TargetMin = strconv.Itoa(int(*sc.TargetResponseMin))
 	}
-	s.scenarioForm(w, r, http.StatusOK, views.ScenarioFormData{ID: id, V: v})
+	runs := 0
+	if ids, err := s.q.ListSubmittedDrillIDs(ctx, id); err == nil {
+		runs = len(ids)
+	}
+	s.scenarioForm(w, r, http.StatusOK, views.ScenarioFormData{ID: id, V: v, Runs: runs})
+}
+
+// readCriteriaCards reads the editor's معيار cards (parallel crit_* fields).
+func readCriteriaCards(r *http.Request) []domain.CriterionInput {
+	_ = r.ParseForm()
+	labels := r.PostForm["crit_label"]
+	field := func(name string, i int) string {
+		vs := r.PostForm[name]
+		if i < len(vs) {
+			return strings.TrimSpace(vs[i])
+		}
+		return ""
+	}
+	var out []domain.CriterionInput
+	for i := range labels {
+		c := domain.CriterionInput{
+			Label: strings.Join(strings.Fields(labels[i]), " "), Expected: field("crit_expected", i), Guidance: field("crit_guidance", i),
+			WeightText: domain.ASCIIDigits(field("crit_weight", i)),
+		}
+		if c.Label == "" && c.Expected == "" && c.Guidance == "" && c.WeightText == "" {
+			continue // an empty card added by mistake
+		}
+		if id, err := strconv.ParseInt(field("crit_id", i), 10, 64); err == nil {
+			c.ID = id
+		}
+		w, err := strconv.ParseFloat(strings.ReplaceAll(c.WeightText, "\u066b", "."), 64)
+		if err != nil {
+			w = -1
+		}
+		c.Weight = w
+		out = append(out, c)
+	}
+	return out
 }
 
 func (s *Server) drillScenarioSave(w http.ResponseWriter, r *http.Request) {
@@ -1032,12 +1143,13 @@ func (s *Server) drillScenarioSave(w http.ResponseWriter, r *http.Request) {
 	f := newForm(r)
 	v := views.ScenarioValues{
 		Name: f.Required("name", appctx.T(ctx, "نوع العطل")), TargetSystem: f.Str("target_system"), System: f.Str("system_id"),
-		Description: f.Str("description"), Method: f.Str("method"), Mitigation: f.Str("mitigation"),
-		TargetMin: domain.ASCIIDigits(f.Str("target_response_min")), Criteria: r.PostFormValue("criteria"), Active: id == 0 || f.Bool("active"),
+		Description: f.Str("description"), Method: f.Str("method"), MeasureMethod: f.Str("measure_method"), Mitigation: f.Str("mitigation"),
+		TargetMin: domain.ASCIIDigits(f.Str("target_response_min")), Active: id == 0 || f.Bool("active"),
+		PassMark: domain.ASCIIDigits(f.Str("pass_mark")), Crits: readCriteriaCards(r),
 	}
 	f.MaxLen("name", 120)
 	f.MaxLen("target_system", 80)
-	for _, k := range []string{"description", "method", "mitigation"} {
+	for _, k := range []string{"description", "method", "measure_method", "mitigation"} {
 		f.MaxLen(k, 4000)
 	}
 	var target *int32
@@ -1050,46 +1162,60 @@ func (s *Server) drillScenarioSave(w http.ResponseWriter, r *http.Request) {
 			target = &t
 		}
 	}
-	lines, msg := domain.ParseCriteriaLines(v.Criteria)
-	if msg != "" {
-		f.Errors["criteria"] = appctx.T(ctx, msg)
+	passMark, err := strconv.ParseFloat(v.PassMark, 64)
+	if err != nil {
+		passMark = 0
+	}
+	cerrs, total := domain.ValidateScenarioCriteria(v.Crits, passMark)
+	for k, msg := range cerrs {
+		if k == "weights" {
+			f.Errors["criteria"] = appctx.Tf(ctx, "مجموع الأوزان يجب أن يكون 100%% (الآن %s%%). اضغط «توزيع بالتساوي» أو عدّل الأوزان.", domain.Fmt2(total))
+			continue
+		}
+		f.Errors[k] = appctx.T(ctx, msg)
+	}
+	runs := 0
+	if id != 0 {
+		if ids, err := s.q.ListSubmittedDrillIDs(ctx, id); err == nil {
+			runs = len(ids)
+		}
 	}
 	if !f.Valid() {
-		s.scenarioForm(w, r, http.StatusUnprocessableEntity, views.ScenarioFormData{ID: id, V: v, Errors: f.Errors})
+		s.scenarioForm(w, r, http.StatusUnprocessableEntity, views.ScenarioFormData{ID: id, V: v, Runs: runs, Errors: f.Errors})
 		return
 	}
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	recalculated := 0
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		var err error
 		if id == 0 {
 			id, err = q.CreateDrillScenario(ctx, gen.CreateDrillScenarioParams{
 				Name: v.Name, TargetSystem: v.TargetSystem, SystemID: f.OptID("system_id"), Description: v.Description,
-				Method: v.Method, Mitigation: v.Mitigation, TargetResponseMin: target,
+				Method: v.Method, Mitigation: v.Mitigation, TargetResponseMin: target, PassMark: passMark, MeasureMethod: v.MeasureMethod,
 			})
 		} else {
 			err = q.UpdateDrillScenario(ctx, gen.UpdateDrillScenarioParams{
 				ID: id, Name: v.Name, TargetSystem: v.TargetSystem, SystemID: f.OptID("system_id"), Description: v.Description,
 				Method: v.Method, Mitigation: v.Mitigation, TargetResponseMin: target, Active: v.Active,
+				PassMark: passMark, MeasureMethod: v.MeasureMethod,
 			})
 		}
 		if err != nil {
 			return err
 		}
-		if err := q.DeleteDrillCriteria(ctx, id); err != nil {
+		if err := saveScenarioCriteria(ctx, q, id, v.Crits); err != nil {
 			return err
 		}
-		for i, c := range lines {
-			if err := q.AddDrillCriterion(ctx, gen.AddDrillCriterionParams{
-				ScenarioID: id, Pos: int32(i + 1), Label: c.Label, Expected: c.Expected, //nolint:gosec // ≤ 40
-			}); err != nil {
-				return err
-			}
+		if recalculated, err = recalcScenarioDrills(ctx, q, id, passMark); err != nil {
+			return err
 		}
-		s.audit(ctx, q, "drill_scenario", id, "saved", map[string]any{"name": v.Name, "criteria": len(lines)})
+		s.audit(ctx, q, "drill_scenario", id, "saved", map[string]any{
+			"name": v.Name, "criteria": len(v.Crits), "pass_mark": passMark, "recalculated": recalculated,
+		})
 		return nil
 	})
 	if isUniqueViolation(err) {
-		s.scenarioForm(w, r, http.StatusUnprocessableEntity, views.ScenarioFormData{ID: id, V: v,
+		s.scenarioForm(w, r, http.StatusUnprocessableEntity, views.ScenarioFormData{ID: id, V: v, Runs: runs,
 			Errors: map[string]string{"name": appctx.T(ctx, "يوجد سيناريو بهذا الاسم")}})
 		return
 	}
@@ -1097,6 +1223,57 @@ func (s *Server) drillScenarioSave(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.flash(ctx, appctx.T(ctx, "تم حفظ السيناريو"), "ok")
+	msg := appctx.T(ctx, "تم حفظ السيناريو")
+	if recalculated > 0 {
+		msg += " · " + appctx.Tf(ctx, "أعيد احتساب %s", domain.CountIn(appctx.Lang(ctx), recalculated, domain.NounDrill))
+	}
+	s.flash(ctx, msg, "ok")
 	http.Redirect(w, r, "/drill-scenarios", http.StatusSeeOther)
+}
+
+// saveScenarioCriteria updates the criteria in place: cards keep their ids
+// (so past runs keep pointing at them), new cards are added, and a removed
+// criterion is deleted if no run used it, else retired.
+func saveScenarioCriteria(ctx context.Context, q *gen.Queries, scenarioID int64, cards []domain.CriterionInput) error {
+	cur, err := q.ListDrillCriteria(ctx, scenarioID)
+	if err != nil {
+		return err
+	}
+	keep := map[int64]bool{}
+	for i, c := range cards {
+		pos := int32(i + 1) //nolint:gosec // ≤ 40
+		if c.ID != 0 {
+			n, err := q.UpdateDrillCriterion(ctx, gen.UpdateDrillCriterionParams{
+				ID: c.ID, ScenarioID: scenarioID, Pos: pos, Label: c.Label, Expected: c.Expected, Guidance: c.Guidance, Weight: c.Weight,
+			})
+			if err != nil {
+				return err
+			}
+			if n == 1 {
+				keep[c.ID] = true
+				continue
+			}
+		}
+		nid, err := q.AddDrillCriterion(ctx, gen.AddDrillCriterionParams{
+			ScenarioID: scenarioID, Pos: pos, Label: c.Label, Expected: c.Expected, Guidance: c.Guidance, Weight: c.Weight,
+		})
+		if err != nil {
+			return err
+		}
+		keep[nid] = true
+	}
+	retired := int32(1000) //nolint:gosec // retired criteria sit after the active ones
+	for _, c := range cur {
+		if keep[c.ID] {
+			continue
+		}
+		if err := q.DeleteUnusedDrillCriterion(ctx, c.ID); err != nil {
+			return err
+		}
+		retired++
+		if err := q.RemoveDrillCriterion(ctx, gen.RemoveDrillCriterionParams{ID: c.ID, RetiredPos: retired}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

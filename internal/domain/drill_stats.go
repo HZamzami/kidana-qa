@@ -9,6 +9,7 @@ import (
 // DrillRun is one submitted فرضية, as the dashboard needs it.
 type DrillRun struct {
 	Score                      *float64
+	Passed                     *bool // as stored: against the scenario's own pass mark
 	NoShow                     bool
 	Response, Repair           *time.Duration
 	Site, Contractor, Scenario string
@@ -98,7 +99,7 @@ func groupDrills(name string, runs []DrillRun) DrillGroup {
 		}
 		scored++
 		sum += *r.Score
-		if DrillPassed(*r.Score) {
+		if (r.Passed != nil && *r.Passed) || (r.Passed == nil && DrillPassed(*r.Score)) {
 			g.Passed++
 		}
 	}

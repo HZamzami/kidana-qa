@@ -61,17 +61,17 @@ func TestMeasureDrill(t *testing.T) {
 func TestValidateDrill(t *testing.T) {
 	now := time.Now()
 	later := now.Add(10 * time.Minute)
-	ok := DrillSubmit{Reported: &now, Arrived: &later, Answers: []DrillAnswer{{DrillPass, ""}, {DrillFail, "no_tools"}}}
+	ok := DrillSubmit{Reported: &now, Arrived: &later, Answers: []DrillAnswer{{Result: DrillPass}, {Result: DrillFail, Reason: "no_tools", HasPhoto: true}}}
 	if e := ValidateDrill(ok); len(e) != 0 {
 		t.Fatalf("valid: %v", e)
 	}
 	bad := ok
-	bad.Answers = []DrillAnswer{{DrillFail, ""}}
+	bad.Answers = []DrillAnswer{{Result: DrillFail, HasPhoto: true}}
 	if e := ValidateDrill(bad); e[""] == "" {
 		t.Fatal("a fail needs a reason")
 	}
 	bad = ok
-	bad.Answers = []DrillAnswer{{"", ""}}
+	bad.Answers = []DrillAnswer{{}}
 	if e := ValidateDrill(bad); e[""] == "" {
 		t.Fatal("every criterion answered")
 	}
@@ -80,7 +80,7 @@ func TestValidateDrill(t *testing.T) {
 	if e := ValidateDrill(bad); e["arrived_at"] == "" {
 		t.Fatal("arrival before the call")
 	}
-	if e := ValidateDrill(DrillSubmit{NoShow: true, Reported: &now, Answers: []DrillAnswer{{"", ""}}}); len(e) != 0 {
+	if e := ValidateDrill(DrillSubmit{NoShow: true, Reported: &now, Answers: []DrillAnswer{{}}}); len(e) != 0 {
 		t.Fatalf("a no-show needs only the call time: %v", e)
 	}
 	if e := ValidateDrill(DrillSubmit{NoShow: true}); e["reported_at"] == "" {

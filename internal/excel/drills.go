@@ -28,6 +28,7 @@ type DrillExport struct {
 type DrillResultExport struct {
 	Pos                                   int
 	Label, Expected, Result, Reason, Note string
+	Weight                                float64 // -1 when retired or gone
 }
 
 // DrillsWorkbook exports فرضيات in two sheets: one row per فرضية, and one row
@@ -121,9 +122,9 @@ func DrillsWorkbook(l i18n.Lang, items []DrillExport) (*excelize.File, error) {
 	}
 	_ = f.SetSheetView(sh2, 0, &excelize.ViewOptions{RightToLeft: &rtl})
 	h2 := []string{i18n.T(l, "الفرضية"), i18n.T(l, "التاريخ"), i18n.T(l, "السيناريو"), i18n.T(l, "الموقع"), i18n.T(l, "المقاول"),
-		"#", i18n.T(l, "المعيار"), i18n.T(l, "النتيجة المتوقعة"), i18n.T(l, "النتيجة"), i18n.T(l, "السبب"), i18n.T(l, "ملاحظة")}
+		"#", i18n.T(l, "المعيار"), i18n.T(l, "النتيجة المتوقعة"), i18n.T(l, "النتيجة"), i18n.T(l, "السبب"), i18n.T(l, "ملاحظة"), i18n.T(l, "الوزن %")}
 	setRow(f, sh2, 1, toAny(h2), st.head)
-	_ = f.SetColWidth(sh2, "A", "K", 14)
+	_ = f.SetColWidth(sh2, "A", "L", 14)
 	_ = f.SetColWidth(sh2, "C", "C", 26)
 	_ = f.SetColWidth(sh2, "F", "F", 5)
 	_ = f.SetColWidth(sh2, "G", "H", 40)
@@ -139,7 +140,7 @@ func DrillsWorkbook(l i18n.Lang, items []DrillExport) (*excelize.File, error) {
 				style = st.fail
 			}
 			vals := []any{it.Ref, dayOf(it.Day), it.Scenario, it.Site, it.Contractor, rs.Pos, rs.Label, rs.Expected,
-				lbl(domain.DrillResultLabels, rs.Result), lbl(domain.DrillReasonLabels, rs.Reason), rs.Note}
+				lbl(domain.DrillResultLabels, rs.Result), lbl(domain.DrillReasonLabels, rs.Reason), rs.Note, weightCell(rs.Weight)}
 			for ci, v := range vals {
 				a := axis(ci+1, row)
 				_ = f.SetCellValue(sh2, a, v)
@@ -151,6 +152,8 @@ func DrillsWorkbook(l i18n.Lang, items []DrillExport) (*excelize.File, error) {
 					s = st.num
 				case 6, 7, 10:
 					s = st.wrap
+				case 11:
+					s = st.num
 				case 8:
 					s = style
 				}
@@ -167,4 +170,11 @@ func DrillsWorkbook(l i18n.Lang, items []DrillExport) (*excelize.File, error) {
 	}
 	f.SetActiveSheet(0)
 	return f, nil
+}
+
+func weightCell(w float64) any {
+	if w < 0 {
+		return ""
+	}
+	return w
 }

@@ -256,6 +256,32 @@ input[type="checkbox"]:not(.sr-only) {
 .chip-fail input:checked + span {
   @apply border-fail bg-fail-10 text-fail;
 }
+.chip-partial input:checked + span {
+  @apply border-gold bg-gold-10 text-ink;
+}
+/* The big «تم» tile: the usual answer, a thumb-sized checkbox-like target. */
+.drill-done {
+  @apply block;
+}
+.drill-done input {
+  @apply sr-only;
+}
+.drill-done > span {
+  @apply flex items-center justify-center gap-2 rounded-xl border-2 border-ink-10 bg-white px-4 min-h-14 text-base
+    font-semibold text-ink-80 cursor-pointer select-none transition-colors;
+}
+.drill-done input:focus-visible + span {
+  @apply outline-2 outline-offset-2 outline-sky;
+}
+.drill-done input:checked + span {
+  @apply border-green bg-green-10 text-green;
+}
+.drill-partial-hint {
+  display: none;
+}
+.drill-crit:has(.chip-partial input:checked) .drill-partial-hint {
+  display: block;
+}
 .drill-reasons {
   display: none;
 }

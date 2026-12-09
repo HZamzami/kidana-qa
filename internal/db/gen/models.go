@@ -136,6 +136,7 @@ type DrillOutcome string
 
 const (
 	DrillOutcomePass     DrillOutcome = "pass"
+	DrillOutcomePartial  DrillOutcome = "partial"
 	DrillOutcomeFail     DrillOutcome = "fail"
 	DrillOutcomeNa       DrillOutcome = "na"
 	DrillOutcomeExternal DrillOutcome = "external"
@@ -179,6 +180,7 @@ func (ns NullDrillOutcome) Value() (driver.Value, error) {
 func (e DrillOutcome) Valid() bool {
 	switch e {
 	case DrillOutcomePass,
+		DrillOutcomePartial,
 		DrillOutcomeFail,
 		DrillOutcomeNa,
 		DrillOutcomeExternal:
@@ -190,6 +192,7 @@ func (e DrillOutcome) Valid() bool {
 func AllDrillOutcomeValues() []DrillOutcome {
 	return []DrillOutcome{
 		DrillOutcomePass,
+		DrillOutcomePartial,
 		DrillOutcomeFail,
 		DrillOutcomeNa,
 		DrillOutcomeExternal,
@@ -1140,17 +1143,22 @@ type DrillCriterium struct {
 	Pos        int32
 	Label      string
 	Expected   string
+	Weight     float64
+	Guidance   string
+	Active     bool
+	UpdatedAt  time.Time
 }
 
 type DrillResult struct {
-	ID       int64
-	DrillID  int64
-	Pos      int32
-	Label    string
-	Expected string
-	Result   *DrillOutcome
-	Reason   string
-	Note     string
+	ID          int64
+	DrillID     int64
+	Pos         int32
+	Label       string
+	Expected    string
+	Result      *DrillOutcome
+	Reason      string
+	Note        string
+	CriterionID *int64
 }
 
 type DrillScenario struct {
@@ -1165,6 +1173,8 @@ type DrillScenario struct {
 	Active            bool
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	PassMark          float64
+	MeasureMethod     string
 }
 
 type Finding struct {

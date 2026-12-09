@@ -2,7 +2,6 @@ package domain
 
 import (
 	"fmt"
-	"math"
 	"net/url"
 	"slices"
 	"strconv"
@@ -33,7 +32,7 @@ const (
 
 // «خارج عن إرادة المقاول» was dropped (2026-12): what isn't the contractor's
 // to do is «لا ينطبق». Old answers were moved to na.
-var DrillResultOrder = []string{DrillPass, DrillFail, DrillNA}
+var DrillResultOrder = []string{DrillPass, DrillPartial, DrillFail, DrillNA}
 
 // Standard reasons for a failed criterion (free text in the old system made
 // them impossible to count).
@@ -42,7 +41,7 @@ const ReasonNoShow = "no_show"
 var DrillReasonOrder = []string{ReasonNoShow, "not_started", "late", "no_tools", "no_ppe", "poor_work", "other"}
 
 // DrillCount is how a فرضية's criteria came out.
-type DrillCount struct{ Pass, Fail, NA, Open int }
+type DrillCount struct{ Pass, Partial, Fail, NA, Open int }
 
 // CountDrill tallies results ("" = not answered yet).
 func CountDrill(results []string) DrillCount {
@@ -51,6 +50,8 @@ func CountDrill(results []string) DrillCount {
 		switch r {
 		case DrillPass:
 			c.Pass++
+		case DrillPartial:
+			c.Partial++
 		case DrillFail:
 			c.Fail++
 		case DrillNA:
@@ -62,15 +63,15 @@ func CountDrill(results []string) DrillCount {
 	return c
 }
 
-// DrillScore is pass ÷ (pass + fail) × 100, rounded to 2 decimals; criteria
-// that don't apply are left out.
-// -1 when nothing counts.
+// DrillScore scores with equal weights: (pass + ½ partial) ÷ (pass + partial
+// + fail) × 100, rounded to 2 decimals; criteria that don't apply are left
+// out. -1 when nothing counts. Weighted runs use DrillScoreWeighted.
 func DrillScore(results []string) float64 {
-	c := CountDrill(results)
-	if c.Pass+c.Fail == 0 {
-		return -1
+	ans := make([]WeightedAnswer, len(results))
+	for i, r := range results {
+		ans[i] = WeightedAnswer{Result: r, Weight: 1}
 	}
-	return math.Round(float64(c.Pass)/float64(c.Pass+c.Fail)*10000) / 100
+	return DrillScoreWeighted(ans)
 }
 
 // DrillPassed reports whether a score passes.
@@ -102,7 +103,10 @@ func FmtMinutes(d time.Duration) string {
 }
 
 // DrillAnswer is one criterion as submitted.
-type DrillAnswer struct{ Result, Reason string }
+type DrillAnswer struct {
+	Result, Reason, Note string
+	HasPhoto             bool
+}
 
 // DrillSubmit is what submitting a فرضية checks.
 type DrillSubmit struct {
@@ -127,12 +131,21 @@ func ValidateDrill(in DrillSubmit) map[string]string {
 	if in.Restored != nil && in.Arrived != nil && in.Restored.Before(*in.Arrived) {
 		errs["restored_at"] = "وقت عودة الخدمة قبل وقت الوصول"
 	}
+	// The evaluation policy (دليل سياسة التقييم): «تم جزئياً» says what was
+	// missing; «لم يتم» has a reason (typed when «أخرى») and a photo.
 	for _, a := range in.Answers {
+		note := strings.TrimSpace(a.Note) != ""
 		switch {
 		case !slices.Contains(DrillResultOrder, a.Result):
 			errs[""] = "أجب عن كل المعايير قبل الإرسال"
+		case a.Result == DrillPartial && !note:
+			errs[""] = "اكتب ملاحظة لكل معيار «تم جزئياً»: ما الذي نقص؟"
 		case a.Result == DrillFail && !slices.Contains(DrillReasonOrder, a.Reason):
 			errs[""] = "اختر سبب كل معيار لم يتم"
+		case a.Result == DrillFail && a.Reason == OtherKey && !note:
+			errs[""] = "اكتب السبب في الملاحظة لكل معيار سببه «أخرى»"
+		case a.Result == DrillFail && !a.HasPhoto:
+			errs[""] = "أرفق صورة لكل معيار «لم يتم»"
 		}
 	}
 	return errs

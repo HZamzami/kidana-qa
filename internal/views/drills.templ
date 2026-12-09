@@ -32,7 +32,7 @@ type DrillNewData struct {
 
 type DrillShowData struct {
 	D                                         gen.GetDrillRow
-	Results                                   []gen.DrillResult
+	Results                                   []gen.ListDrillResultsRow
 	Photos                                    []gen.Attachment
 	Times                                     domain.DrillTimes
 	Count                                     domain.DrillCount
@@ -97,8 +97,9 @@ type DrillsListData struct {
 }
 
 type ScenarioValues struct {
-	Name, TargetSystem, System, Description, Method, Mitigation, TargetMin, Criteria string
-	Active                                                                           bool
+	Name, TargetSystem, System, Description, Method, MeasureMethod, Mitigation, TargetMin, PassMark string
+	Crits                                                                                           []domain.CriterionInput
+	Active                                                                                          bool
 }
 
 type ScenarioFormData struct {
@@ -348,7 +349,7 @@ templ DrillShow(d DrillShowData) {
 					<input type="hidden" name="lng" x-ref="lng"/>
 					<input type="hidden" name="accuracy" x-ref="acc"/>
 					<p class="text-sm text-ink-80">
-						{ tf(ctx, "النسبة = ما تم ÷ (ما تم + ما لم يتم). «لا ينطبق» لا يُحسب. النجاح من %d%%.", int(domain.DrillPassMark)) }
+						{ tf(ctx, "النتيجة بأوزان المعايير: «تم» كامل الوزن و«تم جزئياً» نصفه، و«لا ينطبق» لا يُحسب. تنجح من %s.", domain.PctW(d.D.PassMark)) }
 					</p>
 					<button type="submit" class="btn btn-primary btn-lg w-full sm:w-auto">{ t(ctx, "إرسال الفرضية") }</button>
 				</form>
@@ -575,8 +576,15 @@ templ timeRow(key, label, button string, at *time.Time, enabled bool, since stri
 }
 
 templ drillCriteriaEdit(d DrillShowData) {
-	<section class="card p-4 sm:p-5">
-		@drillSection("2", t(ctx, "المعايير"), t(ctx, "قارن ما يحدث بالنتيجة المتوقعة. يُحفظ كل اختيار فوراً."))
+	<section class="card p-4 sm:p-5" x-data="drillLiveScore" x-on:change="recalc" data-pass-mark={ domain.Fmt2(d.D.PassMark) }>
+		@drillSection("2", t(ctx, "المعايير"), t(ctx, "اقرأ «كيف أتحقق؟» ثم اضغط «تم» إن تحقق المعيار. يُحفظ كل اختيار فوراً."))
+		<p class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg bg-ink-5 px-3 py-2 text-sm" aria-live="polite">
+			<span>{ t(ctx, "النتيجة حتى الآن:") }</span>
+			<span class="num text-lg font-semibold" x-bind:class="cls" x-text="text">—</span>
+			<span class="text-ink-60">{ tf(ctx, "حد النجاح %s", domain.PctW(d.D.PassMark)) }</span>
+			<span class="ms-auto text-ink-60" x-text="left"></span>
+		</p>
+		@drillPolicy(d.D.PassMark)
 		<div class="mt-4 space-y-3">
 			for _, r := range d.Results {
 				@drillCriterion(d, r)
@@ -585,20 +593,54 @@ templ drillCriteriaEdit(d DrillShowData) {
 	</section>
 }
 
-templ drillCriterion(d DrillShowData, r gen.DrillResult) {
-	<article class="drill-crit rounded-xl border border-ink-10 p-3 sm:p-4" id={ path("crit-%d", r.Pos) }>
+// drillPolicy is the old form's «دليل سياسة التقييم», folded.
+templ drillPolicy(passMark float64) {
+	<details class="mt-3 rounded-lg border border-sky-60 bg-sky-15 p-3 text-sm">
+		<summary class="cursor-pointer font-medium">{ t(ctx, "دليل سياسة التقييم") }</summary>
+		<ul class="mt-2 list-disc ps-5 space-y-1 text-ink-80">
+			<li>{ t(ctx, "«تم»: تحقق المعيار كما في النتيجة المتوقعة، ويُحتسب له وزنه كاملاً.") }</li>
+			<li>{ t(ctx, "«تم جزئياً»: تحقق بعضه. يُحتسب نصف وزنه، واكتب ما الذي نقص.") }</li>
+			<li>{ t(ctx, "«لم يتم»: لم يتحقق. اختر السبب وأرفق صورة تثبت ذلك.") }</li>
+			<li>{ t(ctx, "«لا ينطبق»: لا يخص هذه الفرضية أو ليس بيد المقاول. لا يُحتسب.") }</li>
+			<li>{ tf(ctx, "النتيجة = مجموع أوزان ما تم ÷ مجموع أوزان المعايير المحتسبة. تنجح الفرضية من %s.", domain.PctW(passMark)) }</li>
+		</ul>
+	</details>
+}
+
+func otherResultOptions() []Option {
+	return labelOptions([]string{domain.DrillPartial, domain.DrillFail, domain.DrillNA}, domain.DrillResultLabels)
+}
+
+templ drillCriterion(d DrillShowData, r gen.ListDrillResultsRow) {
+	<article class="drill-crit rounded-xl border border-ink-10 p-3 sm:p-4" id={ path("crit-%d", r.Pos) } data-weight={ tern(r.Retired, "0", domain.Fmt2(r.Weight)) } data-left-msg={ t(ctx, "بقي %d") }>
 		<form hx-post={ path("/drills/%d/results/%d", d.D.ID, r.Pos) } hx-trigger="change" hx-swap="none">
 			<h3 class="font-semibold leading-snug flex items-start gap-2">
 				<span class="num mt-0.5 grid place-items-center size-6 shrink-0 rounded-full bg-sky-15 text-ink-80 text-xs">{ itoa(int(r.Pos)) }</span>
-				<span>{ r.Label }</span>
+				<span class="flex-1">{ r.Label }</span>
+				if r.Weight >= 0 {
+					<span class="pill bg-ink-5 text-ink-80 text-xs num shrink-0">{ tf(ctx, "الوزن %s", domain.PctW(r.Weight)) }</span>
+				}
 			</h3>
 			if r.Expected != "" {
 				<p class="text-sm text-ink-80 mt-1"><span class="text-ink-60">{ t(ctx, "المتوقع:") }</span> { r.Expected }</p>
 			}
+			if r.Guidance != "" {
+				<details class="mt-2 rounded-lg bg-sky-15 px-3 py-2 text-sm" open>
+					<summary class="cursor-pointer font-medium">{ t(ctx, "كيف أتحقق؟") }</summary>
+					<p class="mt-1 whitespace-pre-line text-ink-80">{ r.Guidance }</p>
+				</details>
+			}
 			<fieldset class="mt-3">
 				<legend class="sr-only">{ t(ctx, "النتيجة") }</legend>
-				<div class="chip-group grid grid-cols-2 sm:grid-cols-4 gap-2">
-					for _, o := range resultOptions() {
+				<label class="drill-done">
+					<input type="radio" name="result" value={ domain.DrillPass } checked?={ r.Result != nil && string(*r.Result) == domain.DrillPass }/>
+					<span>
+						@Icon("check", "size-5")
+						{ t(ctx, "تم") }
+					</span>
+				</label>
+				<div class="chip-group grid grid-cols-3 gap-2 mt-2">
+					for _, o := range otherResultOptions() {
 						<label class={ "chip", "chip-" + o.Value }>
 							<input type="radio" name="result" value={ o.Value } checked?={ r.Result != nil && string(*r.Result) == o.Value }/>
 							<span>{ t(ctx, o.Label) }</span>
@@ -618,9 +660,11 @@ templ drillCriterion(d DrillShowData, r gen.DrillResult) {
 						}
 					</div>
 				</fieldset>
+				<p class="mt-2 text-xs text-fail">{ t(ctx, "أرفق صورة تثبت ذلك (من «صورة لهذا المعيار»). إن كان السبب «أخرى» فاكتبه في الملاحظة.") }</p>
 			</div>
+			<p class="drill-partial-hint mt-3 text-xs text-ink-80">{ t(ctx, "اكتب في الملاحظة ما الذي نقص.") }</p>
 			<label class="sr-only" for={ path("note-%d", r.Pos) }>{ t(ctx, "ملاحظة") }</label>
-			<input class="input h-10 mt-3" id={ path("note-%d", r.Pos) } name="note" value={ r.Note } maxlength="500" placeholder={ t(ctx, "ملاحظة (اختياري)") }/>
+			<input class="input h-10 mt-2" id={ path("note-%d", r.Pos) } name="note" value={ r.Note } maxlength="500" placeholder={ t(ctx, "ملاحظة (اختياري)") }/>
 		</form>
 		<details class="mt-2 text-sm" open?={ len(d.PhotosAt(int(r.Pos))) > 0 }>
 			<summary class="cursor-pointer text-ink-80">{ t(ctx, "صورة لهذا المعيار") }</summary>
@@ -780,7 +824,7 @@ templ drillResult(d DrillShowData) {
 				</div>
 			</div>
 			<p class="text-sm text-ink-80 mt-2">
-				{ tf(ctx, "تم %d · لم يتم %d · لا ينطبق %d", d.Count.Pass, d.Count.Fail, d.Count.NA) }
+				{ tf(ctx, "تم %d · تم جزئياً %d · لم يتم %d · لا ينطبق %d · حد النجاح %s", d.Count.Pass, d.Count.Partial, d.Count.Fail, d.Count.NA, domain.PctW(d.D.PassMark)) }
 			</p>
 		</section>
 	}
@@ -906,6 +950,8 @@ templ drillResultIcon(r *gen.DrillOutcome) {
 				<span class="mt-0.5 size-6 shrink-0 rounded-full bg-fail-20 text-fail grid place-items-center">
 					@Icon("x", "size-4")
 				</span>
+			case gen.DrillOutcomePartial:
+				<span class="mt-0.5 size-6 shrink-0 rounded-full bg-gold-20 text-ink grid place-items-center text-xs font-semibold">½</span>
 			default:
 				<span class="mt-0.5 size-6 shrink-0 rounded-full bg-ink-5 text-ink-60 grid place-items-center text-xs">—</span>
 		}
@@ -925,7 +971,7 @@ templ DrillsDashboard(d DrillsDashData) {
 		@drillFilters("/drills", d.Query, d.Sites, d.Contractors, d.Scenarios, d.Systems, false)
 		<div class="grid gap-3 grid-cols-2 md:grid-cols-3 xl:grid-cols-6 mb-5">
 			@kpi(t(ctx, "فرضيات مكتملة"), itoa(d.Stats.Runs), count(ctx, d.Planned, domain.NounDrillPlanned), "sky")
-			@kpi(t(ctx, "نسبة الاجتياز"), pctOrDash(d.Stats.PassRate), tf(ctx, "النجاح من %d%%", int(domain.DrillPassMark)), tern(d.Stats.PassRate >= 0 && d.Stats.PassRate < domain.DrillPassMark, "fail", "green"))
+			@kpi(t(ctx, "نسبة الاجتياز"), pctOrDash(d.Stats.PassRate), t(ctx, "حسب حد نجاح كل سيناريو"), tern(d.Stats.PassRate >= 0 && d.Stats.PassRate < 50, "fail", "green"))
 			@kpi(t(ctx, "متوسط النتيجة"), pctOrDash(d.Stats.AvgScore), "", "gold")
 			@kpi(t(ctx, "لم يحضر المقاول"), pctOrDash(d.Stats.NoShowRate), count(ctx, d.Stats.NoShows, domain.NounDrill), tern(d.Stats.NoShows > 0, "fail", ""))
 			@kpi(t(ctx, "زمن الاستجابة (الوسيط)"), minutesText(ctx, d.Stats.MedianResponse), t(ctx, "من البلاغ حتى الوصول، س:د"), "sky")
@@ -1152,35 +1198,100 @@ templ DrillScenarioForm(d ScenarioFormData) {
 			@drillNav("scenarios")
 			@PageHeader(tern(d.ID == 0, t(ctx, "سيناريو جديد"), d.V.Name), "")
 			@ErrorSummary(d.Errors)
-			<form method="post" action={ templ.URL(tern(d.ID == 0, "/drill-scenarios/new", path("/drill-scenarios/%d", d.ID))) } class="card p-4 sm:p-5 space-y-4" novalidate>
-				<div class="grid gap-4 sm:grid-cols-2">
-					@TextField("name", t(ctx, "نوع العطل"), d.V.Name, true, d.Errors, templ.Attributes{"maxlength": "120"})
-					@TextField("target_system", t(ctx, "النظام المستهدف"), d.V.TargetSystem, false, d.Errors, templ.Attributes{"maxlength": "80", "placeholder": t(ctx, "مثال: الكهرباء")})
-					@SelectField("system_id", t(ctx, "المنظومة (اختياري)"), d.V.System, d.Systems, "—", false, d.Errors)
-					@TextField("target_response_min", t(ctx, "زمن الاستجابة المستهدف بالدقائق (اختياري)"), d.V.TargetMin, false, d.Errors, templ.Attributes{"inputmode": "numeric", "dir": "ltr"})
+			<form method="post" action={ templ.URL(tern(d.ID == 0, "/drill-scenarios/new", path("/drill-scenarios/%d", d.ID))) } class="space-y-4" novalidate>
+				<div class="card p-4 sm:p-5 space-y-4">
+					<div class="grid gap-4 sm:grid-cols-2">
+						@TextField("name", t(ctx, "نوع العطل"), d.V.Name, true, d.Errors, templ.Attributes{"maxlength": "120"})
+						@TextField("target_system", t(ctx, "النظام المستهدف"), d.V.TargetSystem, false, d.Errors, templ.Attributes{"maxlength": "80", "placeholder": t(ctx, "مثال: الكهرباء")})
+						@SelectField("system_id", t(ctx, "المنظومة (اختياري)"), d.V.System, d.Systems, "—", false, d.Errors)
+						@TextField("target_response_min", t(ctx, "زمن الاستجابة المستهدف بالدقائق (اختياري)"), d.V.TargetMin, false, d.Errors, templ.Attributes{"inputmode": "numeric", "dir": "ltr"})
+					</div>
+					@TextArea("description", t(ctx, "وصف السيناريو"), d.V.Description, 3, d.Errors)
+					@TextArea("method", t(ctx, "طريقة اختبار الإجراءات"), d.V.Method, 4, d.Errors)
+					@TextArea("measure_method", t(ctx, "طريقة اختبار معايير القياس"), d.V.MeasureMethod, 3, d.Errors)
+					@TextArea("mitigation", t(ctx, "خطة التخفيف"), d.V.Mitigation, 3, d.Errors)
 				</div>
-				@TextArea("description", t(ctx, "وصف السيناريو"), d.V.Description, 3, d.Errors)
-				@TextArea("method", t(ctx, "طريقة الاختبار"), d.V.Method, 4, d.Errors)
-				@TextArea("mitigation", t(ctx, "خطة التخفيف"), d.V.Mitigation, 3, d.Errors)
-				<div>
-					<label class="label" for="f_criteria">{ t(ctx, "المعايير") } <span class="text-gold">*</span></label>
-					<p class="text-xs text-ink-60 mb-1">{ t(ctx, "معيار في كل سطر: «المعيار | النتيجة المتوقعة». رتّب الأسطر كما تريد ظهورها. التعديل لا يغيّر الفرضيات السابقة.") }</p>
-					<textarea class="input font-mono text-sm leading-relaxed" rows="14" id="f_criteria" name="criteria">{ d.V.Criteria }</textarea>
-					@FieldError(d.Errors, "criteria")
-				</div>
-				if d.ID != 0 {
-					<label class="flex items-center gap-2 text-sm">
-						<input type="checkbox" name="active" value="on" checked?={ d.V.Active } class="size-4"/>
-						{ t(ctx, "مفعّل (يظهر عند بدء فرضية جديدة)") }
-					</label>
-				}
-				<div class="flex flex-wrap gap-2 pt-1">
-					<button type="submit" class="btn btn-primary">{ t(ctx, "حفظ") }</button>
-					<a href="/drill-scenarios" class="btn btn-ghost">{ t(ctx, "إلغاء") }</a>
+				@criteriaEditor(d)
+				<div class="card p-4 sm:p-5 space-y-3">
+					<div class="max-w-xs">
+						@TextField("pass_mark", t(ctx, "حد النجاح %"), tern(d.V.PassMark == "", "70", d.V.PassMark), true, d.Errors, templ.Attributes{"inputmode": "decimal", "dir": "ltr"})
+					</div>
+					if d.Runs > 0 {
+						<p class="rounded-lg bg-gold-10 px-3 py-2 text-sm">{ tf(ctx, "عند الحفظ يُعاد احتساب نتائج %s نُفّذت بهذا السيناريو بالأوزان وحد النجاح الجديدين، وتتغير معها تقييمات المقاولين.", count(ctx, d.Runs, domain.NounDrill)) }</p>
+					}
+					if d.ID != 0 {
+						<label class="flex items-center gap-2 text-sm">
+							<input type="checkbox" name="active" value="on" checked?={ d.V.Active } class="size-4"/>
+							{ t(ctx, "مفعّل (يظهر عند بدء فرضية جديدة)") }
+						</label>
+					}
+					<div class="flex flex-wrap gap-2 pt-1">
+						<button type="submit" class="btn btn-primary">{ t(ctx, "حفظ") }</button>
+						<a href="/drill-scenarios" class="btn btn-ghost">{ t(ctx, "إلغاء") }</a>
+					</div>
 				</div>
 			</form>
 		</div>
 	}
+}
+
+func (d ScenarioFormData) cards() []domain.CriterionInput {
+	if len(d.V.Crits) == 0 {
+		return []domain.CriterionInput{{Weight: 100, WeightText: "100"}}
+	}
+	return d.V.Crits
+}
+
+// criteriaEditor: one card per معيار, added with «＋», moved and removed in
+// place; the weights' total shows live and must reach 100.
+templ criteriaEditor(d ScenarioFormData) {
+	<section class="card p-4 sm:p-5" x-data="criteriaEditor" x-on:input="recalc" id="f_criteria">
+		<div class="flex flex-wrap items-center gap-2">
+			<h2 class="font-semibold">{ t(ctx, "المعايير") } <span class="text-gold">*</span></h2>
+			<span class="ms-auto text-sm">
+				{ t(ctx, "مجموع الأوزان:") }
+				<span class="num font-semibold" x-bind:class="ok ? 'text-green' : 'text-fail'" x-text="total + '%'"></span>
+			</span>
+			<button type="button" class="btn btn-outline btn-sm" x-on:click="even">{ t(ctx, "توزيع بالتساوي") }</button>
+		</div>
+		<p class="mt-1 text-xs text-ink-60">{ t(ctx, "لكل معيار: الاسم، والنتيجة المتوقعة، وكيف يتحقق المقيّم منه، ووزنه من 100. معيار سبق استخدامه يُوقف ولا يُحذف، فتبقى الفرضيات السابقة كما هي.") }</p>
+		@FieldError(d.Errors, "criteria")
+		<ol class="mt-3 space-y-3" data-cards>
+			for i, c := range d.cards() {
+				@scenarioCritCard(c, d.Errors["crit-"+itoa(i)])
+			}
+		</ol>
+		<template data-card-template>
+			@scenarioCritCard(domain.CriterionInput{}, "")
+		</template>
+		<button type="button" class="btn btn-outline mt-3" x-on:click="add">{ t(ctx, "＋ إضافة معيار") }</button>
+	</section>
+}
+
+templ scenarioCritCard(c domain.CriterionInput, errMsg string) {
+	<li class="rounded-xl border border-ink-10 p-3 space-y-2" data-card>
+		<input type="hidden" name="crit_id" value={ tern(c.ID == 0, "", idStr(c.ID)) }/>
+		<div class="flex items-center gap-2">
+			<span class="num grid place-items-center size-6 shrink-0 rounded-full bg-sky-15 text-ink-80 text-xs" data-num></span>
+			<input class="input h-10 flex-1 min-w-0 font-medium" name="crit_label" value={ c.Label } maxlength="120" aria-label={ t(ctx, "اسم المعيار") } placeholder={ t(ctx, "اسم المعيار، مثل: تأمين الموقع") }/>
+		</div>
+		<input class="input h-10" name="crit_expected" value={ c.Expected } maxlength="400" placeholder={ t(ctx, "النتيجة المتوقعة") }/>
+		<textarea class="input text-sm" name="crit_guidance" rows="2" maxlength="2000" placeholder={ t(ctx, "كيف يتحقق المقيّم؟ (الإرشاد أو المرجع، مثل SOP)") }>{ c.Guidance }</textarea>
+		if errMsg != "" {
+			<p class="text-sm text-fail" data-errors>{ errMsg }</p>
+		}
+		<div class="flex items-center gap-1">
+			<label class="flex items-center gap-2 text-sm">
+				{ t(ctx, "الوزن") }
+				<input class="input h-10 w-20 text-center num" name="crit_weight" value={ c.WeightText } inputmode="decimal" dir="ltr"/>
+				<span class="text-ink-60">%</span>
+			</label>
+			<span class="flex-1"></span>
+			<button type="button" class="btn btn-ghost btn-sm" x-on:click="up" aria-label={ t(ctx, "تحريك لأعلى") }>↑</button>
+			<button type="button" class="btn btn-ghost btn-sm" x-on:click="down" aria-label={ t(ctx, "تحريك لأسفل") }>↓</button>
+			<button type="button" class="btn btn-ghost btn-sm text-fail" x-on:click="remove">{ t(ctx, "حذف") }</button>
+		</div>
+	</li>
 }
 
 // ---------------------------------------------------------------- A4 print
@@ -1250,13 +1361,14 @@ templ DrillPrint(d DrillShowData) {
 							<span class="num text-2xl font-semibold">{ scoreVal(*d.D.Score) }</span>
 						}
 						@DrillResultPill(d.D.Score, d.D.Passed, d.D.NoShow)
-						<span class="ms-auto text-xs text-ink-60">{ tf(ctx, "النجاح من %d%%", int(domain.DrillPassMark)) }</span>
+						<span class="ms-auto text-xs text-ink-60">{ tf(ctx, "حد النجاح %s", domain.PctW(d.D.PassMark)) }</span>
 					</div>
 					<table class="mt-4 w-full border-collapse text-[12px]">
 						<thead>
 							<tr class="bg-ink-5">
 								<th class="border border-ink-10 p-1.5 w-8">#</th>
 								<th class="border border-ink-10 p-1.5 text-start">{ t(ctx, "المعيار") }</th>
+								<th class="border border-ink-10 p-1.5 w-14">{ t(ctx, "الوزن %") }</th>
 								<th class="border border-ink-10 p-1.5 w-24">{ t(ctx, "النتيجة") }</th>
 								<th class="border border-ink-10 p-1.5 text-start w-48">{ t(ctx, "السبب / ملاحظة") }</th>
 							</tr>
@@ -1269,6 +1381,13 @@ templ DrillPrint(d DrillShowData) {
 										{ r.Label }
 										if r.Expected != "" {
 											<div class="text-[10px] text-ink-60">{ r.Expected }</div>
+										}
+									</td>
+									<td class="border border-ink-10 p-1.5 text-center num">
+										if r.Weight >= 0 && !r.Retired {
+											{ domain.Fmt2(r.Weight) }
+										} else {
+											—
 										}
 									</td>
 									<td class="border border-ink-10 p-1.5 text-center">

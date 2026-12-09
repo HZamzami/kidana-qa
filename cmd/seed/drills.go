@@ -74,16 +74,18 @@ func (s *seeder) drills(ctx context.Context) error {
 			b := a.Add(time.Duration(10+s.rng.IntN(70)) * time.Minute)
 			arrived, restored = &a, &b
 			for j, r := range results {
-				res, reason := domain.DrillPass, ""
+				res, reason, note := domain.DrillPass, "", ""
 				switch x := s.rng.Float64(); {
 				case x < 0.08:
 					res = domain.DrillNA
-				case x > c.Quality+0.05:
+				case x > c.Quality+0.12:
 					res, reason = domain.DrillFail, reasons[s.rng.IntN(len(reasons))]
+				case x > c.Quality+0.02:
+					res, note = domain.DrillPartial, partialNotes[s.rng.IntN(len(partialNotes))]
 				}
 				outcomes[j] = res
 				out := gen.DrillOutcome(res)
-				if err := s.q.SetDrillResult(ctx, gen.SetDrillResultParams{DrillID: id, Pos: r.Pos, Result: &out, Reason: reason}); err != nil {
+				if err := s.q.SetDrillResult(ctx, gen.SetDrillResultParams{DrillID: id, Pos: r.Pos, Result: &out, Reason: reason, Note: note}); err != nil {
 					return err
 				}
 			}
@@ -96,8 +98,12 @@ func (s *seeder) drills(ctx context.Context) error {
 		}
 		var score *float64
 		var passed *bool
-		if v := domain.DrillScore(outcomes); v >= 0 {
-			p := domain.DrillPassed(v)
+		ans := make([]domain.WeightedAnswer, len(results))
+		for j, r := range results {
+			ans[j] = domain.WeightedAnswer{Result: outcomes[j], Weight: r.Weight, Retired: r.Retired}
+		}
+		if v := domain.DrillScoreWeighted(ans); v >= 0 {
+			p := domain.DrillPassedAt(v, sc.PassMark)
 			score, passed = &v, &p
 		}
 		if err := s.q.SubmitDrill(ctx, gen.SubmitDrillParams{ID: id, Score: score, Passed: passed}); err != nil {
@@ -128,4 +134,13 @@ func (s *seeder) drills(ctx context.Context) error {
 	}
 	_, err = s.tx.Exec(ctx, `UPDATE drills SET reported_at = now() - interval '12 minutes', started_at = now() - interval '15 minutes' WHERE id = $1`, id)
 	return err
+}
+
+// partialNotes: what an evaluator writes for «تم جزئياً».
+var partialNotes = []string{
+	"وُضعت الحواجز دون لوحة تحذير",
+	"حضر فني واحد بدلاً من اثنين",
+	"أُعيدت الخدمة دون اختبار نهائي",
+	"لم يُبلَّغ المشرف إلا بعد الانتهاء",
+	"لبس الفني الخوذة دون القفازات العازلة",
 }

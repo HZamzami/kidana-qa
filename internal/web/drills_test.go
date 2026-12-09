@@ -149,6 +149,15 @@ func TestDrillRunAndScore(t *testing.T) {
 			t.Fatalf("result %d: %d", pos, res.StatusCode)
 		}
 	}
+	// The policy: every «لم يتم» has a photo.
+	if res := e.post(frd, path+"/submit", url.Values{}); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("submit without fail photos: %d", res.StatusCode)
+	}
+	for pos := 1; pos <= 3; pos++ {
+		if res := e.multipartFile(frd, path+"/photos", map[string]string{"pos": idStr(int64(pos))}, "photo", "fail.png", signaturePNG()); res.StatusCode != http.StatusOK {
+			t.Fatalf("photo %d: %d", pos, res.StatusCode)
+		}
+	}
 	if res := e.post(frd, path+"/details", url.Values{"ticket_no": {"88123"}, "parties": {"إدارة المرافق"}, "parties_other": {"اليمامة"},
 		"services": {"both"}, "contractor_id": {idStr(con.ID)}}); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("details: %d", res.StatusCode)
@@ -165,12 +174,16 @@ func TestDrillRunAndScore(t *testing.T) {
 		t.Fatalf("a submitted drill is locked: %d", res.StatusCode)
 	}
 
-	// Editing the library never rewrites a past فرضية.
-	if res := e.post(admin, "/drill-scenarios/"+idStr(sc.ID), url.Values{"name": {sc.Name}, "criteria": {"معيار جديد | متوقع"}, "active": {"on"}}); res.StatusCode != http.StatusSeeOther {
+	// Replacing the library's criteria keeps the past run's own (retired) ones.
+	if res := e.post(admin, "/drill-scenarios/"+idStr(sc.ID), url.Values{"name": {sc.Name}, "pass_mark": {"70"}, "active": {"on"},
+		"crit_id": {""}, "crit_label": {"معيار جديد"}, "crit_expected": {"متوقع"}, "crit_guidance": {""}, "crit_weight": {"100"}}); res.StatusCode != http.StatusSeeOther {
 		t.Fatalf("edit scenario: %d", res.StatusCode)
 	}
-	if rs := must(e.q.ListDrillResults(ctx, id)); len(rs) != 12 || rs[0].Label == "معيار جديد" {
+	if rs := must(e.q.ListDrillResults(ctx, id)); len(rs) != 12 || rs[0].Label == "معيار جديد" || !rs[0].Retired {
 		t.Fatal("library edit changed a past drill")
+	}
+	if d := must(e.q.GetDrill(ctx, id)); d.Score == nil || *d.Score != 72.73 {
+		t.Fatalf("retired criteria still count for their run: %v", d.Score)
 	}
 
 	// A repeat at the same place is run 2.
@@ -368,4 +381,96 @@ func (e *testEnv) postRead(c *http.Client, path string, form url.Values) (*http.
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	return res, string(b)
+}
+
+// Weighted criteria: the card editor, «تم جزئياً», and recalculating past
+// runs when an admin changes the weights or the pass mark.
+func TestDrillWeights(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	admin := e.login("admin@test.local")
+	site := must(e.q.ListActiveSites(ctx))[0]
+	con := must(e.q.CreateContractor(ctx, gen.CreateContractorParams{Name: "مقاول الأوزان"}))
+
+	cards := func(pass string, ids []string, labels []string, weights []string) url.Values {
+		v := url.Values{"name": {"سيناريو موزون"}, "pass_mark": {pass}, "active": {"on"}}
+		for i := range labels {
+			v.Add("crit_id", ids[i])
+			v.Add("crit_label", labels[i])
+			v.Add("crit_expected", "")
+			v.Add("crit_guidance", "افحص "+labels[i])
+			v.Add("crit_weight", weights[i])
+		}
+		return v
+	}
+	labels := []string{"تأمين الموقع", "إعادة الخدمة", "إغلاق البلاغ"}
+	// Weights must add up to 100.
+	res, body := e.postRead(admin, "/drill-scenarios/new", cards("70", []string{"", "", ""}, labels, []string{"50", "30", "10"}))
+	if res.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "90") {
+		t.Fatalf("weights off 100: %d", res.StatusCode)
+	}
+	if res := e.post(admin, "/drill-scenarios/new", cards("70", []string{"", "", ""}, labels, []string{"50", "30", "20"})); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("create: %d", res.StatusCode)
+	}
+	var sc gen.ListDrillScenariosRow
+	for _, x := range must(e.q.ListDrillScenarios(ctx)) {
+		if x.Name == "سيناريو موزون" {
+			sc = x
+		}
+	}
+	crit := must(e.q.ListDrillCriteria(ctx, sc.ID))
+	if len(crit) != 3 || crit[0].Weight != 50 || crit[0].Guidance != "افحص تأمين الموقع" {
+		t.Fatalf("criteria: %+v", crit)
+	}
+
+	// Run: pass (50) + partial (30 → 15) + fail (20) = 65% → fails at 70.
+	insp := e.login("inspector@test.local")
+	id := e.newDrill(insp, url.Values{"scenario_id": {idStr(sc.ID)}, "site_id": {idStr(site.ID)}, "contractor_id": {idStr(con.ID)}})
+	path := "/drills/" + idStr(id)
+	e.post(insp, path+"/times", url.Values{"stamp": {"reported"}, "now_ms": {idStr(time.Now().Add(-time.Hour).UnixMilli())}})
+	e.post(insp, path+"/results/1", url.Values{"result": {"pass"}})
+	e.post(insp, path+"/results/2", url.Values{"result": {"partial"}})
+	e.post(insp, path+"/results/3", url.Values{"result": {"fail"}, "reason": {"late"}})
+	e.multipartFile(insp, path+"/photos", map[string]string{"pos": "3"}, "photo", "fail.png", signaturePNG())
+	if res := e.post(insp, path+"/submit", url.Values{}); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("partial without a note: %d", res.StatusCode)
+	}
+	e.post(insp, path+"/results/2", url.Values{"result": {"partial"}, "note": {"بدون لوحة تحذير"}})
+	if res := e.post(insp, path+"/submit", url.Values{}); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("submit: %d", res.StatusCode)
+	}
+	d := must(e.q.GetDrill(ctx, id))
+	if d.Score == nil || *d.Score != 65 || d.Passed == nil || *d.Passed {
+		t.Fatalf("weighted score: %v %v", d.Score, d.Passed)
+	}
+
+	// The admin lowers the pass mark and moves weight: the run is recalculated.
+	ids := []string{idStr(crit[0].ID), idStr(crit[1].ID), idStr(crit[2].ID)}
+	res, _ = e.postRead(admin, "/drill-scenarios/"+idStr(sc.ID), cards("60", ids, labels, []string{"70", "20", "10"}))
+	if res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("reweigh: %d", res.StatusCode)
+	}
+	d = must(e.q.GetDrill(ctx, id))
+	if d.Score == nil || *d.Score != 80 || d.Passed == nil || !*d.Passed {
+		t.Fatalf("recalculated: %v %v", d.Score, d.Passed)
+	}
+	// Removing a used criterion retires it: the run keeps it but it no longer counts.
+	if res := e.post(admin, "/drill-scenarios/"+idStr(sc.ID), cards("60", ids[:2], labels[:2], []string{"80", "20"})); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("remove: %d", res.StatusCode)
+	}
+	if n := len(must(e.q.ListDrillCriteria(ctx, sc.ID))); n != 3 {
+		t.Fatalf("a used criterion is kept (retired): %d", n)
+	}
+	d = must(e.q.GetDrill(ctx, id))
+	if d.Score == nil || *d.Score != 90 { // 80 + 20×½ over 100
+		t.Fatalf("after retiring: %v", d.Score)
+	}
+	// A new run gets only the active criteria, with guidance and weights.
+	id2 := e.newDrill(insp, url.Values{"scenario_id": {idStr(sc.ID)}, "site_id": {idStr(site.ID)}, "contractor_id": {idStr(con.ID)}})
+	if n := len(must(e.q.ListDrillResults(ctx, id2))); n != 2 {
+		t.Fatalf("new run criteria: %d", n)
+	}
+	if _, body := e.get(insp, "/drills/"+idStr(id2)); !strings.Contains(body, "افحص تأمين الموقع") || !strings.Contains(body, "80%") {
+		t.Fatal("guidance or weight not shown")
+	}
 }

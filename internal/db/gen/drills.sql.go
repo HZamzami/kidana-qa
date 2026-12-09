@@ -10,8 +10,10 @@ import (
 	"time"
 )
 
-const addDrillCriterion = `-- name: AddDrillCriterion :exec
-INSERT INTO drill_criteria (scenario_id, pos, label, expected) VALUES ($1, $2, $3, $4)
+const addDrillCriterion = `-- name: AddDrillCriterion :one
+INSERT INTO drill_criteria (scenario_id, pos, label, expected, guidance, weight)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id
 `
 
 type AddDrillCriterionParams struct {
@@ -19,16 +21,22 @@ type AddDrillCriterionParams struct {
 	Pos        int32
 	Label      string
 	Expected   string
+	Guidance   string
+	Weight     float64
 }
 
-func (q *Queries) AddDrillCriterion(ctx context.Context, arg AddDrillCriterionParams) error {
-	_, err := q.db.Exec(ctx, addDrillCriterion,
+func (q *Queries) AddDrillCriterion(ctx context.Context, arg AddDrillCriterionParams) (int64, error) {
+	row := q.db.QueryRow(ctx, addDrillCriterion,
 		arg.ScenarioID,
 		arg.Pos,
 		arg.Label,
 		arg.Expected,
+		arg.Guidance,
+		arg.Weight,
 	)
-	return err
+	var id int64
+	err := row.Scan(&id)
+	return id, err
 }
 
 const contractorDrillStats = `-- name: ContractorDrillStats :many
@@ -88,8 +96,9 @@ func (q *Queries) ContractorDrillStats(ctx context.Context, arg ContractorDrillS
 }
 
 const copyDrillCriteria = `-- name: CopyDrillCriteria :exec
-INSERT INTO drill_results (drill_id, pos, label, expected)
-SELECT $1, c.pos, c.label, c.expected FROM drill_criteria c WHERE c.scenario_id = $2
+INSERT INTO drill_results (drill_id, pos, label, expected, criterion_id)
+SELECT $1, c.pos, c.label, c.expected, c.id FROM drill_criteria c
+WHERE c.scenario_id = $2 AND c.active
 `
 
 type CopyDrillCriteriaParams struct {
@@ -159,9 +168,10 @@ func (q *Queries) CreateDrill(ctx context.Context, arg CreateDrillParams) (int64
 }
 
 const createDrillScenario = `-- name: CreateDrillScenario :one
-INSERT INTO drill_scenarios (name, target_system, system_id, description, method, mitigation, target_response_min)
+INSERT INTO drill_scenarios (name, target_system, system_id, description, method, mitigation, target_response_min,
+                             pass_mark, measure_method)
 VALUES ($1, $2, $3, $4, $5,
-        $6, $7)
+        $6, $7, $8, $9)
 RETURNING id
 `
 
@@ -173,6 +183,8 @@ type CreateDrillScenarioParams struct {
 	Method            string
 	Mitigation        string
 	TargetResponseMin *int32
+	PassMark          float64
+	MeasureMethod     string
 }
 
 func (q *Queries) CreateDrillScenario(ctx context.Context, arg CreateDrillScenarioParams) (int64, error) {
@@ -184,6 +196,8 @@ func (q *Queries) CreateDrillScenario(ctx context.Context, arg CreateDrillScenar
 		arg.Method,
 		arg.Mitigation,
 		arg.TargetResponseMin,
+		arg.PassMark,
+		arg.MeasureMethod,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -199,12 +213,13 @@ func (q *Queries) DeleteDrill(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteDrillCriteria = `-- name: DeleteDrillCriteria :exec
-DELETE FROM drill_criteria WHERE scenario_id = $1
+const deleteUnusedDrillCriterion = `-- name: DeleteUnusedDrillCriterion :exec
+DELETE FROM drill_criteria c
+WHERE c.id = $1 AND NOT EXISTS (SELECT 1 FROM drill_results r WHERE r.criterion_id = c.id)
 `
 
-func (q *Queries) DeleteDrillCriteria(ctx context.Context, scenarioID int64) error {
-	_, err := q.db.Exec(ctx, deleteDrillCriteria, scenarioID)
+func (q *Queries) DeleteUnusedDrillCriterion(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteUnusedDrillCriterion, id)
 	return err
 }
 
@@ -219,7 +234,7 @@ func (q *Queries) FailAllDrillResults(ctx context.Context, drillID int64) error 
 
 const getDrill = `-- name: GetDrill :one
 SELECT d.id, d.ref, d.scenario_id, d.site_id, d.location, d.system_id, d.contractor_id, d.consultant, d.status, d.repeat_no, d.evaluator_id, d.planned_by, d.planned_on, d.ticket_no, d.asset_code, d.parties, d.services, d.reported_at, d.arrived_at, d.restored_at, d.no_show, d.note, d.score, d.passed, d.lat, d.lng, d.accuracy, d.started_at, d.submitted_at, d.created_by, d.created_at, d.updated_at, d.contractor_other, sc.name AS scenario_name, sc.target_system, sc.description AS scenario_description, sc.method, sc.mitigation,
-       sc.target_response_min,
+       sc.target_response_min, sc.pass_mark, sc.measure_method,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
        COALESCE(ct.name, NULLIF(d.contractor_other, ''), '')::text AS contractor_name,
@@ -275,6 +290,8 @@ type GetDrillRow struct {
 	Method              string
 	Mitigation          string
 	TargetResponseMin   *int32
+	PassMark            float64
+	MeasureMethod       string
 	SiteName            string
 	SiteNameEn          string
 	SystemName          string
@@ -328,6 +345,8 @@ func (q *Queries) GetDrill(ctx context.Context, id int64) (GetDrillRow, error) {
 		&i.Method,
 		&i.Mitigation,
 		&i.TargetResponseMin,
+		&i.PassMark,
+		&i.MeasureMethod,
 		&i.SiteName,
 		&i.SiteNameEn,
 		&i.SystemName,
@@ -341,7 +360,7 @@ func (q *Queries) GetDrill(ctx context.Context, id int64) (GetDrillRow, error) {
 }
 
 const getDrillScenario = `-- name: GetDrillScenario :one
-SELECT id, name, target_system, system_id, description, method, mitigation, target_response_min, active, created_at, updated_at FROM drill_scenarios WHERE id = $1
+SELECT id, name, target_system, system_id, description, method, mitigation, target_response_min, active, created_at, updated_at, pass_mark, measure_method FROM drill_scenarios WHERE id = $1
 `
 
 func (q *Queries) GetDrillScenario(ctx context.Context, id int64) (DrillScenario, error) {
@@ -359,14 +378,17 @@ func (q *Queries) GetDrillScenario(ctx context.Context, id int64) (DrillScenario
 		&i.Active,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PassMark,
+		&i.MeasureMethod,
 	)
 	return i, err
 }
 
 const listDrillCriteria = `-- name: ListDrillCriteria :many
-SELECT id, scenario_id, pos, label, expected FROM drill_criteria WHERE scenario_id = $1 ORDER BY pos
+SELECT id, scenario_id, pos, label, expected, weight, guidance, active, updated_at FROM drill_criteria WHERE scenario_id = $1 ORDER BY active DESC, pos
 `
 
+// Active criteria first, in order; retired ones after.
 func (q *Queries) ListDrillCriteria(ctx context.Context, scenarioID int64) ([]DrillCriterium, error) {
 	rows, err := q.db.Query(ctx, listDrillCriteria, scenarioID)
 	if err != nil {
@@ -382,6 +404,10 @@ func (q *Queries) ListDrillCriteria(ctx context.Context, scenarioID int64) ([]Dr
 			&i.Pos,
 			&i.Label,
 			&i.Expected,
+			&i.Weight,
+			&i.Guidance,
+			&i.Active,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -423,18 +449,42 @@ func (q *Queries) ListDrillEvaluators(ctx context.Context) ([]ListDrillEvaluator
 }
 
 const listDrillResults = `-- name: ListDrillResults :many
-SELECT id, drill_id, pos, label, expected, result, reason, note FROM drill_results WHERE drill_id = $1 ORDER BY pos
+SELECT r.id, r.drill_id, r.pos, COALESCE(c.label, r.label)::text AS label, COALESCE(c.expected, r.expected)::text AS expected,
+       r.result, r.reason, r.note, r.criterion_id,
+       COALESCE(c.guidance, '')::text AS guidance, COALESCE(c.weight, -1)::double precision AS weight,
+       COALESCE(NOT c.active, false)::boolean AS retired
+FROM drill_results r
+LEFT JOIN drill_criteria c ON c.id = r.criterion_id
+WHERE r.drill_id = $1
+ORDER BY r.pos
 `
 
-func (q *Queries) ListDrillResults(ctx context.Context, drillID int64) ([]DrillResult, error) {
+type ListDrillResultsRow struct {
+	ID          int64
+	DrillID     int64
+	Pos         int32
+	Label       string
+	Expected    string
+	Result      *DrillOutcome
+	Reason      string
+	Note        string
+	CriterionID *int64
+	Guidance    string
+	Weight      float64
+	Retired     bool
+}
+
+// A run's results with the library criterion's current text, guidance and
+// weight (weight -1 when the criterion is gone; the copied text then shows).
+func (q *Queries) ListDrillResults(ctx context.Context, drillID int64) ([]ListDrillResultsRow, error) {
 	rows, err := q.db.Query(ctx, listDrillResults, drillID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []DrillResult{}
+	items := []ListDrillResultsRow{}
 	for rows.Next() {
-		var i DrillResult
+		var i ListDrillResultsRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.DrillID,
@@ -444,6 +494,10 @@ func (q *Queries) ListDrillResults(ctx context.Context, drillID int64) ([]DrillR
 			&i.Result,
 			&i.Reason,
 			&i.Note,
+			&i.CriterionID,
+			&i.Guidance,
+			&i.Weight,
+			&i.Retired,
 		); err != nil {
 			return nil, err
 		}
@@ -456,21 +510,37 @@ func (q *Queries) ListDrillResults(ctx context.Context, drillID int64) ([]DrillR
 }
 
 const listDrillResultsFor = `-- name: ListDrillResultsFor :many
-SELECT r.id, r.drill_id, r.pos, r.label, r.expected, r.result, r.reason, r.note FROM drill_results r WHERE r.drill_id = ANY($1::bigint[]) ORDER BY r.drill_id, r.pos
+SELECT r.drill_id, r.pos, COALESCE(c.label, r.label)::text AS label, COALESCE(c.expected, r.expected)::text AS expected,
+       r.result, r.reason, r.note, COALESCE(c.weight, -1)::double precision AS weight,
+       COALESCE(NOT c.active, false)::boolean AS retired
+FROM drill_results r
+LEFT JOIN drill_criteria c ON c.id = r.criterion_id
+WHERE r.drill_id = ANY($1::bigint[]) ORDER BY r.drill_id, r.pos
 `
 
+type ListDrillResultsForRow struct {
+	DrillID  int64
+	Pos      int32
+	Label    string
+	Expected string
+	Result   *DrillOutcome
+	Reason   string
+	Note     string
+	Weight   float64
+	Retired  bool
+}
+
 // Results of the given فرضيات (dashboard and Excel).
-func (q *Queries) ListDrillResultsFor(ctx context.Context, ids []int64) ([]DrillResult, error) {
+func (q *Queries) ListDrillResultsFor(ctx context.Context, ids []int64) ([]ListDrillResultsForRow, error) {
 	rows, err := q.db.Query(ctx, listDrillResultsFor, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []DrillResult{}
+	items := []ListDrillResultsForRow{}
 	for rows.Next() {
-		var i DrillResult
+		var i ListDrillResultsForRow
 		if err := rows.Scan(
-			&i.ID,
 			&i.DrillID,
 			&i.Pos,
 			&i.Label,
@@ -478,6 +548,8 @@ func (q *Queries) ListDrillResultsFor(ctx context.Context, ids []int64) ([]Drill
 			&i.Result,
 			&i.Reason,
 			&i.Note,
+			&i.Weight,
+			&i.Retired,
 		); err != nil {
 			return nil, err
 		}
@@ -492,8 +564,8 @@ func (q *Queries) ListDrillResultsFor(ctx context.Context, ids []int64) ([]Drill
 const listDrillScenarios = `-- name: ListDrillScenarios :many
 
 
-SELECT sc.id, sc.name, sc.target_system, sc.system_id, sc.description, sc.method, sc.mitigation, sc.target_response_min, sc.active, sc.created_at, sc.updated_at, COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
-       (SELECT count(*) FROM drill_criteria c WHERE c.scenario_id = sc.id)::int AS criteria,
+SELECT sc.id, sc.name, sc.target_system, sc.system_id, sc.description, sc.method, sc.mitigation, sc.target_response_min, sc.active, sc.created_at, sc.updated_at, sc.pass_mark, sc.measure_method, COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
+       (SELECT count(*) FROM drill_criteria c WHERE c.scenario_id = sc.id AND c.active)::int AS criteria,
        (SELECT count(*) FROM drills d WHERE d.scenario_id = sc.id AND d.status = 'submitted')::int AS runs
 FROM drill_scenarios sc
 LEFT JOIN systems sy ON sy.id = sc.system_id
@@ -512,6 +584,8 @@ type ListDrillScenariosRow struct {
 	Active            bool
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	PassMark          float64
+	MeasureMethod     string
 	SystemName        string
 	SystemNameEn      string
 	Criteria          int32
@@ -541,6 +615,8 @@ func (q *Queries) ListDrillScenarios(ctx context.Context) ([]ListDrillScenariosR
 			&i.Active,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PassMark,
+			&i.MeasureMethod,
 			&i.SystemName,
 			&i.SystemNameEn,
 			&i.Criteria,
@@ -703,6 +779,47 @@ func (q *Queries) ListDrills(ctx context.Context, arg ListDrillsParams) ([]ListD
 	return items, nil
 }
 
+const listSubmittedDrillIDs = `-- name: ListSubmittedDrillIDs :many
+SELECT id FROM drills WHERE scenario_id = $1 AND status = 'submitted' ORDER BY id
+`
+
+// Submitted runs of a scenario, to recalculate after its weights change.
+func (q *Queries) ListSubmittedDrillIDs(ctx context.Context, scenarioID int64) ([]int64, error) {
+	rows, err := q.db.Query(ctx, listSubmittedDrillIDs, scenarioID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeDrillCriterion = `-- name: RemoveDrillCriterion :exec
+UPDATE drill_criteria c SET active = false, weight = 0, pos = $1, updated_at = now()
+WHERE c.id = $2 AND EXISTS (SELECT 1 FROM drill_results r WHERE r.criterion_id = c.id)
+`
+
+type RemoveDrillCriterionParams struct {
+	RetiredPos int32
+	ID         int64
+}
+
+// A criterion used by a run is retired, never deleted, so old runs keep it.
+func (q *Queries) RemoveDrillCriterion(ctx context.Context, arg RemoveDrillCriterionParams) error {
+	_, err := q.db.Exec(ctx, removeDrillCriterion, arg.RetiredPos, arg.ID)
+	return err
+}
+
 const reopenDrill = `-- name: ReopenDrill :exec
 UPDATE drills SET status = 'draft', score = NULL, passed = NULL, submitted_at = NULL, updated_at = now()
 WHERE id = $1
@@ -760,6 +877,21 @@ func (q *Queries) SetDrillResult(ctx context.Context, arg SetDrillResultParams) 
 	return err
 }
 
+const setDrillScore = `-- name: SetDrillScore :exec
+UPDATE drills SET score = $1, passed = $2 WHERE id = $3
+`
+
+type SetDrillScoreParams struct {
+	Score  *float64
+	Passed *bool
+	ID     int64
+}
+
+func (q *Queries) SetDrillScore(ctx context.Context, arg SetDrillScoreParams) error {
+	_, err := q.db.Exec(ctx, setDrillScore, arg.Score, arg.Passed, arg.ID)
+	return err
+}
+
 const startDrill = `-- name: StartDrill :exec
 UPDATE drills SET status = 'draft', started_at = COALESCE(started_at, now()),
     evaluator_id = COALESCE(evaluator_id, $1), updated_at = now()
@@ -803,6 +935,38 @@ func (q *Queries) SubmitDrill(ctx context.Context, arg SubmitDrillParams) error 
 	return err
 }
 
+const updateDrillCriterion = `-- name: UpdateDrillCriterion :execrows
+UPDATE drill_criteria SET pos = $1, label = $2, expected = $3,
+    guidance = $4, weight = $5, active = true, updated_at = now()
+WHERE id = $6 AND scenario_id = $7
+`
+
+type UpdateDrillCriterionParams struct {
+	Pos        int32
+	Label      string
+	Expected   string
+	Guidance   string
+	Weight     float64
+	ID         int64
+	ScenarioID int64
+}
+
+func (q *Queries) UpdateDrillCriterion(ctx context.Context, arg UpdateDrillCriterionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateDrillCriterion,
+		arg.Pos,
+		arg.Label,
+		arg.Expected,
+		arg.Guidance,
+		arg.Weight,
+		arg.ID,
+		arg.ScenarioID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateDrillDetails = `-- name: UpdateDrillDetails :exec
 UPDATE drills SET location = $1, ticket_no = $2, asset_code = $3,
     parties = $4::text[], services = $5, consultant = $6,
@@ -842,8 +1006,9 @@ func (q *Queries) UpdateDrillDetails(ctx context.Context, arg UpdateDrillDetails
 const updateDrillScenario = `-- name: UpdateDrillScenario :exec
 UPDATE drill_scenarios SET name = $1, target_system = $2, system_id = $3,
     description = $4, method = $5, mitigation = $6,
-    target_response_min = $7, active = $8, updated_at = now()
-WHERE id = $9
+    target_response_min = $7, active = $8,
+    pass_mark = $9, measure_method = $10, updated_at = now()
+WHERE id = $11
 `
 
 type UpdateDrillScenarioParams struct {
@@ -855,6 +1020,8 @@ type UpdateDrillScenarioParams struct {
 	Mitigation        string
 	TargetResponseMin *int32
 	Active            bool
+	PassMark          float64
+	MeasureMethod     string
 	ID                int64
 }
 
@@ -868,6 +1035,8 @@ func (q *Queries) UpdateDrillScenario(ctx context.Context, arg UpdateDrillScenar
 		arg.Mitigation,
 		arg.TargetResponseMin,
 		arg.Active,
+		arg.PassMark,
+		arg.MeasureMethod,
 		arg.ID,
 	)
 	return err

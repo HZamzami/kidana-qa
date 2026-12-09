@@ -4,7 +4,7 @@
 
 -- name: ListDrillScenarios :many
 SELECT sc.*, COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
-       (SELECT count(*) FROM drill_criteria c WHERE c.scenario_id = sc.id)::int AS criteria,
+       (SELECT count(*) FROM drill_criteria c WHERE c.scenario_id = sc.id AND c.active)::int AS criteria,
        (SELECT count(*) FROM drills d WHERE d.scenario_id = sc.id AND d.status = 'submitted')::int AS runs
 FROM drill_scenarios sc
 LEFT JOIN systems sy ON sy.id = sc.system_id
@@ -13,26 +13,49 @@ ORDER BY sc.active DESC, sc.target_system, sc.name;
 -- name: GetDrillScenario :one
 SELECT * FROM drill_scenarios WHERE id = $1;
 
+-- Active criteria first, in order; retired ones after.
 -- name: ListDrillCriteria :many
-SELECT * FROM drill_criteria WHERE scenario_id = $1 ORDER BY pos;
+SELECT * FROM drill_criteria WHERE scenario_id = $1 ORDER BY active DESC, pos;
 
 -- name: CreateDrillScenario :one
-INSERT INTO drill_scenarios (name, target_system, system_id, description, method, mitigation, target_response_min)
+INSERT INTO drill_scenarios (name, target_system, system_id, description, method, mitigation, target_response_min,
+                             pass_mark, measure_method)
 VALUES (sqlc.arg(name), sqlc.arg(target_system), sqlc.narg(system_id), sqlc.arg(description), sqlc.arg(method),
-        sqlc.arg(mitigation), sqlc.narg(target_response_min))
+        sqlc.arg(mitigation), sqlc.narg(target_response_min), sqlc.arg(pass_mark), sqlc.arg(measure_method))
 RETURNING id;
 
 -- name: UpdateDrillScenario :exec
 UPDATE drill_scenarios SET name = sqlc.arg(name), target_system = sqlc.arg(target_system), system_id = sqlc.narg(system_id),
     description = sqlc.arg(description), method = sqlc.arg(method), mitigation = sqlc.arg(mitigation),
-    target_response_min = sqlc.narg(target_response_min), active = sqlc.arg(active), updated_at = now()
+    target_response_min = sqlc.narg(target_response_min), active = sqlc.arg(active),
+    pass_mark = sqlc.arg(pass_mark), measure_method = sqlc.arg(measure_method), updated_at = now()
 WHERE id = sqlc.arg(id);
 
--- name: DeleteDrillCriteria :exec
-DELETE FROM drill_criteria WHERE scenario_id = $1;
+-- name: AddDrillCriterion :one
+INSERT INTO drill_criteria (scenario_id, pos, label, expected, guidance, weight)
+VALUES (sqlc.arg(scenario_id), sqlc.arg(pos), sqlc.arg(label), sqlc.arg(expected), sqlc.arg(guidance), sqlc.arg(weight))
+RETURNING id;
 
--- name: AddDrillCriterion :exec
-INSERT INTO drill_criteria (scenario_id, pos, label, expected) VALUES ($1, $2, $3, $4);
+-- name: UpdateDrillCriterion :execrows
+UPDATE drill_criteria SET pos = sqlc.arg(pos), label = sqlc.arg(label), expected = sqlc.arg(expected),
+    guidance = sqlc.arg(guidance), weight = sqlc.arg(weight), active = true, updated_at = now()
+WHERE id = sqlc.arg(id) AND scenario_id = sqlc.arg(scenario_id);
+
+-- A criterion used by a run is retired, never deleted, so old runs keep it.
+-- name: RemoveDrillCriterion :exec
+UPDATE drill_criteria c SET active = false, weight = 0, pos = sqlc.arg(retired_pos), updated_at = now()
+WHERE c.id = sqlc.arg(id) AND EXISTS (SELECT 1 FROM drill_results r WHERE r.criterion_id = c.id);
+
+-- name: DeleteUnusedDrillCriterion :exec
+DELETE FROM drill_criteria c
+WHERE c.id = $1 AND NOT EXISTS (SELECT 1 FROM drill_results r WHERE r.criterion_id = c.id);
+
+-- Submitted runs of a scenario, to recalculate after its weights change.
+-- name: ListSubmittedDrillIDs :many
+SELECT id FROM drills WHERE scenario_id = $1 AND status = 'submitted' ORDER BY id;
+
+-- name: SetDrillScore :exec
+UPDATE drills SET score = sqlc.narg(score), passed = sqlc.narg(passed) WHERE id = sqlc.arg(id);
 
 -- ---------------------------------------------------------------- runs
 
@@ -55,12 +78,13 @@ RETURNING id;
 -- Copies the scenario's criteria into the run, so editing the library later
 -- never changes a past فرضية.
 -- name: CopyDrillCriteria :exec
-INSERT INTO drill_results (drill_id, pos, label, expected)
-SELECT sqlc.arg(drill_id), c.pos, c.label, c.expected FROM drill_criteria c WHERE c.scenario_id = sqlc.arg(scenario_id);
+INSERT INTO drill_results (drill_id, pos, label, expected, criterion_id)
+SELECT sqlc.arg(drill_id), c.pos, c.label, c.expected, c.id FROM drill_criteria c
+WHERE c.scenario_id = sqlc.arg(scenario_id) AND c.active;
 
 -- name: GetDrill :one
 SELECT d.*, sc.name AS scenario_name, sc.target_system, sc.description AS scenario_description, sc.method, sc.mitigation,
-       sc.target_response_min,
+       sc.target_response_min, sc.pass_mark, sc.measure_method,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
        COALESCE(ct.name, NULLIF(d.contractor_other, ''), '')::text AS contractor_name,
@@ -75,8 +99,17 @@ LEFT JOIN users ev ON ev.id = d.evaluator_id
 LEFT JOIN users pb ON pb.id = d.planned_by
 WHERE d.id = $1;
 
+-- A run's results with the library criterion's current text, guidance and
+-- weight (weight -1 when the criterion is gone; the copied text then shows).
 -- name: ListDrillResults :many
-SELECT * FROM drill_results WHERE drill_id = $1 ORDER BY pos;
+SELECT r.id, r.drill_id, r.pos, COALESCE(c.label, r.label)::text AS label, COALESCE(c.expected, r.expected)::text AS expected,
+       r.result, r.reason, r.note, r.criterion_id,
+       COALESCE(c.guidance, '')::text AS guidance, COALESCE(c.weight, -1)::double precision AS weight,
+       COALESCE(NOT c.active, false)::boolean AS retired
+FROM drill_results r
+LEFT JOIN drill_criteria c ON c.id = r.criterion_id
+WHERE r.drill_id = $1
+ORDER BY r.pos;
 
 -- name: SetDrillResult :exec
 UPDATE drill_results SET result = sqlc.narg(result), reason = sqlc.arg(reason), note = sqlc.arg(note)
@@ -150,7 +183,12 @@ LIMIT 1000;
 
 -- Results of the given فرضيات (dashboard and Excel).
 -- name: ListDrillResultsFor :many
-SELECT r.* FROM drill_results r WHERE r.drill_id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY r.drill_id, r.pos;
+SELECT r.drill_id, r.pos, COALESCE(c.label, r.label)::text AS label, COALESCE(c.expected, r.expected)::text AS expected,
+       r.result, r.reason, r.note, COALESCE(c.weight, -1)::double precision AS weight,
+       COALESCE(NOT c.active, false)::boolean AS retired
+FROM drill_results r
+LEFT JOIN drill_criteria c ON c.id = r.criterion_id
+WHERE r.drill_id = ANY(sqlc.arg(ids)::bigint[]) ORDER BY r.drill_id, r.pos;
 
 -- Per contractor: submitted فرضيات in the period (the scorecard's fifth part).
 -- name: ContractorDrillStats :many
