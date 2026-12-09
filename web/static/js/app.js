@@ -578,6 +578,114 @@ document.addEventListener("alpine:init", () => {
     destroy() { clearInterval(this.timer); },
   }));
 
+  // Drill time editor: the report's day and clock time, then the response
+  // and repair durations as h:mm with ± buttons; shows the total live.
+  Alpine.data("drillTimeEditor", () => ({
+    total: "—", root: null,
+    init() { this.root = this.$el; this.recalc(); },
+    parse(v) {
+      v = String(v || "").trim().replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+      if (!v) return null;
+      const m = v.match(/^(\d{1,2}):(\d{2})$/) || v.match(/^()(\d{1,4})$/);
+      if (!m) return null;
+      return Number(m[1] || 0) * 60 + Number(m[2]);
+    },
+    fmt(min) { return Math.floor(min / 60) + ":" + String(min % 60).padStart(2, "0"); },
+    field(name) { return this.root.querySelector('[name="' + name + '"]'); },
+    bump(ev) {
+      const b = ev.currentTarget, f = this.field(b.dataset.target);
+      if (!f) return;
+      const cur = this.parse(f.value) || 0;
+      f.value = this.fmt(Math.max(0, cur + Number(b.dataset.step)));
+      this.recalc();
+    },
+    setDay(ev) {
+      const f = this.root.querySelector("[data-day-input]");
+      if (f) f.value = ev.currentTarget.dataset.day;
+    },
+    recalc() {
+      const r = this.field("response"), p = this.field("repair");
+      const a = r ? this.parse(r.value) : null, b = p ? this.parse(p.value) : null;
+      this.total = a === null ? "—" : this.fmt(a + (b || 0));
+    },
+  }));
+
+  // Reads an asset tag's QR code or barcode with the camera into the field:
+  // the browser's BarcodeDetector where there is one, else the bundled jsQR
+  // (loaded on first use). A link gives its id parameter or last segment.
+  Alpine.data("qrScan", () => ({
+    open: false, error: "", stream: null, timer: null, root: null,
+    init() { this.root = this.$el; },
+    msg(k) { const m = this.root.querySelector("[data-msg-nocam]"); return m ? m.dataset[k] : ""; },
+    tag(raw) {
+      let s = String(raw || "").trim().replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+      try {
+        const u = new URL(s);
+        for (const k of ["asset", "assetnum", "tag", "id", "code"]) { const v = u.searchParams.get(k); if (v) return v.trim().slice(0, 40); }
+        const parts = u.pathname.split("/").filter(Boolean);
+        return parts.length ? parts[parts.length - 1].slice(0, 40) : "";
+      } catch (_) { /* not a link */ }
+      return s.split(/[\r\n]/)[0].trim().slice(0, 40);
+    },
+    loadJsQR() {
+      if (window.jsQR) return Promise.resolve(window.jsQR);
+      return new Promise((ok, fail) => {
+        const sc = document.createElement("script");
+        sc.src = "/static/vendor/jsqr/jsQR.js";
+        sc.onload = () => (window.jsQR ? ok(window.jsQR) : fail());
+        sc.onerror = fail;
+        document.head.appendChild(sc);
+      });
+    },
+    async start() {
+      this.error = "";
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { this.error = this.msg("msgUnsupported"); this.open = true; return; }
+      this.open = true;
+      try {
+        this.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      } catch (_) { this.error = this.msg("msgNocam"); return; }
+      const video = this.$refs.video;
+      video.srcObject = this.stream;
+      await video.play().catch(() => {});
+      let detect;
+      if ("BarcodeDetector" in window) {
+        const bd = new window.BarcodeDetector();
+        detect = async () => { const r = await bd.detect(video); return r.length ? r[0].rawValue : null; };
+      } else {
+        let jsQR;
+        try { jsQR = await this.loadJsQR(); } catch (_) { this.error = this.msg("msgUnsupported"); return; }
+        const c = document.createElement("canvas"), g = c.getContext("2d", { willReadFrequently: true });
+        detect = async () => {
+          if (!video.videoWidth) return null;
+          c.width = video.videoWidth; c.height = video.videoHeight;
+          g.drawImage(video, 0, 0);
+          const r = jsQR(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+          return r ? r.data : null;
+        };
+      }
+      const loop = async () => {
+        if (!this.open) return;
+        let v = null;
+        try { v = await detect(); } catch (_) { /* next frame */ }
+        if (v) {
+          const f = this.$refs.field;
+          f.value = this.tag(v);
+          f.dispatchEvent(new Event("change", { bubbles: true }));
+          this.stop();
+          return;
+        }
+        this.timer = setTimeout(loop, 250);
+      };
+      loop();
+    },
+    stop() {
+      this.open = false;
+      clearTimeout(this.timer);
+      if (this.stream) { this.stream.getTracks().forEach((t) => t.stop()); this.stream = null; }
+    },
+    destroy() { this.stop(); },
+  }));
+
   Alpine.data("confirmAction", () => ({
     asking: false,
     ask() { this.asking = true; },

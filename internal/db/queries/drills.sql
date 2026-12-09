@@ -40,7 +40,7 @@ INSERT INTO drill_criteria (scenario_id, pos, label, expected) VALUES ($1, $2, $
 -- nth run of this scenario at this site.
 -- name: CreateDrill :one
 INSERT INTO drills (ref, scenario_id, site_id, location, system_id, contractor_id, consultant, status, repeat_no,
-                    evaluator_id, planned_by, planned_on, created_by)
+                    evaluator_id, planned_by, planned_on, created_by, contractor_other)
 VALUES (
     (SELECT 'FRD-' || to_char(now() AT TIME ZONE 'Asia/Riyadh', 'YYYY') || '-' ||
             lpad((count(*) + 1)::text, 4, '0')
@@ -48,7 +48,7 @@ VALUES (
     sqlc.arg(scenario_id), sqlc.arg(site_id), sqlc.arg(location), sqlc.narg(system_id), sqlc.narg(contractor_id),
     sqlc.arg(consultant), sqlc.arg(status),
     (SELECT count(*) + 1 FROM drills WHERE scenario_id = sqlc.arg(scenario_id) AND site_id = sqlc.arg(site_id)),
-    sqlc.narg(evaluator_id), sqlc.narg(planned_by), sqlc.narg(planned_on), sqlc.narg(created_by)
+    sqlc.narg(evaluator_id), sqlc.narg(planned_by), sqlc.narg(planned_on), sqlc.narg(created_by), sqlc.arg(contractor_other)
 )
 RETURNING id;
 
@@ -63,12 +63,13 @@ SELECT d.*, sc.name AS scenario_name, sc.target_system, sc.description AS scenar
        sc.target_response_min,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
-       COALESCE(ct.name, '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en,
+       COALESCE(ct.name, NULLIF(d.contractor_other, ''), '')::text AS contractor_name,
+       COALESCE(ct.name_en, NULLIF(d.contractor_other, ''), '')::text AS contractor_name_en,
        COALESCE(ev.name, '')::text AS evaluator_name, COALESCE(pb.name, '')::text AS planned_by_name
 FROM drills d
 JOIN drill_scenarios sc ON sc.id = d.scenario_id
 JOIN sites s ON s.id = d.site_id
-LEFT JOIN systems sy ON sy.id = d.system_id
+LEFT JOIN systems sy ON sy.id = COALESCE(d.system_id, sc.system_id)
 LEFT JOIN contractors ct ON ct.id = d.contractor_id
 LEFT JOIN users ev ON ev.id = d.evaluator_id
 LEFT JOIN users pb ON pb.id = d.planned_by
@@ -97,13 +98,16 @@ WHERE id = sqlc.arg(id);
 -- name: UpdateDrillDetails :exec
 UPDATE drills SET location = sqlc.arg(location), ticket_no = sqlc.arg(ticket_no), asset_code = sqlc.arg(asset_code),
     parties = sqlc.arg(parties)::text[], services = sqlc.arg(services), consultant = sqlc.arg(consultant),
-    contractor_id = sqlc.narg(contractor_id), note = sqlc.arg(note), updated_at = now()
+    contractor_id = sqlc.narg(contractor_id), contractor_other = sqlc.arg(contractor_other), note = sqlc.arg(note), updated_at = now()
 WHERE id = sqlc.arg(id);
 
 -- name: SubmitDrill :exec
 UPDATE drills SET status = 'submitted', score = sqlc.narg(score), passed = sqlc.narg(passed), submitted_at = now(),
     lat = sqlc.narg(lat), lng = sqlc.narg(lng), accuracy = sqlc.narg(accuracy), updated_at = now()
 WHERE id = sqlc.arg(id);
+
+-- name: SetAttachmentPhase :exec
+UPDATE attachments SET phase = sqlc.arg(phase) WHERE id = sqlc.arg(id) AND drill_id IS NOT NULL;
 
 -- name: ReopenDrill :exec
 UPDATE drills SET status = 'draft', score = NULL, passed = NULL, submitted_at = NULL, updated_at = now()
@@ -116,23 +120,25 @@ DELETE FROM drills WHERE id = $1;
 -- name: ListDrills :many
 SELECT d.id, d.ref, d.status, d.repeat_no, d.location, d.planned_on, d.reported_at, d.arrived_at, d.restored_at,
        d.no_show, d.score, d.passed, d.submitted_at, d.created_at, d.evaluator_id, d.contractor_id, d.site_id,
-       d.scenario_id, d.ticket_no, d.asset_code, d.parties, d.services, d.consultant, d.note,
+       d.scenario_id, d.ticket_no, d.asset_code, d.parties, d.services, d.consultant, d.note, d.contractor_other,
        sc.name AS scenario_name, sc.target_system,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
-       COALESCE(ct.name, '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en,
+       COALESCE(ct.name, NULLIF(d.contractor_other, ''), '')::text AS contractor_name,
+       COALESCE(ct.name_en, NULLIF(d.contractor_other, ''), '')::text AS contractor_name_en,
        COALESCE(ev.name, '')::text AS evaluator_name,
        (COALESCE(d.submitted_at, d.planned_on::timestamptz, d.created_at) AT TIME ZONE 'Asia/Riyadh')::date AS day
 FROM drills d
 JOIN drill_scenarios sc ON sc.id = d.scenario_id
 JOIN sites s ON s.id = d.site_id
-LEFT JOIN systems sy ON sy.id = d.system_id
+LEFT JOIN systems sy ON sy.id = COALESCE(d.system_id, sc.system_id)
 LEFT JOIN contractors ct ON ct.id = d.contractor_id
 LEFT JOIN users ev ON ev.id = d.evaluator_id
 WHERE (sqlc.narg(status)::drill_status IS NULL OR d.status = sqlc.narg(status))
   AND (sqlc.narg(site_id)::bigint IS NULL OR d.site_id = sqlc.narg(site_id))
   AND (sqlc.narg(contractor_id)::bigint IS NULL OR d.contractor_id = sqlc.narg(contractor_id))
   AND (sqlc.narg(scenario_id)::bigint IS NULL OR d.scenario_id = sqlc.narg(scenario_id))
+  AND (sqlc.narg(system_id)::bigint IS NULL OR COALESCE(d.system_id, sc.system_id) = sqlc.narg(system_id))
   AND (sqlc.narg(evaluator_id)::bigint IS NULL OR d.evaluator_id = sqlc.narg(evaluator_id) OR d.created_by = sqlc.narg(evaluator_id))
   AND (sqlc.narg(from_date)::date IS NULL
        OR (COALESCE(d.submitted_at, d.planned_on::timestamptz, d.created_at) AT TIME ZONE 'Asia/Riyadh')::date >= sqlc.narg(from_date)::date)

@@ -333,9 +333,9 @@ func HelpPage() templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var17 string
-					templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "افتعل العطل، ثم اضغط «أُبلغ المقاول الآن» لحظة إبلاغه، و«وصل الفريق الآن» لحظة وصوله، و«عادت الخدمة الآن» بعد الإصلاح."))
+					templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "افتعل العطل، ثم اضغط «رفع البلاغ الآن» لحظة رفعه، و«وصل الفريق الآن» لحظة وصوله، و«عادت الخدمة الآن» بعد الإصلاح. إن فاتك وقت، افتح «تصحيح الأوقات»: اكتب وقت رفع البلاغ ثم زمن الاستجابة وزمن المعالجة (ساعات:دقائق) واضغط «حفظ الأوقات»."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 62, Col: 238}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 62, Col: 446}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var17))
 					if templ_7745c5c3_Err != nil {
@@ -359,9 +359,9 @@ func HelpPage() templ.Component {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var19 string
-					templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "لكل معيار اختر «تم» أو «لم يتم» مع السبب. ما ليس بيد المقاول اختر له «خارج عن إرادة المقاول» فلا يُحسب عليه. ثم «إرسال الفرضية»."))
+					templ_7745c5c3_Var19, templ_7745c5c3_Err = templ.JoinStringErrs(t(ctx, "لكل معيار اختر «تم» أو «لم يتم» مع السبب. ما ليس بيد المقاول أو لا يخص هذه الفرضية اختر له «لا ينطبق» فلا يُحسب. ثم «إرسال الفرضية». أخطأت بعد الإرسال؟ يمكنك إعادة فتح فرضيتك خلال 24 ساعة."))
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 64, Col: 250}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `internal/views/help.templ`, Line: 64, Col: 355}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var19))
 					if templ_7745c5c3_Err != nil {

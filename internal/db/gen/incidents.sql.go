@@ -470,7 +470,7 @@ func (q *Queries) IncidentStats(ctx context.Context, arg IncidentStatsParams) (I
 }
 
 const listAttachmentsByIncident = `-- name: ListAttachmentsByIncident :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id, violation_record_id FROM attachments WHERE incident_id = $1 AND external_report_id IS NULL ORDER BY created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id, violation_record_id, phase FROM attachments WHERE incident_id = $1 AND external_report_id IS NULL ORDER BY created_at
 `
 
 // Photos of the report itself (external report files are listed with them).
@@ -508,6 +508,7 @@ func (q *Queries) ListAttachmentsByIncident(ctx context.Context, incidentID *int
 			&i.DrillPos,
 			&i.ExternalReportID,
 			&i.ViolationRecordID,
+			&i.Phase,
 		); err != nil {
 			return nil, err
 		}

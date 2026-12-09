@@ -12,6 +12,7 @@ type DrillRun struct {
 	NoShow                     bool
 	Response, Repair           *time.Duration
 	Site, Contractor, Scenario string
+	System                     string // المنظومة: the drill's, else its scenario's
 }
 
 // DrillGroup is the result of a group of runs (one site, contractor…).
@@ -29,6 +30,7 @@ type DrillStats struct {
 	NoShowRate                       float64 // -1 with no runs
 	MedianRepair                     *time.Duration
 	BySite, ByContractor, ByScenario []DrillGroup
+	BySystem                         []DrillGroup
 }
 
 // SummarizeDrills totals runs for the dashboard; groups are sorted worst
@@ -50,6 +52,7 @@ func SummarizeDrills(runs []DrillRun) DrillStats {
 	st.BySite = groupDrillsBy(runs, func(r DrillRun) string { return r.Site })
 	st.ByContractor = groupDrillsBy(runs, func(r DrillRun) string { return r.Contractor })
 	st.ByScenario = groupDrillsBy(runs, func(r DrillRun) string { return r.Scenario })
+	st.BySystem = groupDrillsBy(runs, func(r DrillRun) string { return r.System })
 	return st
 }
 
@@ -141,7 +144,7 @@ func TopDrillFailures(rs []CriterionResult, n int) []DrillFailure {
 	}
 	by := map[string]*acc{}
 	for _, r := range rs {
-		if r.Reason == ReasonNoShow || r.Result == "" || r.Result == DrillNA || r.Result == DrillExternal {
+		if r.Reason == ReasonNoShow || r.Result == "" || r.Result == DrillNA {
 			continue
 		}
 		a := by[r.Label]

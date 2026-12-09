@@ -1059,6 +1059,7 @@ type Attachment struct {
 	DrillPos          *int32
 	ExternalReportID  *int64
 	ViolationRecordID *int64
+	Phase             string
 }
 
 type AuditLog struct {
@@ -1098,38 +1099,39 @@ type Contractor struct {
 }
 
 type Drill struct {
-	ID           int64
-	Ref          string
-	ScenarioID   int64
-	SiteID       int64
-	Location     string
-	SystemID     *int64
-	ContractorID *int64
-	Consultant   string
-	Status       DrillStatus
-	RepeatNo     int32
-	EvaluatorID  *int64
-	PlannedBy    *int64
-	PlannedOn    *time.Time
-	TicketNo     string
-	AssetCode    string
-	Parties      []string
-	Services     string
-	ReportedAt   *time.Time
-	ArrivedAt    *time.Time
-	RestoredAt   *time.Time
-	NoShow       bool
-	Note         string
-	Score        *float64
-	Passed       *bool
-	Lat          *float64
-	Lng          *float64
-	Accuracy     *float32
-	StartedAt    *time.Time
-	SubmittedAt  *time.Time
-	CreatedBy    *int64
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID              int64
+	Ref             string
+	ScenarioID      int64
+	SiteID          int64
+	Location        string
+	SystemID        *int64
+	ContractorID    *int64
+	Consultant      string
+	Status          DrillStatus
+	RepeatNo        int32
+	EvaluatorID     *int64
+	PlannedBy       *int64
+	PlannedOn       *time.Time
+	TicketNo        string
+	AssetCode       string
+	Parties         []string
+	Services        string
+	ReportedAt      *time.Time
+	ArrivedAt       *time.Time
+	RestoredAt      *time.Time
+	NoShow          bool
+	Note            string
+	Score           *float64
+	Passed          *bool
+	Lat             *float64
+	Lng             *float64
+	Accuracy        *float32
+	StartedAt       *time.Time
+	SubmittedAt     *time.Time
+	CreatedBy       *int64
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	ContractorOther string
 }
 
 type DrillCriterium struct {

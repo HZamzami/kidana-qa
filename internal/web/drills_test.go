@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -261,4 +262,110 @@ func TestSeasonalAccountEnds(t *testing.T) {
 	tomorrow := time.Now().AddDate(0, 0, 1)
 	e.newDrillEvaluator("new@test.local", &tomorrow)
 	e.login("new@test.local")
+}
+
+// TestDrillCorrections: times are corrected as the report time plus two
+// durations; the evaluator can reopen their own drill within 24 hours only;
+// a contractor outside the system is named but never scored; a scanned tag
+// link keeps just the number; photos are filed before or after the repair.
+func TestDrillCorrections(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	e.newDrillEvaluator("frd@test.local", nil)
+	frd := e.login("frd@test.local")
+	site := must(e.q.ListActiveSites(ctx))[0]
+	sc := must(e.q.ListDrillScenarios(ctx))[0]
+
+	if res := e.post(frd, "/drills/new", url.Values{"scenario_id": {idStr(sc.ID)}, "site_id": {idStr(site.ID)}, "contractor_id": {domain.OtherKey}}); res.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("outside contractor needs a name: %d", res.StatusCode)
+	}
+	id := e.newDrill(frd, url.Values{"scenario_id": {idStr(sc.ID)}, "site_id": {idStr(site.ID)},
+		"contractor_id": {domain.OtherKey}, "contractor_other": {"مؤسسة الصيانة السريعة"}})
+	path := "/drills/" + idStr(id)
+	if d := must(e.q.GetDrill(ctx, id)); d.ContractorID != nil || d.ContractorOther != "مؤسسة الصيانة السريعة" || d.ContractorName != "مؤسسة الصيانة السريعة" {
+		t.Fatalf("outside contractor: %v %q %q", d.ContractorID, d.ContractorOther, d.ContractorName)
+	}
+
+	// Durations: report at 09:10 yesterday, 0:25 to arrive, 1:05 to repair.
+	yesterday := time.Now().In(time.FixedZone("AST", 3*3600)).AddDate(0, 0, -1).Format(time.DateOnly)
+	times := url.Values{"mode": {"durations"}, "reported_day": {yesterday}, "reported_clock": {"09:10"}, "response": {"0:25"}, "repair": {"1:05"}}
+	if res, body := e.postRead(frd, path+"/times", times); res.StatusCode != http.StatusOK || !strings.Contains(body, "1:30") {
+		t.Fatalf("durations: %d", res.StatusCode)
+	}
+	d := must(e.q.GetDrill(ctx, id))
+	tm := domain.MeasureDrill(d.ReportedAt, d.ArrivedAt, d.RestoredAt)
+	if tm.Response == nil || *tm.Response != 25*time.Minute || *tm.Repair != 65*time.Minute {
+		t.Fatalf("times: %+v", tm)
+	}
+	bad := url.Values{"mode": {"durations"}, "reported_day": {yesterday}, "reported_clock": {"09:10"}, "response": {"abc"}}
+	if _, body := e.postRead(frd, path+"/times", bad); !strings.Contains(body, "ساعات:دقائق") {
+		t.Fatal("a bad duration is explained")
+	}
+	if d2 := must(e.q.GetDrill(ctx, id)); !d2.ArrivedAt.Equal(*d.ArrivedAt) {
+		t.Fatal("a bad duration changes nothing")
+	}
+
+	// A scanned link keeps the tag number; an outside contractor stays.
+	if res := e.post(frd, path+"/details", url.Values{"asset_code": {"https://assets.example.sa/tag/77812"},
+		"contractor_id": {domain.OtherKey}, "contractor_other": {"مؤسسة الصيانة السريعة"}}); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("details: %d", res.StatusCode)
+	}
+	if d := must(e.q.GetDrill(ctx, id)); d.AssetCode != "77812" || d.ContractorOther == "" {
+		t.Fatalf("asset code %q, contractor %q", d.AssetCode, d.ContractorOther)
+	}
+
+	// A photo filed before the repair.
+	if res := e.multipartFile(frd, path+"/photos", map[string]string{"pos": "0", "phase": "before"}, "photo", "before.png", signaturePNG()); res.StatusCode != http.StatusOK {
+		t.Fatalf("photo: %d", res.StatusCode)
+	}
+	if ps := must(e.q.ListAttachmentsByDrill(ctx, &id)); len(ps) != 1 || ps[0].Phase != "before" {
+		t.Fatalf("photo phase: %+v", ps)
+	}
+
+	for _, r := range must(e.q.ListDrillResults(ctx, id)) {
+		e.post(frd, path+"/results/"+idStr(int64(r.Pos)), url.Values{"result": {"pass"}})
+	}
+	if res := e.post(frd, path+"/submit", url.Values{}); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("submit: %d", res.StatusCode)
+	}
+	// Outside contractors never reach a scorecard.
+	today := time.Now()
+	if st := must(e.q.ContractorDrillStats(ctx, gen.ContractorDrillStatsParams{DateFrom: today.AddDate(0, 0, -2), DateTo: today.AddDate(0, 0, 1)})); len(st) != 0 {
+		t.Fatalf("scorecard rows: %d", len(st))
+	}
+	// The evaluator reopens their own drill the same day…
+	if res := e.post(frd, path+"/reopen", url.Values{}); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("reopen own: %d", res.StatusCode)
+	}
+	if res := e.post(frd, path+"/submit", url.Values{}); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("resubmit: %d", res.StatusCode)
+	}
+	// …but not two days later.
+	if _, err := e.pool.Exec(ctx, "UPDATE drills SET submitted_at = now() - interval '2 days' WHERE id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	if res := e.post(frd, path+"/reopen", url.Values{}); res.StatusCode != http.StatusBadRequest {
+		t.Fatalf("reopen after 24 h: %d", res.StatusCode)
+	}
+	if res := e.post(e.login("admin@test.local"), path+"/reopen", url.Values{}); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("admin reopen: %d", res.StatusCode)
+	}
+	// The dashboard filters by system.
+	if res, _ := e.get(e.login("admin@test.local"), "/drills?system=1"); res.StatusCode != http.StatusOK {
+		t.Fatalf("system filter: %d", res.StatusCode)
+	}
+}
+
+// postRead posts a form and returns the response body.
+func (e *testEnv) postRead(c *http.Client, path string, form url.Values) (*http.Response, string) {
+	e.t.Helper()
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, e.srv.URL+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := c.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, _ := io.ReadAll(res.Body)
+	return res, string(b)
 }

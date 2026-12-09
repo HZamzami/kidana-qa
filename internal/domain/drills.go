@@ -3,7 +3,9 @@ package domain
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -24,13 +26,14 @@ const MinDrillsForScore = 3
 
 // Drill criterion results.
 const (
-	DrillPass     = "pass"
-	DrillFail     = "fail"
-	DrillNA       = "na"       // doesn't apply here
-	DrillExternal = "external" // outside the contractor's control (e.g. the power company)
+	DrillPass = "pass"
+	DrillFail = "fail"
+	DrillNA   = "na" // doesn't apply here
 )
 
-var DrillResultOrder = []string{DrillPass, DrillFail, DrillNA, DrillExternal}
+// «خارج عن إرادة المقاول» was dropped (2026-12): what isn't the contractor's
+// to do is «لا ينطبق». Old answers were moved to na.
+var DrillResultOrder = []string{DrillPass, DrillFail, DrillNA}
 
 // Standard reasons for a failed criterion (free text in the old system made
 // them impossible to count).
@@ -39,7 +42,7 @@ const ReasonNoShow = "no_show"
 var DrillReasonOrder = []string{ReasonNoShow, "not_started", "late", "no_tools", "no_ppe", "poor_work", "other"}
 
 // DrillCount is how a فرضية's criteria came out.
-type DrillCount struct{ Pass, Fail, NA, External, Open int }
+type DrillCount struct{ Pass, Fail, NA, Open int }
 
 // CountDrill tallies results ("" = not answered yet).
 func CountDrill(results []string) DrillCount {
@@ -52,8 +55,6 @@ func CountDrill(results []string) DrillCount {
 			c.Fail++
 		case DrillNA:
 			c.NA++
-		case DrillExternal:
-			c.External++
 		default:
 			c.Open++
 		}
@@ -62,7 +63,7 @@ func CountDrill(results []string) DrillCount {
 }
 
 // DrillScore is pass ÷ (pass + fail) × 100, rounded to 2 decimals; criteria
-// that don't apply or were outside the contractor's control are left out.
+// that don't apply are left out.
 // -1 when nothing counts.
 func DrillScore(results []string) float64 {
 	c := CountDrill(results)
@@ -115,7 +116,7 @@ type DrillSubmit struct {
 func ValidateDrill(in DrillSubmit) map[string]string {
 	errs := map[string]string{}
 	if in.Reported == nil {
-		errs["reported_at"] = "سجّل وقت إبلاغ المقاول"
+		errs["reported_at"] = "سجّل وقت رفع البلاغ"
 	}
 	if in.NoShow {
 		return errs
@@ -154,4 +155,119 @@ func CleanParties(in []string) []string {
 		}
 	}
 	return out
+}
+
+// DrillReopenWindow: an evaluator may reopen their own submitted فرضية this
+// long after sending it (to correct a time); later only an admin can.
+const DrillReopenWindow = 24 * time.Hour
+
+// CanReopenDrill: admins always; the evaluator who ran it within the window.
+func CanReopenDrill(admin, mine bool, submittedAt *time.Time, now time.Time) bool {
+	if admin {
+		return true
+	}
+	return mine && submittedAt != nil && now.Sub(*submittedAt) <= DrillReopenWindow
+}
+
+// ParseHHMM reads a duration typed as hours:minutes ("1:05", "0:45", "١:٠٥")
+// or as plain minutes ("45"). ok is false for anything else or over 48 h.
+func ParseHHMM(s string) (d time.Duration, ok bool) {
+	s = strings.ReplaceAll(ASCIIDigits(s), "\u066b", ":") // Arabic decimal separator typed for ":"
+	if s == "" {
+		return 0, false
+	}
+	h, m := "0", s
+	if a, b, found := strings.Cut(s, ":"); found {
+		h, m = a, b
+		if len(m) != 2 {
+			return 0, false
+		}
+	}
+	hn, err1 := strconv.Atoi(h)
+	mn, err2 := strconv.Atoi(m)
+	if err1 != nil || err2 != nil || hn < 0 || mn < 0 || (strings.Contains(s, ":") && mn > 59) {
+		return 0, false
+	}
+	d = time.Duration(hn)*time.Hour + time.Duration(mn)*time.Minute
+	return d, d <= 48*time.Hour
+}
+
+// DrillClock is the time editor's input: the day and clock time the report
+// was raised, and the two durations as typed (empty = not yet).
+type DrillClock struct {
+	Day              time.Time // the date, in Riyadh
+	Clock            string    // "HH:MM"
+	Response, Repair string
+}
+
+// ComposeDrillTimes turns the editor's input into the three moments.
+// Errors are keyed by field, in Arabic.
+func ComposeDrillTimes(in DrillClock, loc *time.Location) (reported, arrived, restored *time.Time, errs map[string]string) {
+	errs = map[string]string{}
+	c, err := time.ParseInLocation("15:04", ASCIIDigits(in.Clock), loc)
+	if err != nil {
+		errs["reported_clock"] = "اكتب وقت رفع البلاغ (ساعة:دقيقة)"
+		return nil, nil, nil, errs
+	}
+	y, mo, d := in.Day.Date()
+	r := time.Date(y, mo, d, c.Hour(), c.Minute(), 0, 0, loc)
+	reported = &r
+	if strings.TrimSpace(in.Response) == "" {
+		if strings.TrimSpace(in.Repair) != "" {
+			errs["response"] = "اكتب زمن الاستجابة أولاً"
+		}
+		return reported, nil, nil, errs
+	}
+	resp, ok := ParseHHMM(in.Response)
+	if !ok {
+		errs["response"] = "اكتب المدة ساعات:دقائق، مثل 0:25"
+		return reported, nil, nil, errs
+	}
+	a := r.Add(resp)
+	arrived = &a
+	if strings.TrimSpace(in.Repair) == "" {
+		return reported, arrived, nil, errs
+	}
+	rep, ok := ParseHHMM(in.Repair)
+	if !ok {
+		errs["repair"] = "اكتب المدة ساعات:دقائق، مثل 1:10"
+		return reported, arrived, nil, errs
+	}
+	b := a.Add(rep)
+	return reported, arrived, &b, errs
+}
+
+// ExtractTagNumber reads an asset tag number from a scanned QR or barcode:
+// short text is the number itself; for a link, the last path segment or the
+// value of a common id parameter. "" when nothing usable.
+func ExtractTagNumber(raw string) string {
+	s := strings.TrimSpace(ASCIIDigits(raw))
+	if s == "" {
+		return ""
+	}
+	if u, err := url.Parse(s); err == nil && u.Scheme != "" && u.Host != "" {
+		q := u.Query()
+		for _, k := range []string{"asset", "assetnum", "tag", "id", "code"} {
+			if v := strings.TrimSpace(q.Get(k)); v != "" {
+				return clipTag(v)
+			}
+		}
+		parts := strings.FieldsFunc(u.Path, func(r rune) bool { return r == '/' })
+		if len(parts) == 0 {
+			return ""
+		}
+		return clipTag(parts[len(parts)-1])
+	}
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		s = s[:i]
+	}
+	return clipTag(s)
+}
+
+func clipTag(s string) string {
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > 40 {
+		s = string(r[:40])
+	}
+	return s
 }

@@ -146,7 +146,9 @@ func (s *Server) renderDrill(w http.ResponseWriter, r *http.Request, status int,
 	}
 	v.Errors = errs
 	v.Editable = canFillDrill(ctx, d)
-	v.CanReopen = appctx.IsAdmin(ctx) && d.Status == gen.DrillStatusSubmitted
+	v.Today = dates.Today()
+	v.CanReopen = d.Status == gen.DrillStatusSubmitted &&
+		domain.CanReopenDrill(appctx.IsAdmin(ctx), isMine(ctx, d.EvaluatorID, d.CreatedBy), d.SubmittedAt, time.Now())
 	v.CanDelete = appctx.IsAdmin(ctx) || (d.Status != gen.DrillStatusSubmitted && isMine(ctx, d.CreatedBy))
 	v.CanRepeat = appctx.CanRunDrills(ctx) && d.Status == gen.DrillStatusSubmitted
 	if v.Editable {
@@ -204,7 +206,7 @@ func (s *Server) drillsMine(w http.ResponseWriter, r *http.Request) {
 // drillFilter reads the list and dashboard filters.
 func drillFilter(r *http.Request) gen.ListDrillsParams {
 	q := r.URL.Query()
-	p := gen.ListDrillsParams{SiteID: queryID(r, "site"), ContractorID: queryID(r, "contractor"), ScenarioID: queryID(r, "scenario")}
+	p := gen.ListDrillsParams{SiteID: queryID(r, "site"), ContractorID: queryID(r, "contractor"), ScenarioID: queryID(r, "scenario"), SystemID: queryID(r, "system")}
 	if st := gen.DrillStatus(q.Get("status")); st.Valid() {
 		p.Status = &st
 	}
@@ -217,19 +219,19 @@ func drillFilter(r *http.Request) gen.ListDrillsParams {
 	return p
 }
 
-func (s *Server) drillFilterOptions(ctx context.Context) (sites, contractors, scenarios []views.Option, err error) {
+func (s *Server) drillFilterOptions(ctx context.Context) (sites, contractors, scenarios, systems []views.Option, err error) {
 	lk, err := s.lookupOptions(ctx, false)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	scs, err := s.q.ListDrillScenarios(ctx)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	for _, sc := range scs {
 		scenarios = append(scenarios, views.Option{Value: idStr(sc.ID), Label: sc.Name})
 	}
-	return lk.Sites, lk.Contractors, scenarios, nil
+	return lk.Sites, lk.Contractors, scenarios, lk.Systems, nil
 }
 
 func (s *Server) drillsDashboard(w http.ResponseWriter, r *http.Request) {
@@ -265,7 +267,7 @@ func (s *Server) drillsDashboard(w http.ResponseWriter, r *http.Request) {
 			runs = append(runs, domain.DrillRun{
 				Score: row.Score, NoShow: row.NoShow, Response: t.Response, Repair: t.Repair,
 				Site: i18n.Pick(l, row.SiteName, row.SiteNameEn), Contractor: i18n.Pick(l, row.ContractorName, row.ContractorNameEn),
-				Scenario: row.ScenarioName,
+				Scenario: row.ScenarioName, System: i18n.Pick(l, row.SystemName, row.SystemNameEn),
 			})
 			ids = append(ids, row.ID)
 		}
@@ -285,7 +287,7 @@ func (s *Server) drillsDashboard(w http.ResponseWriter, r *http.Request) {
 		crs = append(crs, cr)
 	}
 	d.Failures = domain.TopDrillFailures(crs, 8)
-	if d.Sites, d.Contractors, d.Scenarios, err = s.drillFilterOptions(ctx); err != nil {
+	if d.Sites, d.Contractors, d.Scenarios, d.Systems, err = s.drillFilterOptions(ctx); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
@@ -304,7 +306,7 @@ func (s *Server) drillsList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := views.DrillsListData{Rows: rows, Query: r.URL.Query()}
-	if d.Sites, d.Contractors, d.Scenarios, err = s.drillFilterOptions(ctx); err != nil {
+	if d.Sites, d.Contractors, d.Scenarios, d.Systems, err = s.drillFilterOptions(ctx); err != nil {
 		s.serverError(w, r, err)
 		return
 	}
@@ -417,6 +419,8 @@ func (s *Server) drillCreate(w http.ResponseWriter, r *http.Request) {
 		Contractor: f.Str("contractor_id"), Consultant: f.Str("consultant"), Evaluator: f.Str("evaluator_id"),
 		PlannedOn: f.Str("planned_on"),
 	}
+	contractorID, contractorOther := readDrillContractor(f)
+	v.ContractorOther = contractorOther
 	scenarioID := f.ReqID("scenario_id", appctx.T(ctx, "السيناريو"))
 	siteID := f.ReqID("site_id", appctx.T(ctx, "الموقع"))
 	f.MaxLen("location", 120)
@@ -456,7 +460,7 @@ func (s *Server) drillCreate(w http.ResponseWriter, r *http.Request) {
 		var err error
 		id, err = q.CreateDrill(ctx, gen.CreateDrillParams{
 			ScenarioID: scenarioID, SiteID: siteID, Location: v.Location, SystemID: f.OptID("system_id"),
-			ContractorID: f.OptID("contractor_id"), Consultant: v.Consultant, Status: status,
+			ContractorID: contractorID, ContractorOther: contractorOther, Consultant: v.Consultant, Status: status,
 			EvaluatorID: evaluator, PlannedBy: plannedBy, PlannedOn: plannedOn, CreatedBy: currentUserID(ctx),
 		})
 		if err != nil {
@@ -501,7 +505,7 @@ func (s *Server) drillRepeat(w http.ResponseWriter, r *http.Request) {
 		var err error
 		id, err = q.CreateDrill(ctx, gen.CreateDrillParams{
 			ScenarioID: d.ScenarioID, SiteID: d.SiteID, Location: d.Location, SystemID: d.SystemID,
-			ContractorID: d.ContractorID, Consultant: d.Consultant, Status: gen.DrillStatusDraft,
+			ContractorID: d.ContractorID, ContractorOther: d.ContractorOther, Consultant: d.Consultant, Status: gen.DrillStatusDraft,
 			EvaluatorID: currentUserID(ctx), CreatedBy: currentUserID(ctx),
 		})
 		if err != nil {
@@ -545,6 +549,27 @@ func (s *Server) drillTimes(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = r.ParseForm()
 	errs := map[string]string{}
+	if r.PostFormValue("mode") == "durations" {
+		day, err := time.ParseInLocation(time.DateOnly, r.PostFormValue("reported_day"), dates.Riyadh)
+		if err != nil {
+			errs["reported_day"] = appctx.T(ctx, "اختر تاريخ رفع البلاغ")
+		} else {
+			in := domain.DrillClock{Day: day, Clock: r.PostFormValue("reported_clock")}
+			if !d.NoShow {
+				in.Response, in.Repair = r.PostFormValue("response"), r.PostFormValue("repair")
+			}
+			rep, arr, res, cerrs := domain.ComposeDrillTimes(in, dates.Riyadh)
+			for k, msg := range cerrs {
+				errs[k] = appctx.T(ctx, msg)
+			}
+			if rep != nil && rep.After(time.Now().Add(5*time.Minute)) {
+				errs["reported_clock"] = appctx.T(ctx, "وقت رفع البلاغ في المستقبل")
+			}
+			if len(errs) == 0 {
+				d.ReportedAt, d.ArrivedAt, d.RestoredAt = rep, arr, res
+			}
+		}
+	}
 	times := map[string]**time.Time{"reported_at": &d.ReportedAt, "arrived_at": &d.ArrivedAt, "restored_at": &d.RestoredAt}
 	for name, at := range times {
 		if _, sent := r.PostForm[name]; !sent {
@@ -606,7 +631,7 @@ func (s *Server) drillTimes(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	v.Errors, v.Editable = errs, true
+	v.Errors, v.Editable, v.Today = errs, true, dates.Today()
 	s.render(w, r, http.StatusOK, views.DrillTimesCard(v))
 }
 
@@ -653,15 +678,29 @@ func (s *Server) drillDetails(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains(domain.DrillServiceOrder, services) {
 		services = ""
 	}
+	contractorID, contractorOther := readDrillContractor(f)
 	if err := s.q.UpdateDrillDetails(ctx, gen.UpdateDrillDetailsParams{
 		ID: d.ID, Location: clip(f.Str("location"), 120), TicketNo: clip(f.Str("ticket_no"), 40),
-		AssetCode: clip(f.Str("asset_code"), 40), Parties: domain.CleanParties(parties), Services: services,
-		Consultant: clip(f.Str("consultant"), 120), ContractorID: f.OptID("contractor_id"), Note: clip(f.Str("note"), 2000),
+		AssetCode: domain.ExtractTagNumber(f.Str("asset_code")), Parties: domain.CleanParties(parties), Services: services,
+		Consultant: clip(f.Str("consultant"), 120), ContractorID: contractorID, ContractorOther: contractorOther, Note: clip(f.Str("note"), 2000),
 	}); err != nil {
 		s.dbError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// readDrillContractor reads the contractor choice: one in the system, or
+// «من خارج النظام» with its name (never on a scorecard).
+func readDrillContractor(f *form) (*int64, string) {
+	if f.Str("contractor_id") == domain.OtherKey {
+		if name := clip(strings.Join(strings.Fields(f.Str("contractor_other")), " "), 120); name != "" {
+			return nil, name
+		}
+		f.Errors["contractor_other"] = appctx.T(f.r.Context(), "اكتب اسم المقاول")
+		return nil, ""
+	}
+	return f.OptID("contractor_id"), ""
 }
 
 func (s *Server) drillNoShow(w http.ResponseWriter, r *http.Request) {
@@ -777,6 +816,11 @@ func (s *Server) drillReopen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if d.Status != gen.DrillStatusSubmitted ||
+		!domain.CanReopenDrill(appctx.IsAdmin(ctx), isMine(ctx, d.EvaluatorID, d.CreatedBy), d.SubmittedAt, time.Now()) {
+		s.badRequest(w, r, appctx.T(ctx, "يمكن للمقيّم إعادة فتح فرضيته خلال 24 ساعة من إرسالها فقط. بعدها يعيد فتحها مدير النظام."))
+		return
+	}
 	if err := s.q.ReopenDrill(ctx, d.ID); err != nil {
 		s.serverError(w, r, err)
 		return
@@ -828,6 +872,10 @@ func (s *Server) drillPhotoUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = r.MultipartForm.RemoveAll() }()
 	pos, _ := strconv.Atoi(r.FormValue("pos"))
+	phase := r.FormValue("phase")
+	if pos != 0 || (phase != "before" && phase != "after") {
+		phase = ""
+	}
 	file, hdr, err := r.FormFile("photo")
 	if err != nil {
 		s.badRequest(w, r, appctx.T(ctx, "لم يتم اختيار صورة"))
@@ -853,7 +901,7 @@ func (s *Server) drillPhotoUpload(w http.ResponseWriter, r *http.Request) {
 		lat, lng, acc, at := geoFields(r)
 		a, err := s.q.CreateAttachment(ctx, gen.CreateAttachmentParams{Kind: "photo", Purpose: "drill",
 			DrillID: &d.ID, DrillPos: dpos, StorageKey: key, Filename: name, ContentType: ctype, SizeBytes: size,
-			UploadedBy: currentUserID(ctx), Lat: lat, Lng: lng, Accuracy: acc, CapturedAt: at,
+			UploadedBy: currentUserID(ctx), Lat: lat, Lng: lng, Accuracy: acc, CapturedAt: at, Phase: phase,
 		})
 		if err != nil {
 			_ = s.store.Delete(ctx, key)
@@ -862,7 +910,7 @@ func (s *Server) drillPhotoUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		s.audit(ctx, s.q, "attachment", a.ID, "uploaded", map[string]any{"drill": d.ID})
 	}
-	s.renderDrillPhotos(w, r, d.ID, pos)
+	s.renderDrillPhotos(w, r, d.ID, pos, phase)
 }
 
 func (s *Server) drillPhotoDelete(w http.ResponseWriter, r *http.Request) {
@@ -891,17 +939,25 @@ func (s *Server) drillPhotoDelete(w http.ResponseWriter, r *http.Request) {
 	if a.DrillPos != nil {
 		pos = int(*a.DrillPos)
 	}
-	s.renderDrillPhotos(w, r, d.ID, pos)
+	phase := a.Phase
+	if pos == 0 && phase == "" {
+		phase = "after" // photos from before the split show with "after"
+	}
+	s.renderDrillPhotos(w, r, d.ID, pos, phase)
 }
 
-func (s *Server) renderDrillPhotos(w http.ResponseWriter, r *http.Request, drillID int64, pos int) {
+func (s *Server) renderDrillPhotos(w http.ResponseWriter, r *http.Request, drillID int64, pos int, phase string) {
 	all, err := s.q.ListAttachmentsByDrill(r.Context(), &drillID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	v := views.DrillShowData{Photos: all}
-	s.render(w, r, http.StatusOK, views.DrillPhotos(drillID, pos, v.PhotosAt(pos), true))
+	photos := v.PhotosAt(pos)
+	if pos == 0 {
+		photos = v.PhotosPhase(phase)
+	}
+	s.render(w, r, http.StatusOK, views.DrillPhotos(drillID, pos, phase, photos, true))
 }
 
 // ---------------------------------------------------------------- scenario library (admin)

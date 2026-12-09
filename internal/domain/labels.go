@@ -311,10 +311,9 @@ var DrillStatusLabels = map[string]string{
 }
 
 var DrillResultLabels = map[string]string{
-	DrillPass:     "تم",
-	DrillFail:     "لم يتم",
-	DrillNA:       "لا ينطبق",
-	DrillExternal: "خارج عن إرادة المقاول",
+	DrillPass: "تم",
+	DrillFail: "لم يتم",
+	DrillNA:   "لا ينطبق",
 }
 
 var DrillReasonLabels = map[string]string{

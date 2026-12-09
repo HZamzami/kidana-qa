@@ -107,7 +107,7 @@ func (q *Queries) CopyDrillCriteria(ctx context.Context, arg CopyDrillCriteriaPa
 const createDrill = `-- name: CreateDrill :one
 
 INSERT INTO drills (ref, scenario_id, site_id, location, system_id, contractor_id, consultant, status, repeat_no,
-                    evaluator_id, planned_by, planned_on, created_by)
+                    evaluator_id, planned_by, planned_on, created_by, contractor_other)
 VALUES (
     (SELECT 'FRD-' || to_char(now() AT TIME ZONE 'Asia/Riyadh', 'YYYY') || '-' ||
             lpad((count(*) + 1)::text, 4, '0')
@@ -115,23 +115,24 @@ VALUES (
     $1, $2, $3, $4, $5,
     $6, $7,
     (SELECT count(*) + 1 FROM drills WHERE scenario_id = $1 AND site_id = $2),
-    $8, $9, $10, $11
+    $8, $9, $10, $11, $12
 )
 RETURNING id
 `
 
 type CreateDrillParams struct {
-	ScenarioID   int64
-	SiteID       int64
-	Location     string
-	SystemID     *int64
-	ContractorID *int64
-	Consultant   string
-	Status       DrillStatus
-	EvaluatorID  *int64
-	PlannedBy    *int64
-	PlannedOn    *time.Time
-	CreatedBy    *int64
+	ScenarioID      int64
+	SiteID          int64
+	Location        string
+	SystemID        *int64
+	ContractorID    *int64
+	Consultant      string
+	Status          DrillStatus
+	EvaluatorID     *int64
+	PlannedBy       *int64
+	PlannedOn       *time.Time
+	CreatedBy       *int64
+	ContractorOther string
 }
 
 // ---------------------------------------------------------------- runs
@@ -150,6 +151,7 @@ func (q *Queries) CreateDrill(ctx context.Context, arg CreateDrillParams) (int64
 		arg.PlannedBy,
 		arg.PlannedOn,
 		arg.CreatedBy,
+		arg.ContractorOther,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -216,16 +218,17 @@ func (q *Queries) FailAllDrillResults(ctx context.Context, drillID int64) error 
 }
 
 const getDrill = `-- name: GetDrill :one
-SELECT d.id, d.ref, d.scenario_id, d.site_id, d.location, d.system_id, d.contractor_id, d.consultant, d.status, d.repeat_no, d.evaluator_id, d.planned_by, d.planned_on, d.ticket_no, d.asset_code, d.parties, d.services, d.reported_at, d.arrived_at, d.restored_at, d.no_show, d.note, d.score, d.passed, d.lat, d.lng, d.accuracy, d.started_at, d.submitted_at, d.created_by, d.created_at, d.updated_at, sc.name AS scenario_name, sc.target_system, sc.description AS scenario_description, sc.method, sc.mitigation,
+SELECT d.id, d.ref, d.scenario_id, d.site_id, d.location, d.system_id, d.contractor_id, d.consultant, d.status, d.repeat_no, d.evaluator_id, d.planned_by, d.planned_on, d.ticket_no, d.asset_code, d.parties, d.services, d.reported_at, d.arrived_at, d.restored_at, d.no_show, d.note, d.score, d.passed, d.lat, d.lng, d.accuracy, d.started_at, d.submitted_at, d.created_by, d.created_at, d.updated_at, d.contractor_other, sc.name AS scenario_name, sc.target_system, sc.description AS scenario_description, sc.method, sc.mitigation,
        sc.target_response_min,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
-       COALESCE(ct.name, '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en,
+       COALESCE(ct.name, NULLIF(d.contractor_other, ''), '')::text AS contractor_name,
+       COALESCE(ct.name_en, NULLIF(d.contractor_other, ''), '')::text AS contractor_name_en,
        COALESCE(ev.name, '')::text AS evaluator_name, COALESCE(pb.name, '')::text AS planned_by_name
 FROM drills d
 JOIN drill_scenarios sc ON sc.id = d.scenario_id
 JOIN sites s ON s.id = d.site_id
-LEFT JOIN systems sy ON sy.id = d.system_id
+LEFT JOIN systems sy ON sy.id = COALESCE(d.system_id, sc.system_id)
 LEFT JOIN contractors ct ON ct.id = d.contractor_id
 LEFT JOIN users ev ON ev.id = d.evaluator_id
 LEFT JOIN users pb ON pb.id = d.planned_by
@@ -265,6 +268,7 @@ type GetDrillRow struct {
 	CreatedBy           *int64
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+	ContractorOther     string
 	ScenarioName        string
 	TargetSystem        string
 	ScenarioDescription string
@@ -317,6 +321,7 @@ func (q *Queries) GetDrill(ctx context.Context, id int64) (GetDrillRow, error) {
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ContractorOther,
 		&i.ScenarioName,
 		&i.TargetSystem,
 		&i.ScenarioDescription,
@@ -554,28 +559,30 @@ func (q *Queries) ListDrillScenarios(ctx context.Context) ([]ListDrillScenariosR
 const listDrills = `-- name: ListDrills :many
 SELECT d.id, d.ref, d.status, d.repeat_no, d.location, d.planned_on, d.reported_at, d.arrived_at, d.restored_at,
        d.no_show, d.score, d.passed, d.submitted_at, d.created_at, d.evaluator_id, d.contractor_id, d.site_id,
-       d.scenario_id, d.ticket_no, d.asset_code, d.parties, d.services, d.consultant, d.note,
+       d.scenario_id, d.ticket_no, d.asset_code, d.parties, d.services, d.consultant, d.note, d.contractor_other,
        sc.name AS scenario_name, sc.target_system,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
-       COALESCE(ct.name, '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en,
+       COALESCE(ct.name, NULLIF(d.contractor_other, ''), '')::text AS contractor_name,
+       COALESCE(ct.name_en, NULLIF(d.contractor_other, ''), '')::text AS contractor_name_en,
        COALESCE(ev.name, '')::text AS evaluator_name,
        (COALESCE(d.submitted_at, d.planned_on::timestamptz, d.created_at) AT TIME ZONE 'Asia/Riyadh')::date AS day
 FROM drills d
 JOIN drill_scenarios sc ON sc.id = d.scenario_id
 JOIN sites s ON s.id = d.site_id
-LEFT JOIN systems sy ON sy.id = d.system_id
+LEFT JOIN systems sy ON sy.id = COALESCE(d.system_id, sc.system_id)
 LEFT JOIN contractors ct ON ct.id = d.contractor_id
 LEFT JOIN users ev ON ev.id = d.evaluator_id
 WHERE ($1::drill_status IS NULL OR d.status = $1)
   AND ($2::bigint IS NULL OR d.site_id = $2)
   AND ($3::bigint IS NULL OR d.contractor_id = $3)
   AND ($4::bigint IS NULL OR d.scenario_id = $4)
-  AND ($5::bigint IS NULL OR d.evaluator_id = $5 OR d.created_by = $5)
-  AND ($6::date IS NULL
-       OR (COALESCE(d.submitted_at, d.planned_on::timestamptz, d.created_at) AT TIME ZONE 'Asia/Riyadh')::date >= $6::date)
+  AND ($5::bigint IS NULL OR COALESCE(d.system_id, sc.system_id) = $5)
+  AND ($6::bigint IS NULL OR d.evaluator_id = $6 OR d.created_by = $6)
   AND ($7::date IS NULL
-       OR (COALESCE(d.submitted_at, d.planned_on::timestamptz, d.created_at) AT TIME ZONE 'Asia/Riyadh')::date <= $7::date)
+       OR (COALESCE(d.submitted_at, d.planned_on::timestamptz, d.created_at) AT TIME ZONE 'Asia/Riyadh')::date >= $7::date)
+  AND ($8::date IS NULL
+       OR (COALESCE(d.submitted_at, d.planned_on::timestamptz, d.created_at) AT TIME ZONE 'Asia/Riyadh')::date <= $8::date)
 ORDER BY CASE d.status WHEN 'draft' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END,
          COALESCE(d.submitted_at, d.planned_on::timestamptz, d.created_at) DESC, d.id DESC
 LIMIT 1000
@@ -586,6 +593,7 @@ type ListDrillsParams struct {
 	SiteID       *int64
 	ContractorID *int64
 	ScenarioID   *int64
+	SystemID     *int64
 	EvaluatorID  *int64
 	FromDate     *time.Time
 	ToDate       *time.Time
@@ -616,6 +624,7 @@ type ListDrillsRow struct {
 	Services         string
 	Consultant       string
 	Note             string
+	ContractorOther  string
 	ScenarioName     string
 	TargetSystem     string
 	SiteName         string
@@ -635,6 +644,7 @@ func (q *Queries) ListDrills(ctx context.Context, arg ListDrillsParams) ([]ListD
 		arg.SiteID,
 		arg.ContractorID,
 		arg.ScenarioID,
+		arg.SystemID,
 		arg.EvaluatorID,
 		arg.FromDate,
 		arg.ToDate,
@@ -671,6 +681,7 @@ func (q *Queries) ListDrills(ctx context.Context, arg ListDrillsParams) ([]ListD
 			&i.Services,
 			&i.Consultant,
 			&i.Note,
+			&i.ContractorOther,
 			&i.ScenarioName,
 			&i.TargetSystem,
 			&i.SiteName,
@@ -708,6 +719,20 @@ UPDATE drill_results SET result = NULL, reason = '' WHERE drill_id = $1 AND reas
 
 func (q *Queries) ResetNoShowResults(ctx context.Context, drillID int64) error {
 	_, err := q.db.Exec(ctx, resetNoShowResults, drillID)
+	return err
+}
+
+const setAttachmentPhase = `-- name: SetAttachmentPhase :exec
+UPDATE attachments SET phase = $1 WHERE id = $2 AND drill_id IS NOT NULL
+`
+
+type SetAttachmentPhaseParams struct {
+	Phase string
+	ID    int64
+}
+
+func (q *Queries) SetAttachmentPhase(ctx context.Context, arg SetAttachmentPhaseParams) error {
+	_, err := q.db.Exec(ctx, setAttachmentPhase, arg.Phase, arg.ID)
 	return err
 }
 
@@ -781,20 +806,21 @@ func (q *Queries) SubmitDrill(ctx context.Context, arg SubmitDrillParams) error 
 const updateDrillDetails = `-- name: UpdateDrillDetails :exec
 UPDATE drills SET location = $1, ticket_no = $2, asset_code = $3,
     parties = $4::text[], services = $5, consultant = $6,
-    contractor_id = $7, note = $8, updated_at = now()
-WHERE id = $9
+    contractor_id = $7, contractor_other = $8, note = $9, updated_at = now()
+WHERE id = $10
 `
 
 type UpdateDrillDetailsParams struct {
-	Location     string
-	TicketNo     string
-	AssetCode    string
-	Parties      []string
-	Services     string
-	Consultant   string
-	ContractorID *int64
-	Note         string
-	ID           int64
+	Location        string
+	TicketNo        string
+	AssetCode       string
+	Parties         []string
+	Services        string
+	Consultant      string
+	ContractorID    *int64
+	ContractorOther string
+	Note            string
+	ID              int64
 }
 
 func (q *Queries) UpdateDrillDetails(ctx context.Context, arg UpdateDrillDetailsParams) error {
@@ -806,6 +832,7 @@ func (q *Queries) UpdateDrillDetails(ctx context.Context, arg UpdateDrillDetails
 		arg.Services,
 		arg.Consultant,
 		arg.ContractorID,
+		arg.ContractorOther,
 		arg.Note,
 		arg.ID,
 	)

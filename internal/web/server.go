@@ -238,7 +238,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /drills/{id}/submit", run(s.drillSubmit))
 	mux.HandleFunc("POST /drills/{id}/repeat", run(s.drillRepeat))
 	mux.HandleFunc("POST /drills/{id}/delete", run(s.drillDelete))
-	mux.HandleFunc("POST /drills/{id}/reopen", admin(s.drillReopen))
+	mux.HandleFunc("POST /drills/{id}/reopen", run(s.drillReopen)) // admins; the evaluator within 24 h
 	mux.HandleFunc("GET /drill-scenarios", admin(s.drillScenarios))
 	mux.HandleFunc("GET /drill-scenarios/new", admin(s.drillScenarioNew))
 	mux.HandleFunc("POST /drill-scenarios/new", admin(s.drillScenarioSave))

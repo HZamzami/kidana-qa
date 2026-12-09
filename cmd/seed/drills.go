@@ -76,10 +76,8 @@ func (s *seeder) drills(ctx context.Context) error {
 			for j, r := range results {
 				res, reason := domain.DrillPass, ""
 				switch x := s.rng.Float64(); {
-				case x < 0.06:
+				case x < 0.08:
 					res = domain.DrillNA
-				case x < 0.09:
-					res = domain.DrillExternal
 				case x > c.Quality+0.05:
 					res, reason = domain.DrillFail, reasons[s.rng.IntN(len(reasons))]
 				}

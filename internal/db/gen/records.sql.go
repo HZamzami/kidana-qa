@@ -190,7 +190,7 @@ func (q *Queries) GetRecord(ctx context.Context, id int64) (GetRecordRow, error)
 }
 
 const listAttachmentsByRecord = `-- name: ListAttachmentsByRecord :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id, violation_record_id FROM attachments WHERE violation_record_id = $1 ORDER BY created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id, violation_record_id, phase FROM attachments WHERE violation_record_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListAttachmentsByRecord(ctx context.Context, violationRecordID *int64) ([]Attachment, error) {
@@ -227,6 +227,7 @@ func (q *Queries) ListAttachmentsByRecord(ctx context.Context, violationRecordID
 			&i.DrillPos,
 			&i.ExternalReportID,
 			&i.ViolationRecordID,
+			&i.Phase,
 		); err != nil {
 			return nil, err
 		}
