@@ -152,15 +152,15 @@ document.addEventListener("alpine:init", () => {
   // «أخرى» → a text box. Wrap a choice (select, radio or checkbox chips) and
   // its views.OtherInput in x-data="otherToggle" x-on:change="sync".
   Alpine.data("otherToggle", () => ({
-    isOther: false, ready: false,
-    init() { this.sync(); this.ready = true; },
+    isOther: false, ready: false, root: null,
+    init() { this.root = this.$el; this.sync(); this.ready = true; },
     sync() {
       let on = false;
-      this.$el.querySelectorAll("input[type=radio], input[type=checkbox]").forEach((i) => { if (i.value === "other" && i.checked) on = true; });
-      this.$el.querySelectorAll("select").forEach((s) => { if (s.value === "other") on = true; });
+      this.root.querySelectorAll("input[type=radio], input[type=checkbox]").forEach((i) => { if (i.value === "other" && i.checked) on = true; });
+      this.root.querySelectorAll("select").forEach((s) => { if (s.value === "other") on = true; });
       const opened = on && !this.isOther && this.ready;
       this.isOther = on;
-      if (opened) this.$nextTick(() => { const i = this.$el.querySelector("[data-other-input]"); if (i) i.focus(); });
+      if (opened) this.$nextTick(() => { const i = this.root.querySelector("[data-other-input]"); if (i) i.focus(); });
     },
   }));
 
@@ -168,17 +168,18 @@ document.addEventListener("alpine:init", () => {
   // data-row-template> into [data-rows]; ✕ removes its own [data-row].
   // Rows are plain DOM (no x-for), so names stay in the server's order.
   Alpine.data("repeater", () => ({
-    count: 0, max: 20,
+    count: 0, max: 20, root: null,
     init() {
-      this.max = Number(this.$el.dataset.max || 20);
+      this.root = this.$el; // in a click handler $el is the button, not the list
+      this.max = Number(this.root.dataset.max || 20);
       this.recount();
       if (this.count === 0) this.add(null, false);
     },
-    recount() { this.count = this.$el.querySelectorAll("[data-rows] [data-row]").length; },
+    recount() { this.count = this.root.querySelectorAll("[data-rows] [data-row]").length; },
     add(e, focus) {
       if (this.count >= this.max) return;
-      const tpl = this.$el.querySelector("template[data-row-template]");
-      const list = this.$el.querySelector("[data-rows]");
+      const tpl = this.root.querySelector("template[data-row-template]");
+      const list = this.root.querySelector("[data-rows]");
       list.appendChild(tpl.content.cloneNode(true));
       this.recount();
       if (focus === false) return;
@@ -600,17 +601,20 @@ document.addEventListener("alpine:init", () => {
   }));
 
   // ------------------------------------------------------------------ safety incidents
-  // Report form: shows the near-miss or LTA section for the chosen kind and
-  // previews the near-miss risk (same 3×3 matrix as domain.IncidentRisk).
+  // Report form: shows the near-miss or LTA section for the chosen kind (and
+  // the injured person only when the LTA hurt someone) and previews the
+  // near-miss risk (same 3×3 matrix as domain.IncidentRisk).
   // data-risk-labels holds {low, medium, high} in the page language.
   Alpine.data("incidentForm", () => ({
-    kind: "", severity: "", likelihood: "", labels: {},
+    kind: "", injury: "", severity: "", likelihood: "", labels: {},
     init() {
       const d = this.$el.dataset;
-      this.kind = d.kind || ""; this.severity = d.severity || ""; this.likelihood = d.likelihood || "";
+      this.kind = d.kind || ""; this.injury = d.injury || ""; this.severity = d.severity || ""; this.likelihood = d.likelihood || "";
       try { this.labels = JSON.parse(d.riskLabels || "{}"); } catch { this.labels = {}; }
     },
     pickKind(e) { this.kind = e.target.value; },
+    pickInjury(e) { this.injury = e.target.value; },
+    get injured() { return this.injury === "yes"; },
     pickSeverity(e) { this.severity = e.target.value; },
     pickLikelihood(e) { this.likelihood = e.target.value; },
     get chosen() { return this.kind !== ""; },

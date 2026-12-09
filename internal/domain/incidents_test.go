@@ -37,7 +37,7 @@ func TestValidateIncident(t *testing.T) {
 	nearMiss := IncidentInput{Kind: "near_miss", OccurredAt: &past, EventType: "fall_height", Description: "سقط مفتاح",
 		PotentialSeverity: "serious", Likelihood: "possible", WorkStopped: "yes"}
 	lta := IncidentInput{Kind: "lta", OccurredAt: &past, EventType: "cut", Description: "جرح في اليد",
-		PersonName: "فني", Employer: "contractor", InjuryType: "cut", BodyPart: "hand", Treatment: "clinic", WorkStopped: "no"}
+		HasInjury: "yes", PersonName: "فني", Employer: "contractor", InjuryType: "cut", BodyPart: "hand", Treatment: "transfer", WorkStopped: "no"}
 
 	tests := []struct {
 		name string
@@ -60,6 +60,11 @@ func TestValidateIncident(t *testing.T) {
 		{"lta needs the person and injury", func(in *IncidentInput) {
 			in.PersonName, in.Employer, in.InjuryType, in.BodyPart, in.Treatment = "", "", "", "", ""
 		}, lta, []string{"body_part", "employer", "injury_type", "person_name", "treatment"}},
+		{"lta without an injury needs no person", func(in *IncidentInput) {
+			in.HasInjury, in.PersonName, in.Employer, in.InjuryType, in.BodyPart, in.Treatment = "no", "", "", "", "", ""
+		}, lta, nil},
+		{"lta must say whether someone was hurt", func(in *IncidentInput) { in.HasInjury = "" }, lta, []string{"has_injury"}},
+		{"old treatment values are gone", func(in *IncidentInput) { in.Treatment = "hospital" }, lta, []string{"treatment"}},
 		{"lta days over the cap", func(in *IncidentInput) { in.DaysLost = intp(181) }, lta, []string{"days_lost"}},
 		{"bad factor", func(in *IncidentInput) { in.Factors = []string{"ppe", "nope"} }, lta, []string{"factors"}},
 		{"good factors", func(in *IncidentInput) { in.Factors = []string{"ppe", "environment"} }, lta, nil},
@@ -76,19 +81,22 @@ func TestValidateIncident(t *testing.T) {
 
 func TestValidateIncidentClose(t *testing.T) {
 	tests := []struct {
-		kind, note string
-		days       *int
-		want       []string
+		kind    string
+		injured bool
+		note    string
+		days    *int
+		want    []string
 	}{
-		{"near_miss", "سُدّت الفتحة", nil, nil},
-		{"near_miss", "  ", nil, []string{"closure_note"}},
-		{"lta", "عاد للعمل", intp(0), nil},
-		{"lta", "عاد للعمل", nil, []string{"days_lost"}},
-		{"lta", "عاد للعمل", intp(200), []string{"days_lost"}},
-		{"lta", "", nil, []string{"closure_note", "days_lost"}},
+		{"near_miss", false, "سُدّت الفتحة", nil, nil},
+		{"near_miss", false, "  ", nil, []string{"closure_note"}},
+		{"lta", true, "عاد للعمل", intp(0), nil},
+		{"lta", true, "عاد للعمل", nil, []string{"days_lost"}},
+		{"lta", true, "عاد للعمل", intp(200), []string{"days_lost"}},
+		{"lta", true, "", nil, []string{"closure_note", "days_lost"}},
+		{"lta", false, "عاد العمل بعد ساعتين", nil, nil},
 	}
 	for _, tt := range tests {
-		got := slices.Sorted(maps.Keys(ValidateIncidentClose(tt.kind, tt.note, tt.days)))
+		got := slices.Sorted(maps.Keys(ValidateIncidentClose(tt.kind, tt.injured, tt.note, tt.days)))
 		if !slices.Equal(got, tt.want) {
 			t.Errorf("%s/%q: errors on %v, want %v", tt.kind, tt.note, got, tt.want)
 		}

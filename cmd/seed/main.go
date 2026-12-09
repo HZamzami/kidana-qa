@@ -684,27 +684,61 @@ var nearMisses = []struct{ event, desc, sev, like string }{
 }
 
 var injuries = []struct{ event, desc, injury, body, treat string }{
-	{"cut", "جرح في اليد أثناء فك غطاء معدني حاد دون قفازات", "cut", "hand", "clinic"},
-	{"slip_trip", "تعثّر فني بكابل على الأرض وأصيب في الكاحل", "sprain", "leg", "hospital"},
-	{"burn", "حرق في الذراع من أنبوب ساخن لم يُعزل", "burn", "arm", "clinic"},
+	{"cut", "جرح في اليد أثناء فك غطاء معدني حاد دون قفازات", "cut", "hand", "first_aid"},
+	{"slip_trip", "تعثّر فني بكابل على الأرض وأصيب في الكاحل", "sprain", "leg", "transfer"},
+	{"burn", "حرق في الذراع من أنبوب ساخن لم يُعزل", "burn", "arm", "transfer"},
+}
+
+// Lost-time accidents where nobody was hurt: the work stopped.
+var lostTime = []struct{ event, desc string }{
+	{"fire", "تماس في لوحة توزيع أدى إلى دخان وإخلاء الموقع ساعتين حتى فحص الدفاع المدني"},
+	{"vehicle", "اصطدام رافعة بمظلة أوقف العمل في المنطقة بقية الوردية"},
+}
+
+var witnessNames = []string{"عبدالله الزهراني", "محمد الغامدي", "خالد العمري", "ياسر الحربي", "سعد الدوسري"}
+
+func (s *seeder) witnesses(ctx context.Context, id int64) error {
+	for i := range s.rng.IntN(3) {
+		phone := ""
+		if s.chance(0.7) {
+			phone = fmt.Sprintf("05%08d", s.rng.IntN(100000000))
+		}
+		if err := s.q.AddIncidentWitness(ctx, gen.AddIncidentWitnessParams{
+			IncidentID: id, Pos: int32(i + 1), Name: witnessNames[s.rng.IntN(len(witnessNames))], Phone: phone, //nolint:gosec // small
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var factorSets = [][]string{{"ppe"}, {"housekeeping"}, {"procedure", "supervision"}, {"permit"}, {"environment"}, {"training", "ppe"}}
 
 func (s *seeder) incident(ctx context.Context, woID, inID int64, stage gen.InspectionStage, day time.Time, by int64, kind gen.IncidentKind) error {
 	at := day.Add(time.Duration(8+s.rng.IntN(8))*time.Hour + time.Duration(s.rng.IntN(60))*time.Minute - 3*time.Hour) // Riyadh working hours
+	wo, err := s.q.GetWorkOrder(ctx, woID)
+	if err != nil {
+		return err
+	}
+	sys := wo.SystemID
 	p := gen.CreateIncidentParams{
-		WorkOrderID: woID, InspectionID: &inID, Stage: &stage, Kind: kind, OccurredAt: at,
+		WorkOrderID: &woID, InspectionID: &inID, Stage: &stage, Kind: kind, OccurredAt: at,
+		SiteID: wo.SiteID, SystemID: &sys, ContractorID: wo.ContractorID, Location: wo.Location,
 		WorkStopped: s.chance(0.6), Factors: factorSets[s.rng.IntN(len(factorSets))], ReportedBy: &by,
 		ImmediateAction: "أُوقف العمل وأُزيل مصدر الخطر وأُبلغ مشرف المقاول",
 	}
-	if kind == gen.IncidentKindLta {
+	switch {
+	case kind == gen.IncidentKindLta && s.chance(0.25):
+		x := lostTime[s.rng.IntN(len(lostTime))]
+		p.EventType, p.Description, p.WorkStopped = x.event, x.desc, true
+	case kind == gen.IncidentKindLta:
 		x := injuries[s.rng.IntN(len(injuries))]
 		days := int32(1 + s.rng.IntN(6)) //nolint:gosec // small
 		p.EventType, p.Description, p.InjuryType, p.BodyPart, p.Treatment = x.event, x.desc, x.injury, x.body, x.treat
-		p.PersonName, p.Employer, p.JobTitle, p.DaysLost = repNames[s.rng.IntN(len(repNames))], "contractor", "فني صيانة", &days
+		p.HasInjury, p.PersonName, p.Employer, p.JobTitle, p.DaysLost = true, repNames[s.rng.IntN(len(repNames))], "contractor", "فني صيانة", &days
+		p.PersonPhone = fmt.Sprintf("05%08d", s.rng.IntN(100000000))
 		p.WorkStopped = true
-	} else {
+	default:
 		x := nearMisses[s.rng.IntN(len(nearMisses))]
 		p.EventType, p.Description, p.PotentialSeverity, p.Likelihood = x.event, x.desc, x.sev, x.like
 		p.Risk = domain.IncidentRisk(x.sev, x.like)
@@ -712,6 +746,18 @@ func (s *seeder) incident(ctx context.Context, woID, inID int64, stage gen.Inspe
 	n, err := s.q.CreateIncident(ctx, p)
 	if err != nil {
 		return err
+	}
+	if err := s.witnesses(ctx, n.ID); err != nil {
+		return err
+	}
+	if kind == gen.IncidentKindLta && s.chance(0.5) {
+		d := day
+		if _, err := s.q.CreateExternalReport(ctx, gen.CreateExternalReportParams{
+			IncidentID: n.ID, Issuer: []string{"civil_defense", "red_crescent", "police"}[s.rng.IntN(3)],
+			ReportNo: fmt.Sprintf("%d/%d", 1400+s.rng.IntN(600), day.Year()), ReportDate: &d, CreatedBy: &by,
+		}); err != nil {
+			return err
+		}
 	}
 	s.incidents++
 	// Older reports are closed; recent ones are still open.

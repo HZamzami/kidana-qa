@@ -6,7 +6,10 @@ import (
 	"time"
 )
 
-// Safety incident reports: near misses and lost-time accidents (LTA).
+// Safety incident reports: near misses and lost-time accidents (LTA). An LTA
+// is any accident that cost work time, with or without an injury; the injured
+// person's details are asked only when someone was hurt. A report may stand
+// alone or be linked to a work order.
 //
 // The form follows recognised practice so the records compare with other
 // organisations:
@@ -36,7 +39,8 @@ type IncidentInput struct {
 	Description       string
 	PotentialSeverity string // near miss
 	Likelihood        string // near miss
-	PersonName        string // LTA
+	HasInjury         string // LTA: "yes" | "no"
+	PersonName        string // LTA with an injury
 	Employer          string // LTA
 	InjuryType        string // LTA
 	BodyPart          string // LTA
@@ -44,6 +48,10 @@ type IncidentInput struct {
 	DaysLost          *int   // LTA, optional at first
 	WorkStopped       string // "yes" | "no"
 	Factors           []string
+	SiteID            int64  // checked by the form
+	SystemID          *int64 // optional
+	ContractorID      *int64 // optional: a registered contractor…
+	ContractorName    string // …or the name of one not in the system
 }
 
 // ValidateIncident checks a report. It returns field → Arabic message; the
@@ -83,14 +91,20 @@ func ValidateIncident(in IncidentInput, now time.Time) map[string]string {
 		oneOf("potential_severity", in.PotentialSeverity, PotentialSeverityOrder, "اختر أسوأ نتيجة كان يمكن أن تحدث")
 		oneOf("likelihood", in.Likelihood, LikelihoodOrder, "اختر احتمال تكراره")
 	case IncidentLTA:
+		if in.HasInjury != "yes" && in.HasInjury != "no" {
+			errs["has_injury"] = "حدّد هل نتجت عنه إصابة"
+		}
+		if msg := daysLostError(in.DaysLost); msg != "" {
+			errs["days_lost"] = msg
+		}
+		if in.HasInjury != "yes" {
+			break
+		}
 		need("person_name", in.PersonName, "اكتب اسم المصاب")
 		oneOf("employer", in.Employer, EmployerOrder, "اختر جهة عمل المصاب")
 		oneOf("injury_type", in.InjuryType, InjuryOrder, "اختر نوع الإصابة")
 		oneOf("body_part", in.BodyPart, BodyPartOrder, "اختر موضع الإصابة")
 		oneOf("treatment", in.Treatment, TreatmentOrder, "اختر نوع العلاج")
-		if msg := daysLostError(in.DaysLost); msg != "" {
-			errs["days_lost"] = msg
-		}
 	}
 	return errs
 }
@@ -122,15 +136,20 @@ func IncidentRisk(severity, likelihood string) string {
 }
 
 // ValidateIncidentClose: closing a report needs a short closing note (what
-// was done, what was learnt), and for an LTA the days lost (0 is allowed when
-// the person came back the next shift). Investigating an LTA is HSE's job in
-// their own system; corrective actions here are findings.
-func ValidateIncidentClose(kind, note string, daysLost *int) map[string]string {
+// was done, what was learnt), and for an LTA with an injury the days off
+// (0 is allowed when the person came back the next shift). Investigating an
+// LTA is HSE's job in their own system; corrective actions here are findings.
+func ValidateIncidentClose(kind string, injured bool, note string, daysLost *int) map[string]string {
 	errs := map[string]string{}
 	if strings.TrimSpace(note) == "" {
 		errs["closure_note"] = "اكتب ما تم قبل الإغلاق"
 	}
-	if kind == IncidentLTA {
+	if kind == IncidentLTA && !injured {
+		if msg := daysLostError(daysLost); msg != "" {
+			errs["days_lost"] = msg
+		}
+	}
+	if kind == IncidentLTA && injured {
 		if daysLost == nil {
 			errs["days_lost"] = "أدخل أيام الغياب قبل الإغلاق"
 		} else if msg := daysLostError(daysLost); msg != "" {

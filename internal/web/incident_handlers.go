@@ -32,60 +32,119 @@ const localDateTime = "2006-01-02T15:04"
 
 // ---------------------------------------------------------------- new / create
 
+// incidentNew shows the report form. A report may stand alone (/incidents/new)
+// or start from a work order (?work_order=ID, or the older
+// /work-orders/{id}/incidents/new) and an inspection (?inspection=ID); then
+// the site, system and contractor come from the work order.
 func (s *Server) incidentNew(w http.ResponseWriter, r *http.Request) {
-	wo, insp, ok := s.incidentTarget(w, r, queryID(r, "inspection"))
-	if !ok {
-		return
+	ctx := r.Context()
+	woID := queryID(r, "work_order")
+	if id, ok := pathID(r, "id"); ok {
+		woID = &id
 	}
 	v := views.IncidentFormValues{
 		OccurredAt: time.Now().In(dates.Riyadh).Format(localDateTime),
-		Location:   wo.Location,
 		Kind:       r.URL.Query().Get("kind"),
 	}
-	s.render(w, r, http.StatusOK, views.IncidentForm(incidentFormData(wo, insp, v, nil)))
+	var insp *gen.GetInspectionRow
+	if woID != nil {
+		wo, err := s.q.GetWorkOrder(ctx, *woID)
+		if err != nil {
+			s.dbError(w, r, err)
+			return
+		}
+		v.WoRef, v.Location, v.SiteID, v.SystemID = wo.Ref, wo.Location, idStr(wo.SiteID), idStr(wo.SystemID)
+		if wo.ContractorID != nil {
+			v.ContractorID = idStr(*wo.ContractorID)
+		}
+		if id := queryID(r, "inspection"); id != nil {
+			in, err := s.q.GetInspection(ctx, *id)
+			if err != nil || in.WorkOrderID != wo.ID {
+				s.badRequest(w, r, appctx.T(ctx, "الفحص لا يتبع أمر العمل هذا"))
+				return
+			}
+			insp = &in
+		}
+	}
+	d, err := s.incidentFormData(ctx, 0, "", insp, v, nil)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.render(w, r, http.StatusOK, views.IncidentForm(d))
 }
 
 func (s *Server) incidentCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	r.Body = http.MaxBytesReader(w, r.Body, 4*s.cfg.MaxUploadBytes+1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 6*s.cfg.MaxUploadBytes+1<<20)
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		s.badRequest(w, r, appctx.T(ctx, "الملف كبير جداً أو غير صالح"))
 		return
 	}
 	defer func() { _ = r.MultipartForm.RemoveAll() }()
 	f := newForm(r)
-	wo, insp, ok := s.incidentTarget(w, r, f.OptID("inspection_id"))
-	if !ok {
+	v, in := readIncidentForm(f)
+	wo, err := s.incidentWorkOrder(ctx, f, v.WoRef)
+	if err != nil {
+		s.serverError(w, r, err)
 		return
 	}
-	v, in := readIncidentForm(f)
+	var insp *gen.GetInspectionRow
+	if id := f.OptID("inspection_id"); id != nil && wo != nil {
+		if got, err := s.q.GetInspection(ctx, *id); err == nil && got.WorkOrderID == wo.ID {
+			insp = &got
+		}
+	}
+	ext := readExternalReport(f, "ext_")
 	if !f.Valid() {
-		s.render(w, r, http.StatusUnprocessableEntity, views.IncidentForm(incidentFormData(wo, insp, v, f.Errors)))
+		d, err := s.incidentFormData(ctx, 0, "", insp, v, f.Errors)
+		if err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		s.render(w, r, http.StatusUnprocessableEntity, views.IncidentForm(d))
 		return
 	}
 	var stage *gen.InspectionStage
-	var inspID *int64
+	var inspID, woID *int64
 	if insp != nil {
 		stage, inspID = &insp.Stage, &insp.ID
 	}
+	if wo != nil {
+		woID = &wo.ID
+	}
 	var created gen.Incident
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	var extID *int64
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		var err error
 		created, err = q.CreateIncident(ctx, gen.CreateIncidentParams{
-			WorkOrderID: wo.ID, InspectionID: inspID, Stage: stage, Kind: gen.IncidentKind(in.Kind),
-			OccurredAt: *in.OccurredAt, Location: v.Location, EventType: in.EventType, Description: in.Description,
+			WorkOrderID: woID, InspectionID: inspID, Stage: stage,
+			SiteID: in.SiteID, SystemID: in.SystemID, ContractorID: in.ContractorID, ContractorName: in.ContractorName,
+			Kind: gen.IncidentKind(in.Kind), OccurredAt: *in.OccurredAt, Location: v.Location,
+			EventType: in.EventType, EventTypeOther: v.EventTypeOther, Description: in.Description,
 			PotentialSeverity: in.PotentialSeverity, Likelihood: in.Likelihood,
-			Risk:       domain.IncidentRisk(in.PotentialSeverity, in.Likelihood),
-			PersonName: in.PersonName, Employer: in.Employer, JobTitle: v.JobTitle, InjuryType: in.InjuryType,
-			BodyPart: in.BodyPart, Treatment: in.Treatment, DaysLost: int32p(in.DaysLost),
-			WorkStopped: in.WorkStopped == "yes", ImmediateAction: v.ImmediateAction, Factors: nonNil(in.Factors),
-			Witnesses: v.Witnesses, ReportedBy: currentUserID(ctx),
+			Risk:      domain.IncidentRisk(in.PotentialSeverity, in.Likelihood),
+			HasInjury: in.HasInjury == "yes", PersonName: in.PersonName, PersonPhone: v.PersonPhone,
+			Employer: in.Employer, EmployerOther: v.EmployerOther, JobTitle: v.JobTitle,
+			InjuryType: in.InjuryType, InjuryTypeOther: v.InjuryTypeOther, BodyPart: in.BodyPart, Treatment: in.Treatment,
+			DaysLost: int32p(in.DaysLost), WorkStopped: in.WorkStopped == "yes", ImmediateAction: v.ImmediateAction,
+			Factors: nonNil(in.Factors), FactorsOther: v.FactorsOther, ReportedBy: currentUserID(ctx),
 		})
 		if err != nil {
 			return err
 		}
-		s.audit(ctx, q, "incident", created.ID, "created", map[string]any{"ref": created.Ref, "kind": in.Kind, "work_order": wo.Ref})
+		if err := saveWitnesses(ctx, q, created.ID, v.Witnesses); err != nil {
+			return err
+		}
+		if ext.filled() {
+			x, err := q.CreateExternalReport(ctx, ext.params(created.ID, currentUserID(ctx)))
+			if err != nil {
+				return err
+			}
+			extID = &x.ID
+		}
+		s.audit(ctx, q, "incident", created.ID, "created", map[string]any{"ref": created.Ref, "kind": in.Kind, "work_order": v.WoRef})
 		admins, err := q.ListAdmins(ctx)
 		if err != nil {
 			return err
@@ -96,7 +155,7 @@ func (s *Server) incidentCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		s.notify(ctx, q, ids, note{
 			kind: notifyIncidentReported, link: "/incidents/" + idStr(created.ID), dedupe: "incident:" + idStr(created.ID),
-			params: map[string]string{"ref": wo.Ref, "kind": in.Kind, "desc": clip(in.Description, 80)},
+			params: map[string]string{"ref": created.Ref, "wo": v.WoRef, "kind": in.Kind, "desc": clip(in.Description, 80)},
 		})
 		return nil
 	})
@@ -104,9 +163,14 @@ func (s *Server) incidentCreate(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	// Photos are best effort after the report is safe in the database.
-	if err := s.saveIncidentPhotos(ctx, r, created.ID); err != nil {
-		s.flash(ctx, appctx.Tf(ctx, "تم حفظ البلاغ %s، لكن تعذّر رفع بعض الصور. أضفها من صفحة البلاغ.", created.Ref), "warn")
+	// Files are best effort after the report is safe in the database.
+	photoErr := s.saveIncidentPhotos(ctx, r, created.ID)
+	var fileErr error
+	if extID != nil {
+		fileErr = s.saveExternalFile(ctx, r, "ext_file", created.ID, *extID)
+	}
+	if photoErr != nil || fileErr != nil {
+		s.flash(ctx, appctx.Tf(ctx, "تم حفظ البلاغ %s، لكن تعذّر رفع بعض الملفات. أضفها من صفحة البلاغ.", created.Ref), "warn")
 		http.Redirect(w, r, "/incidents/"+idStr(created.ID), http.StatusSeeOther)
 		return
 	}
@@ -119,37 +183,48 @@ func (s *Server) incidentCreate(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/incidents/"+idStr(created.ID), http.StatusSeeOther)
 }
 
-// incidentTarget loads the work order in the path and the optional inspection
-// it is reported from (which must belong to that work order).
-func (s *Server) incidentTarget(w http.ResponseWriter, r *http.Request, inspID *int64) (gen.GetWorkOrderRow, *gen.GetInspectionRow, bool) {
-	ctx := r.Context()
-	id, ok := pathID(r, "id")
-	if !ok {
-		s.notFound(w, r)
-		return gen.GetWorkOrderRow{}, nil, false
+// incidentWorkOrder finds the optional work order typed on the form (its
+// number or Maximo number). A number that matches nothing is an error.
+func (s *Server) incidentWorkOrder(ctx context.Context, f *form, ref string) (*gen.WorkOrder, error) {
+	if ref == "" {
+		return nil, nil
 	}
-	wo, err := s.q.GetWorkOrder(ctx, id)
+	wo, err := s.q.FindWorkOrderByAnyRef(ctx, ref)
+	if errors.Is(err, pgx.ErrNoRows) {
+		f.Errors["wo_ref"] = appctx.T(ctx, "لا يوجد أمر عمل بهذا الرقم. اتركه فارغاً إن لم يكن البلاغ على أمر عمل.")
+		return nil, nil
+	}
 	if err != nil {
-		s.dbError(w, r, err)
-		return wo, nil, false
+		return nil, err
 	}
-	if inspID == nil {
-		return wo, nil, true
-	}
-	in, err := s.q.GetInspection(ctx, *inspID)
-	if err != nil || in.WorkOrderID != wo.ID {
-		s.badRequest(w, r, appctx.T(ctx, "الفحص لا يتبع أمر العمل هذا"))
-		return wo, nil, false
-	}
-	return wo, &in, true
+	return &wo, nil
 }
 
-func incidentFormData(wo gen.GetWorkOrderRow, insp *gen.GetInspectionRow, v views.IncidentFormValues, errs map[string]string) views.IncidentFormData {
-	d := views.IncidentFormData{WorkOrderID: wo.ID, WoRef: wo.Ref, SiteName: wo.SiteName, SiteNameEn: wo.SiteNameEn, V: v, Errors: errs}
-	if insp != nil {
-		d.InspectionID, d.Stage = insp.ID, string(insp.Stage)
+func saveWitnesses(ctx context.Context, q *gen.Queries, incidentID int64, people []domain.Person) error {
+	if err := q.DeleteIncidentWitnesses(ctx, incidentID); err != nil {
+		return err
 	}
-	return d
+	for i, p := range people {
+		if err := q.AddIncidentWitness(ctx, gen.AddIncidentWitnessParams{
+			IncidentID: incidentID, Pos: int32(i + 1), Name: p.Name, Phone: p.Phone, //nolint:gosec // at most MaxPeople
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Server) incidentFormData(ctx context.Context, id int64, ref string, insp *gen.GetInspectionRow, v views.IncidentFormValues, errs map[string]string) (views.IncidentFormData, error) {
+	lk, err := s.lookupOptions(ctx, true)
+	if err != nil {
+		return views.IncidentFormData{}, err
+	}
+	d := views.IncidentFormData{IncidentID: id, Ref: ref, V: v, Errors: errs,
+		Sites: lk.Sites, Systems: lk.Systems, Contractors: lk.Contractors}
+	if insp != nil {
+		d.InspectionID, d.Stage, d.WorkOrderID = insp.ID, string(insp.Stage), insp.WorkOrderID
+	}
+	return d, nil
 }
 
 // readIncidentForm reads and validates the report form into f.Errors.
@@ -157,25 +232,37 @@ func readIncidentForm(f *form) (views.IncidentFormValues, domain.IncidentInput) 
 	ctx := f.r.Context()
 	v := views.IncidentFormValues{
 		Kind: f.Str("kind"), OccurredAt: f.Str("occurred_at"), Location: f.Str("location"),
+		WoRef: f.Str("wo_ref"), SiteID: f.Str("site_id"), SystemID: f.Str("system_id"), ContractorID: f.Str("contractor_id"),
 		EventType: f.Str("event_type"), Description: f.Str("description"),
 		PotentialSeverity: f.Str("potential_severity"), Likelihood: f.Str("likelihood"),
-		PersonName: f.Str("person_name"), Employer: f.Str("employer"), JobTitle: f.Str("job_title"),
+		HasInjury: f.Str("has_injury"), PersonName: f.Str("person_name"), PersonPhone: f.Str("person_phone"),
+		Employer: f.Str("employer"), JobTitle: f.Str("job_title"),
 		InjuryType: f.Str("injury_type"), BodyPart: f.Str("body_part"), Treatment: f.Str("treatment"),
 		DaysLost:    domain.ASCIIDigits(f.Str("days_lost")),
-		WorkStopped: f.Str("work_stopped"), ImmediateAction: f.Str("immediate_action"), Witnesses: f.Str("witnesses"),
-		Factors: f.r.PostForm["factors"],
+		WorkStopped: f.Str("work_stopped"), ImmediateAction: f.Str("immediate_action"),
+		Factors: f.r.PostForm["factors"], Witnesses: f.People("witness"),
 	}
 	in := domain.IncidentInput{
 		Kind: v.Kind, EventType: v.EventType, Description: v.Description,
-		PotentialSeverity: v.PotentialSeverity, Likelihood: v.Likelihood,
+		PotentialSeverity: v.PotentialSeverity, Likelihood: v.Likelihood, HasInjury: v.HasInjury,
 		PersonName: v.PersonName, Employer: v.Employer, InjuryType: v.InjuryType, BodyPart: v.BodyPart,
 		Treatment: v.Treatment, WorkStopped: v.WorkStopped, Factors: v.Factors,
+		SiteID: f.ReqID("site_id", appctx.T(ctx, "الموقع")), SystemID: f.OptID("system_id"),
+	}
+	if v.ContractorID == domain.OtherKey {
+		v.ContractorOther = f.Other("contractor", v.ContractorID)
+		in.ContractorName = v.ContractorOther
+	} else {
+		in.ContractorID = f.OptID("contractor_id")
 	}
 	if t, err := time.ParseInLocation(localDateTime, v.OccurredAt, dates.Riyadh); err == nil {
 		in.OccurredAt = &t
 	}
 	if v.Kind != domain.IncidentLTA { // the LTA section is hidden; drop what it held
-		v.PersonName, v.Employer, v.JobTitle, v.InjuryType, v.BodyPart, v.Treatment, v.DaysLost =
+		v.HasInjury, in.HasInjury, v.DaysLost = "", "", ""
+	}
+	if in.HasInjury != "yes" { // nobody hurt: no injured person
+		v.PersonName, v.PersonPhone, v.Employer, v.JobTitle, v.InjuryType, v.BodyPart, v.Treatment =
 			"", "", "", "", "", "", ""
 		in.PersonName, in.Employer, in.InjuryType, in.BodyPart, in.Treatment = "", "", "", "", ""
 	}
@@ -193,12 +280,19 @@ func readIncidentForm(f *form) (views.IncidentFormValues, domain.IncidentInput) 
 	for field, msg := range domain.ValidateIncident(in, time.Now()) {
 		f.Errors[field] = appctx.T(ctx, msg)
 	}
+	v.EventTypeOther = f.Other("event_type", v.EventType)
+	v.EmployerOther = f.Other("employer", v.Employer)
+	v.InjuryTypeOther = f.Other("injury_type", v.InjuryType)
+	v.FactorsOther = f.OtherIn("factors", v.Factors)
+	if v.PersonPhone != "" {
+		v.PersonPhone = f.Phone("person_phone")
+	}
 	f.MaxLen("description", 2000)
 	f.MaxLen("location", 200)
 	f.MaxLen("immediate_action", 1000)
-	f.MaxLen("witnesses", 300)
 	f.MaxLen("person_name", 120)
 	f.MaxLen("job_title", 80)
+	f.MaxLen("wo_ref", 60)
 	return v, in
 }
 
@@ -251,6 +345,11 @@ func closeValues(n gen.GetIncidentRow) views.IncidentCloseValues {
 
 func (s *Server) renderIncident(w http.ResponseWriter, r *http.Request, status int, n gen.GetIncidentRow,
 	cl views.IncidentCloseValues, act views.IncidentActionValues, errs map[string]string) {
+	s.renderIncidentWith(w, r, status, n, cl, act, views.ExternalReportValues{}, errs)
+}
+
+func (s *Server) renderIncidentWith(w http.ResponseWriter, r *http.Request, status int, n gen.GetIncidentRow,
+	cl views.IncidentCloseValues, act views.IncidentActionValues, ext views.ExternalReportValues, errs map[string]string) {
 	ctx := r.Context()
 	photos, err := s.q.ListAttachmentsByIncident(ctx, &n.ID)
 	if err != nil {
@@ -262,8 +361,23 @@ func (s *Server) renderIncident(w http.ResponseWriter, r *http.Request, status i
 		s.serverError(w, r, err)
 		return
 	}
+	ws, err := s.q.ListIncidentWitnesses(ctx, n.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	reports, err := s.q.ListExternalReports(ctx, n.ID)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	var people []domain.Person
+	for _, w := range ws {
+		people = append(people, domain.Person{Name: w.Name, Phone: w.Phone})
+	}
 	s.render(w, r, status, views.IncidentShow(views.IncidentShowData{
 		N: n, Photos: photos, Actions: actions, Close: cl, Act: act, Errors: errs,
+		Witnesses: people, Reports: reports, Ext: ext,
 		CanDelete: appctx.CanEdit(ctx) && domain.IncidentDeletable(string(n.Status), deref(n.ReportedBy), deref(currentUserID(ctx)), appctx.IsAdmin(ctx)),
 	}))
 }
@@ -284,25 +398,51 @@ func (s *Server) incidentEdit(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, r, appctx.T(r.Context(), "البلاغ مغلق. أعد فتحه أولاً."))
 		return
 	}
-	s.render(w, r, http.StatusOK, views.IncidentForm(incidentEditData(n, incidentValues(n), nil)))
+	v, err := s.incidentValues(r.Context(), n)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.renderIncidentEdit(w, r, http.StatusOK, n, v, nil)
 }
 
-func incidentEditData(n gen.GetIncidentRow, v views.IncidentFormValues, errs map[string]string) views.IncidentFormData {
-	d := views.IncidentFormData{IncidentID: n.ID, Ref: n.Ref, WorkOrderID: n.WorkOrderID, WoRef: n.WoRef,
-		SiteName: n.SiteName, SiteNameEn: n.SiteNameEn, V: v, Errors: errs}
+func (s *Server) renderIncidentEdit(w http.ResponseWriter, r *http.Request, status int, n gen.GetIncidentRow, v views.IncidentFormValues, errs map[string]string) {
+	d, err := s.incidentFormData(r.Context(), n.ID, n.Ref, nil, v, errs)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
 	if n.Stage != nil {
 		d.Stage = string(*n.Stage)
 	}
-	return d
+	s.render(w, r, status, views.IncidentForm(d))
 }
 
-func incidentValues(n gen.GetIncidentRow) views.IncidentFormValues {
+func (s *Server) incidentValues(ctx context.Context, n gen.GetIncidentRow) (views.IncidentFormValues, error) {
 	v := views.IncidentFormValues{
 		Kind: string(n.Kind), OccurredAt: n.OccurredAt.In(dates.Riyadh).Format(localDateTime), Location: n.Location,
-		EventType: n.EventType, Description: n.Description, PotentialSeverity: n.PotentialSeverity, Likelihood: n.Likelihood,
-		PersonName: n.PersonName, Employer: n.Employer, JobTitle: n.JobTitle, InjuryType: n.InjuryType, BodyPart: n.BodyPart,
-		Treatment: n.Treatment, ImmediateAction: n.ImmediateAction, Witnesses: n.Witnesses, Factors: n.Factors,
+		WoRef: n.WoRef, SiteID: idStr(n.SiteID),
+		EventType: n.EventType, EventTypeOther: n.EventTypeOther, Description: n.Description,
+		PotentialSeverity: n.PotentialSeverity, Likelihood: n.Likelihood,
+		PersonName: n.PersonName, PersonPhone: n.PersonPhone, Employer: n.Employer, EmployerOther: n.EmployerOther,
+		JobTitle: n.JobTitle, InjuryType: n.InjuryType, InjuryTypeOther: n.InjuryTypeOther, BodyPart: n.BodyPart,
+		Treatment: n.Treatment, ImmediateAction: n.ImmediateAction, Factors: n.Factors, FactorsOther: n.FactorsOther,
 		WorkStopped: "no",
+	}
+	if n.SystemID != nil {
+		v.SystemID = idStr(*n.SystemID)
+	}
+	switch {
+	case n.ContractorID != nil:
+		v.ContractorID = idStr(*n.ContractorID)
+	case n.ContractorName != "":
+		v.ContractorID, v.ContractorOther = domain.OtherKey, n.ContractorName
+	}
+	if n.Kind == gen.IncidentKindLta {
+		v.HasInjury = "no"
+		if n.HasInjury {
+			v.HasInjury = "yes"
+		}
 	}
 	if n.WorkStopped {
 		v.WorkStopped = "yes"
@@ -310,7 +450,14 @@ func incidentValues(n gen.GetIncidentRow) views.IncidentFormValues {
 	if n.DaysLost != nil {
 		v.DaysLost = strconv.Itoa(int(*n.DaysLost))
 	}
-	return v
+	ws, err := s.q.ListIncidentWitnesses(ctx, n.ID)
+	if err != nil {
+		return v, err
+	}
+	for _, w := range ws {
+		v.Witnesses = append(v.Witnesses, domain.Person{Name: w.Name, Phone: w.Phone})
+	}
+	return v, nil
 }
 
 func (s *Server) incidentUpdate(w http.ResponseWriter, r *http.Request) {
@@ -326,21 +473,36 @@ func (s *Server) incidentUpdate(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	f := newForm(r)
 	v, in := readIncidentForm(f)
-	if !f.Valid() {
-		s.render(w, r, http.StatusUnprocessableEntity, views.IncidentForm(incidentEditData(n, v, f.Errors)))
+	wo, err := s.incidentWorkOrder(ctx, f, v.WoRef)
+	if err != nil {
+		s.serverError(w, r, err)
 		return
 	}
-	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
+	if !f.Valid() {
+		s.renderIncidentEdit(w, r, http.StatusUnprocessableEntity, n, v, f.Errors)
+		return
+	}
+	var woID *int64
+	if wo != nil {
+		woID = &wo.ID
+	}
+	err = db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		if _, err := q.UpdateIncident(ctx, gen.UpdateIncidentParams{
 			ID: n.ID, Kind: gen.IncidentKind(in.Kind), OccurredAt: *in.OccurredAt, Location: v.Location,
-			EventType: in.EventType, Description: in.Description, PotentialSeverity: in.PotentialSeverity,
-			Likelihood: in.Likelihood, Risk: domain.IncidentRisk(in.PotentialSeverity, in.Likelihood),
-			PersonName: in.PersonName, Employer: in.Employer, JobTitle: v.JobTitle, InjuryType: in.InjuryType,
-			BodyPart: in.BodyPart, Treatment: in.Treatment, DaysLost: int32p(in.DaysLost),
-			WorkStopped: in.WorkStopped == "yes", ImmediateAction: v.ImmediateAction, Factors: nonNil(in.Factors),
-			Witnesses: v.Witnesses,
+			WorkOrderID: woID, SiteID: in.SiteID, SystemID: in.SystemID, ContractorID: in.ContractorID, ContractorName: in.ContractorName,
+			EventType: in.EventType, EventTypeOther: v.EventTypeOther, Description: in.Description,
+			PotentialSeverity: in.PotentialSeverity, Likelihood: in.Likelihood,
+			Risk:      domain.IncidentRisk(in.PotentialSeverity, in.Likelihood),
+			HasInjury: in.HasInjury == "yes", PersonName: in.PersonName, PersonPhone: v.PersonPhone,
+			Employer: in.Employer, EmployerOther: v.EmployerOther, JobTitle: v.JobTitle,
+			InjuryType: in.InjuryType, InjuryTypeOther: v.InjuryTypeOther, BodyPart: in.BodyPart, Treatment: in.Treatment,
+			DaysLost: int32p(in.DaysLost), WorkStopped: in.WorkStopped == "yes", ImmediateAction: v.ImmediateAction,
+			Factors: nonNil(in.Factors), FactorsOther: v.FactorsOther,
 		}); err != nil {
+			return err
+		}
+		if err := saveWitnesses(ctx, q, n.ID, v.Witnesses); err != nil {
 			return err
 		}
 		s.audit(ctx, q, "incident", n.ID, "updated", map[string]any{"ref": n.Ref})
@@ -378,7 +540,7 @@ func (s *Server) incidentClose(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if _, bad := f.Errors["days_lost"]; !bad {
-		for field, msg := range domain.ValidateIncidentClose(string(n.Kind), v.ClosureNote, days) {
+		for field, msg := range domain.ValidateIncidentClose(string(n.Kind), n.HasInjury, v.ClosureNote, days) {
 			f.Errors[field] = appctx.T(ctx, msg)
 		}
 	}
@@ -438,6 +600,11 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if n.WorkOrderID == nil {
+		s.badRequest(w, r, appctx.T(ctx, "اربط البلاغ بأمر عمل أولاً (من «تعديل البلاغ») لإضافة إجراءات تصحيحية."))
+		return
+	}
+	woID := *n.WorkOrderID
 	_ = r.ParseForm()
 	f := newForm(r)
 	act := views.IncidentActionValues{
@@ -465,7 +632,7 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request) {
 	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		q := s.q.WithTx(tx)
 		fd, err := q.CreateFinding(ctx, gen.CreateFindingParams{
-			WorkOrderID: n.WorkOrderID, Severity: sev, Description: act.Description, CorrectiveAction: act.Action,
+			WorkOrderID: woID, Severity: sev, Description: act.Description, CorrectiveAction: act.Action,
 			Owner: act.Owner, DueDate: due, CreatedBy: currentUserID(ctx),
 		})
 		if err != nil {
@@ -475,7 +642,7 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		s.audit(ctx, q, "finding", fd.ID, "created", map[string]any{"incident": n.Ref})
-		return s.refreshWorkOrderStatus(ctx, q, n.WorkOrderID)
+		return s.refreshWorkOrderStatus(ctx, q, woID)
 	})
 	if err != nil {
 		s.serverError(w, r, err)
@@ -495,7 +662,7 @@ func (s *Server) incidentDelete(w http.ResponseWriter, r *http.Request) {
 		s.badRequest(w, r, appctx.T(ctx, "يمكن حذف البلاغ الجديد فقط، ومن قِبل من سجّله أو مدير النظام."))
 		return
 	}
-	photos, err := s.q.ListAttachmentsByIncident(ctx, &n.ID)
+	keys, err := s.q.ListIncidentFileKeys(ctx, &n.ID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -512,11 +679,15 @@ func (s *Server) incidentDelete(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	for _, p := range photos {
-		_ = s.store.Delete(ctx, p.StorageKey)
+	for _, k := range keys {
+		_ = s.store.Delete(ctx, k)
 	}
 	s.flash(ctx, appctx.Tf(ctx, "تم حذف البلاغ %s", n.Ref), "")
-	http.Redirect(w, r, "/work-orders/"+idStr(n.WorkOrderID), http.StatusSeeOther)
+	if n.WorkOrderID != nil {
+		http.Redirect(w, r, "/work-orders/"+idStr(*n.WorkOrderID), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/incidents", http.StatusSeeOther)
 }
 
 // ---------------------------------------------------------------- photos
@@ -623,4 +794,157 @@ func (s *Server) incidentsList(w http.ResponseWriter, r *http.Request) {
 	d := views.IncidentsListData{Rows: rows, Query: r.URL.Query(), Sites: lk.Sites}
 	d.Contractors = lk.Contractors
 	s.render(w, r, http.StatusOK, views.IncidentsPage(d))
+}
+
+// ---------------------------------------------------------------- external reports
+
+// externalInput is one external report (police, civil defence…) as typed.
+type externalInput struct {
+	views.ExternalReportValues
+	date *time.Time
+}
+
+func (e externalInput) filled() bool { return e.Issuer != "" }
+
+func (e externalInput) params(incidentID int64, by *int64) gen.CreateExternalReportParams {
+	return gen.CreateExternalReportParams{
+		IncidentID: incidentID, Issuer: e.Issuer, IssuerOther: e.IssuerOther, ReportNo: e.ReportNo,
+		ReportDate: e.date, Note: e.Note, CreatedBy: by,
+	}
+}
+
+// readExternalReport reads the external report fields named prefix+… . The
+// whole report is optional: with no issuer chosen, the rest is ignored.
+func readExternalReport(f *form, prefix string) externalInput {
+	ctx := f.r.Context()
+	e := externalInput{ExternalReportValues: views.ExternalReportValues{
+		Issuer: f.Str(prefix + "issuer"), ReportNo: f.Str(prefix + "report_no"),
+		ReportDate: f.Str(prefix + "report_date"), Note: f.Str(prefix + "note"),
+	}}
+	if e.Issuer == "" {
+		if e.ReportNo != "" || e.ReportDate != "" || e.Note != "" {
+			f.Errors[prefix+"issuer"] = appctx.T(ctx, "اختر الجهة التي أصدرت التقرير")
+		}
+		return e
+	}
+	if !slices.Contains(domain.ExternalIssuerOrder, e.Issuer) {
+		f.Errors[prefix+"issuer"] = appctx.T(ctx, "قيمة غير صالحة")
+	}
+	e.IssuerOther = f.Other(prefix+"issuer", e.Issuer)
+	e.date = f.OptDate(prefix + "report_date")
+	f.MaxLen(prefix+"report_no", 60)
+	f.MaxLen(prefix+"note", 500)
+	return e
+}
+
+// incidentExternalAdd adds an external report (with an optional file) to a
+// report from its page.
+func (s *Server) incidentExternalAdd(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	r.Body = http.MaxBytesReader(w, r.Body, 2*s.cfg.MaxUploadBytes+1<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		s.badRequest(w, r, appctx.T(ctx, "الملف كبير جداً أو غير صالح"))
+		return
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	n, ok := s.loadIncident(w, r)
+	if !ok {
+		return
+	}
+	if n.Status == gen.IncidentStatusClosed {
+		s.badRequest(w, r, appctx.T(ctx, "البلاغ مغلق. أعد فتحه أولاً."))
+		return
+	}
+	f := newForm(r)
+	e := readExternalReport(f, "ext_")
+	if !e.filled() {
+		f.Errors["ext_issuer"] = appctx.T(ctx, "اختر الجهة التي أصدرت التقرير")
+	}
+	if !f.Valid() {
+		s.renderIncidentWith(w, r, http.StatusUnprocessableEntity, n, closeValues(n), views.IncidentActionValues{}, e.ExternalReportValues, f.Errors)
+		return
+	}
+	x, err := s.q.CreateExternalReport(ctx, e.params(n.ID, currentUserID(ctx)))
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	s.audit(ctx, s.q, "incident", n.ID, "external_report_added", map[string]any{"issuer": e.Issuer, "report_no": e.ReportNo})
+	if err := s.saveExternalFile(ctx, r, "ext_file", n.ID, x.ID); err != nil {
+		msg := appctx.T(ctx, "حُفظ التقرير، لكن تعذّر رفع الملف.")
+		if errors.Is(err, storage.ErrUnsupportedType) {
+			msg = appctx.T(ctx, "حُفظ التقرير، لكن الملف ليس صورة أو PDF.")
+		}
+		s.flash(ctx, msg, "warn")
+	} else {
+		s.flash(ctx, appctx.T(ctx, "تمت إضافة التقرير الخارجي"), "ok")
+	}
+	http.Redirect(w, r, "/incidents/"+idStr(n.ID)+"#external", http.StatusSeeOther)
+}
+
+func (s *Server) incidentExternalDelete(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	n, ok := s.loadIncident(w, r)
+	if !ok {
+		return
+	}
+	rid, ok := pathID(r, "rid")
+	if !ok {
+		s.notFound(w, r)
+		return
+	}
+	x, err := s.q.GetExternalReport(ctx, rid)
+	if err != nil || x.IncidentID != n.ID {
+		s.notFound(w, r)
+		return
+	}
+	if n.Status == gen.IncidentStatusClosed {
+		s.badRequest(w, r, appctx.T(ctx, "البلاغ مغلق. أعد فتحه أولاً."))
+		return
+	}
+	keys, err := s.q.ListExternalReportFiles(ctx, &rid)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if err := s.q.DeleteExternalReport(ctx, rid); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	for _, k := range keys {
+		_ = s.store.Delete(ctx, k)
+	}
+	s.audit(ctx, s.q, "incident", n.ID, "external_report_deleted", map[string]any{"issuer": x.Issuer, "report_no": x.ReportNo})
+	s.flash(ctx, appctx.T(ctx, "تم حذف التقرير الخارجي"), "")
+	http.Redirect(w, r, "/incidents/"+idStr(n.ID)+"#external", http.StatusSeeOther)
+}
+
+// saveExternalFile stores the file chosen in field (a photo or a PDF) for an
+// external report. No file chosen is fine.
+func (s *Server) saveExternalFile(ctx context.Context, r *http.Request, field string, incidentID, reportID int64) error {
+	if r.MultipartForm == nil || len(r.MultipartForm.File[field]) == 0 {
+		return nil
+	}
+	fh := r.MultipartForm.File[field][0]
+	file, err := fh.Open()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = file.Close() }()
+	key, size, ctype, err := s.store.SaveDocument(ctx, file)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(fh.Filename)
+	if len(name) > 200 {
+		name = name[:200]
+	}
+	if _, err := s.q.CreateAttachment(ctx, gen.CreateAttachmentParams{Kind: "document",
+		IncidentID: &incidentID, ExternalReportID: &reportID, StorageKey: key, Filename: name, ContentType: ctype,
+		SizeBytes: size, UploadedBy: currentUserID(ctx), Purpose: "external_report",
+	}); err != nil {
+		_ = s.store.Delete(ctx, key)
+		return err
+	}
+	return nil
 }

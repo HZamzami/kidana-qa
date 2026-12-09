@@ -1,8 +1,8 @@
 -- name: CreateAttachment :one
 INSERT INTO attachments (inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by,
-                         purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos)
+                         purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.arg(purpose), sqlc.arg(kind), sqlc.arg(signer_name), sqlc.arg(signer_role),
-        sqlc.narg(lat), sqlc.narg(lng), sqlc.narg(accuracy), sqlc.narg(captured_at), sqlc.narg(annotated_of), sqlc.narg(incident_id), sqlc.narg(drill_id), sqlc.narg(drill_pos))
+        sqlc.narg(lat), sqlc.narg(lng), sqlc.narg(accuracy), sqlc.narg(captured_at), sqlc.narg(annotated_of), sqlc.narg(incident_id), sqlc.narg(drill_id), sqlc.narg(drill_pos), sqlc.narg(external_report_id))
 RETURNING *;
 
 -- name: GetAttachment :one

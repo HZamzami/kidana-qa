@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -630,7 +631,11 @@ func (s *Server) attachmentGet(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", a.ContentType)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
-	w.Header().Set("Content-Disposition", "inline")
+	if strings.HasPrefix(a.ContentType, "image/") {
+		w.Header().Set("Content-Disposition", "inline")
+	} else { // a PDF opens as a download, never as a page of this site
+		w.Header().Set("Content-Disposition", "attachment")
+	}
 	http.ServeContent(w, r, "", a.CreatedAt, f)
 }
 

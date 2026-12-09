@@ -155,7 +155,7 @@ var IncidentKindLabels = map[string]string{
 // IncidentKindHints explain each kind in plain words on the report form.
 var IncidentKindHints = map[string]string{
 	"near_miss": "لم يُصب أحد، لكن كان يمكن أن يحدث",
-	"lta":       "أُصيب شخص وغاب عن العمل وردية واحدة أو أكثر",
+	"lta":       "حادث تسبب في ضياع وقت عمل أو توقف العمل، سواء نتجت عنه إصابة أم لا",
 }
 
 var IncidentStatusOrder = []string{"open", "closed"}
@@ -245,12 +245,23 @@ var BodyPartLabels = map[string]string{
 	"multiple": "أكثر من موضع",
 }
 
-var TreatmentOrder = []string{"first_aid", "clinic", "hospital"}
+var TreatmentOrder = []string{"first_aid", "transfer"}
 
 var TreatmentLabels = map[string]string{
 	"first_aid": "إسعاف أولي في الموقع",
-	"clinic":    "عيادة",
-	"hospital":  "مستشفى",
+	"transfer":  "نقل إلى مستشفى أو عيادة",
+}
+
+// ExternalIssuerOrder: who issued an external report attached to a safety
+// report (section 5).
+var ExternalIssuerOrder = []string{"police", "civil_defense", "red_crescent", "municipality", "other"}
+
+var ExternalIssuerLabels = map[string]string{
+	"police":        "الشرطة",
+	"civil_defense": "الدفاع المدني",
+	"red_crescent":  "الهلال الأحمر",
+	"municipality":  "الأمانة أو البلدية",
+	"other":         "أخرى",
 }
 
 // IncidentFactorOrder: contributing factors (unsafe acts and conditions).

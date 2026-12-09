@@ -318,9 +318,20 @@ with sync_playwright() as p:
         chip = lambda name, val: page.locator(f"label.chip:has(input[name={name}][value={val}])").click()
         chip("event_type", "cut")
         page.fill("#f_description", "جرح في اليد أثناء فك غطاء معدني حاد")
+        chip("has_injury", "yes"); page.wait_for_timeout(200)
         page.fill("#f_person_name", "مازن الحربي")
-        chip("employer", "contractor"); chip("injury_type", "cut"); chip("body_part", "hand"); chip("treatment", "clinic")
+        page.fill("#f_person_phone", "0551234567")
+        chip("employer", "other"); page.wait_for_timeout(200)
+        assert page.locator("#f_employer_other").is_visible(), "«أخرى» opens a text box"
+        page.fill("#f_employer_other", "شركة نظافة")
+        chip("injury_type", "cut"); chip("body_part", "hand"); chip("treatment", "transfer")
         chip("work_stopped", "yes"); chip("factors", "ppe")
+        rows = page.locator("fieldset#f_witness [data-row]")
+        rows.nth(0).locator("input[name=witness_name]").fill("عبدالله الزهراني")
+        rows.nth(0).locator("input[name=witness_phone]").fill("0551112222")
+        page.click("fieldset#f_witness button:has-text('إضافة شاهد')")
+        assert rows.count() == 2, "＋ adds a witness row"
+        rows.nth(1).locator("input[name=witness_name]").fill("خالد العمري")
         shot(page, "incident-form-lta")
         page.click("text=حفظ البلاغ"); page.wait_for_load_state("networkidle")
         assert "/incidents/" in page.url, "LTA saved"
@@ -343,6 +354,23 @@ with sync_playwright() as p:
         page.goto(BASE + "/incidents"); shot(page, "incidents-list")
         pp.goto(BASE + "/incidents"); shot(pp, "phone-incidents-list")
         page.goto(state["wo_url"]); shot(page, "work-order-with-incidents")
+        # A report without a work order: lost time, nobody hurt, outside contractor, police report.
+        page.goto(BASE + "/incidents"); page.click("main a:has-text('＋ بلاغ سلامة')"); page.wait_for_load_state("networkidle")
+        page.locator("label.chip:has(input[name=kind][value=lta])").click(); page.wait_for_timeout(200)
+        page.select_option("#f_site_id", index=1)
+        page.select_option("#f_contractor_id", "other"); page.wait_for_timeout(200)
+        page.fill("#f_contractor_other", "مؤسسة الضيافة")
+        chip("event_type", "fire"); chip("has_injury", "no"); chip("work_stopped", "yes")
+        page.fill("#f_description", "دخان من لوحة توزيع وإخلاء ساعتين")
+        page.select_option("#f_ext_issuer", "police")
+        page.fill("#f_ext_report_no", "445/1448")
+        page.set_input_files("#f_ext_file", files=[{"name": "police.pdf", "mimeType": "application/pdf", "buffer": b"%PDF-1.4\n%%EOF\n"}])
+        shot(page, "incident-form-standalone")
+        page.click("text=حفظ البلاغ"); page.wait_for_load_state("networkidle")
+        assert "/incidents/" in page.url and "new" not in page.url, "standalone report saved"
+        assert page.locator("#external li").count() == 1, "external report listed"
+        shot(page, "incident-standalone-detail")
+        pp.goto(BASE + "/incidents/new"); shot(pp, "phone-incident-form-standalone")
     s_incidents()
 
     @step("inspection read-only summary")

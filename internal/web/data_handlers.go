@@ -185,10 +185,31 @@ func (s *Server) exportExcel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	lang := appctx.Lang(ctx)
+	incIDs := make([]int64, len(incs))
+	for i, n := range incs {
+		incIDs[i] = n.ID
+	}
+	wits, err := s.q.ListIncidentWitnessesFor(ctx, incIDs)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	witnessesOf := map[int64]string{}
+	for _, wt := range wits {
+		line := wt.Name
+		if wt.Phone != "" {
+			line += " " + wt.Phone
+		}
+		if witnessesOf[wt.IncidentID] != "" {
+			line = "، " + line
+		}
+		witnessesOf[wt.IncidentID] += line
+	}
 	incidents := make([]excel.IncidentExport, 0, len(incs))
 	for _, n := range incs {
 		e := excel.IncidentExport{
-			Ref: n.Ref, WoRef: n.WoRef, Site: i18n.Pick(lang, n.SiteName, n.SiteNameEn), Contractor: i18n.Pick(lang, n.ContractorName, n.ContractorNameEn),
+			Ref: n.Ref, WoRef: n.WoRef, Site: i18n.Pick(lang, n.SiteName, n.SiteNameEn), Contractor: i18n.Pick(lang, n.ContractorLabel, n.ContractorLabelEn),
+			EventOther: n.EventTypeOther, InjuryOther: n.InjuryTypeOther, PersonPhone: n.PersonPhone, Witnesses: witnessesOf[n.ID],
 			Kind: string(n.Kind), Status: string(n.Status), Event: n.EventType, Description: n.Description, Risk: n.Risk,
 			PersonName: n.PersonName, Injury: n.InjuryType, BodyPart: n.BodyPart, Treatment: n.Treatment,
 			OccurredAt: n.OccurredAt, DaysLost: n.DaysLost, WorkStopped: n.WorkStopped, ClosureNote: n.ClosureNote,
@@ -197,7 +218,7 @@ func (s *Server) exportExcel(w http.ResponseWriter, r *http.Request) {
 			if i > 0 {
 				e.Factors += "، "
 			}
-			e.Factors += i18n.T(lang, domain.Label(domain.IncidentFactorLabels, k))
+			e.Factors += domain.WithOther(i18n.T(lang, domain.Label(domain.IncidentFactorLabels, k)), k, n.FactorsOther)
 		}
 		incidents = append(incidents, e)
 	}

@@ -12,33 +12,34 @@ import (
 
 const createAttachment = `-- name: CreateAttachment :one
 INSERT INTO attachments (inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by,
-                         purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos)
+                         purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-        $13, $14, $15, $16, $17, $18, $19, $20)
-RETURNING id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos
+        $13, $14, $15, $16, $17, $18, $19, $20, $21)
+RETURNING id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id
 `
 
 type CreateAttachmentParams struct {
-	InspectionID *int64
-	CriterionID  *int64
-	FindingID    *int64
-	StorageKey   string
-	Filename     string
-	ContentType  string
-	SizeBytes    int64
-	UploadedBy   *int64
-	Purpose      string
-	Kind         string
-	SignerName   string
-	SignerRole   string
-	Lat          *float64
-	Lng          *float64
-	Accuracy     *float32
-	CapturedAt   *time.Time
-	AnnotatedOf  *int64
-	IncidentID   *int64
-	DrillID      *int64
-	DrillPos     *int32
+	InspectionID     *int64
+	CriterionID      *int64
+	FindingID        *int64
+	StorageKey       string
+	Filename         string
+	ContentType      string
+	SizeBytes        int64
+	UploadedBy       *int64
+	Purpose          string
+	Kind             string
+	SignerName       string
+	SignerRole       string
+	Lat              *float64
+	Lng              *float64
+	Accuracy         *float32
+	CapturedAt       *time.Time
+	AnnotatedOf      *int64
+	IncidentID       *int64
+	DrillID          *int64
+	DrillPos         *int32
+	ExternalReportID *int64
 }
 
 func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentParams) (Attachment, error) {
@@ -63,6 +64,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		arg.IncidentID,
 		arg.DrillID,
 		arg.DrillPos,
+		arg.ExternalReportID,
 	)
 	var i Attachment
 	err := row.Scan(
@@ -88,6 +90,7 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 		&i.IncidentID,
 		&i.DrillID,
 		&i.DrillPos,
+		&i.ExternalReportID,
 	)
 	return i, err
 }
@@ -102,7 +105,7 @@ func (q *Queries) DeleteAttachment(ctx context.Context, id int64) error {
 }
 
 const getAttachment = `-- name: GetAttachment :one
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos FROM attachments WHERE id = $1
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id FROM attachments WHERE id = $1
 `
 
 func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, error) {
@@ -131,12 +134,13 @@ func (q *Queries) GetAttachment(ctx context.Context, id int64) (Attachment, erro
 		&i.IncidentID,
 		&i.DrillID,
 		&i.DrillPos,
+		&i.ExternalReportID,
 	)
 	return i, err
 }
 
 const listAttachmentsByDrill = `-- name: ListAttachmentsByDrill :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos FROM attachments WHERE drill_id = $1 ORDER BY drill_pos NULLS FIRST, created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id FROM attachments WHERE drill_id = $1 ORDER BY drill_pos NULLS FIRST, created_at
 `
 
 func (q *Queries) ListAttachmentsByDrill(ctx context.Context, drillID *int64) ([]Attachment, error) {
@@ -171,6 +175,7 @@ func (q *Queries) ListAttachmentsByDrill(ctx context.Context, drillID *int64) ([
 			&i.IncidentID,
 			&i.DrillID,
 			&i.DrillPos,
+			&i.ExternalReportID,
 		); err != nil {
 			return nil, err
 		}
@@ -183,7 +188,7 @@ func (q *Queries) ListAttachmentsByDrill(ctx context.Context, drillID *int64) ([
 }
 
 const listAttachmentsByFinding = `-- name: ListAttachmentsByFinding :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos FROM attachments WHERE finding_id = $1 ORDER BY created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id FROM attachments WHERE finding_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListAttachmentsByFinding(ctx context.Context, findingID *int64) ([]Attachment, error) {
@@ -218,6 +223,7 @@ func (q *Queries) ListAttachmentsByFinding(ctx context.Context, findingID *int64
 			&i.IncidentID,
 			&i.DrillID,
 			&i.DrillPos,
+			&i.ExternalReportID,
 		); err != nil {
 			return nil, err
 		}
@@ -230,7 +236,7 @@ func (q *Queries) ListAttachmentsByFinding(ctx context.Context, findingID *int64
 }
 
 const listAttachmentsByInspection = `-- name: ListAttachmentsByInspection :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos FROM attachments WHERE inspection_id = $1 ORDER BY created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id FROM attachments WHERE inspection_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListAttachmentsByInspection(ctx context.Context, inspectionID *int64) ([]Attachment, error) {
@@ -265,6 +271,7 @@ func (q *Queries) ListAttachmentsByInspection(ctx context.Context, inspectionID 
 			&i.IncidentID,
 			&i.DrillID,
 			&i.DrillPos,
+			&i.ExternalReportID,
 		); err != nil {
 			return nil, err
 		}
@@ -277,7 +284,7 @@ func (q *Queries) ListAttachmentsByInspection(ctx context.Context, inspectionID 
 }
 
 const listAttachmentsByWorkOrder = `-- name: ListAttachmentsByWorkOrder :many
-SELECT a.id, a.inspection_id, a.criterion_id, a.finding_id, a.storage_key, a.filename, a.content_type, a.size_bytes, a.uploaded_by, a.created_at, a.purpose, a.kind, a.signer_name, a.signer_role, a.lat, a.lng, a.accuracy, a.captured_at, a.annotated_of, a.incident_id, a.drill_id, a.drill_pos FROM attachments a
+SELECT a.id, a.inspection_id, a.criterion_id, a.finding_id, a.storage_key, a.filename, a.content_type, a.size_bytes, a.uploaded_by, a.created_at, a.purpose, a.kind, a.signer_name, a.signer_role, a.lat, a.lng, a.accuracy, a.captured_at, a.annotated_of, a.incident_id, a.drill_id, a.drill_pos, a.external_report_id FROM attachments a
 LEFT JOIN inspections i ON i.id = a.inspection_id
 LEFT JOIN findings f ON f.id = a.finding_id
 LEFT JOIN incidents n ON n.id = a.incident_id
@@ -316,6 +323,7 @@ func (q *Queries) ListAttachmentsByWorkOrder(ctx context.Context, workOrderID in
 			&i.IncidentID,
 			&i.DrillID,
 			&i.DrillPos,
+			&i.ExternalReportID,
 		); err != nil {
 			return nil, err
 		}
@@ -328,7 +336,7 @@ func (q *Queries) ListAttachmentsByWorkOrder(ctx context.Context, workOrderID in
 }
 
 const listAttachmentsForFindings = `-- name: ListAttachmentsForFindings :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos FROM attachments WHERE finding_id = ANY($1::bigint[]) ORDER BY finding_id, created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id FROM attachments WHERE finding_id = ANY($1::bigint[]) ORDER BY finding_id, created_at
 `
 
 // Evidence photos of several findings, for printing.
@@ -364,6 +372,7 @@ func (q *Queries) ListAttachmentsForFindings(ctx context.Context, ids []int64) (
 			&i.IncidentID,
 			&i.DrillID,
 			&i.DrillPos,
+			&i.ExternalReportID,
 		); err != nil {
 			return nil, err
 		}
@@ -376,7 +385,7 @@ func (q *Queries) ListAttachmentsForFindings(ctx context.Context, ids []int64) (
 }
 
 const listAttachmentsForInspections = `-- name: ListAttachmentsForInspections :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos FROM attachments WHERE inspection_id = ANY($1::bigint[]) ORDER BY inspection_id, created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id FROM attachments WHERE inspection_id = ANY($1::bigint[]) ORDER BY inspection_id, created_at
 `
 
 // Photos and signatures of several inspections, for printing.
@@ -412,6 +421,7 @@ func (q *Queries) ListAttachmentsForInspections(ctx context.Context, ids []int64
 			&i.IncidentID,
 			&i.DrillID,
 			&i.DrillPos,
+			&i.ExternalReportID,
 		); err != nil {
 			return nil, err
 		}

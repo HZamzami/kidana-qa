@@ -197,7 +197,9 @@ func (s *Server) loadPrintCards(ctx context.Context, rows []gen.ListWorkOrdersFo
 	}
 	incidentsBy := map[int64][]gen.Incident{}
 	for _, n := range incs {
-		incidentsBy[n.WorkOrderID] = append(incidentsBy[n.WorkOrderID], n)
+		if n.WorkOrderID != nil {
+			incidentsBy[*n.WorkOrderID] = append(incidentsBy[*n.WorkOrderID], n)
+		}
 	}
 
 	cards := make([]views.WOPrintCard, len(rows))

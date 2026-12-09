@@ -264,7 +264,7 @@ func (s *Server) renderWorkOrderShow(w http.ResponseWriter, r *http.Request, id 
 		s.serverError(w, r, err)
 		return
 	}
-	incs, err := s.q.ListIncidentsByWorkOrder(ctx, id)
+	incs, err := s.q.ListIncidentsByWorkOrder(ctx, &id)
 	if err != nil {
 		s.serverError(w, r, err)
 		return

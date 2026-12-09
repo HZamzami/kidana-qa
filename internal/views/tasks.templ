@@ -46,7 +46,13 @@ func NotificationText(ctx context.Context, n gen.Notification) string {
 	case "signature_completed":
 		return tf(ctx, "وقّع %s على %s لأمر العمل %s", p["name"], stage, p["ref"])
 	case "incident_reported":
-		return tf(ctx, "بلاغ %s على أمر العمل %s: %s", t(ctx, domain.Label(domain.IncidentKindLabels, p["kind"])), p["ref"], p["desc"])
+		if _, newer := p["wo"]; !newer { // before reports could stand alone, ref was the work order
+			return tf(ctx, "بلاغ %s على أمر العمل %s: %s", t(ctx, domain.Label(domain.IncidentKindLabels, p["kind"])), p["ref"], p["desc"])
+		}
+		if p["wo"] != "" {
+			return tf(ctx, "بلاغ %s %s على أمر العمل %s: %s", t(ctx, domain.Label(domain.IncidentKindLabels, p["kind"])), p["ref"], p["wo"], p["desc"])
+		}
+		return tf(ctx, "بلاغ %s %s: %s", t(ctx, domain.Label(domain.IncidentKindLabels, p["kind"])), p["ref"], p["desc"])
 	case "drill_planned":
 		return tf(ctx, "أُسندت إليك فرضية «%s» في %s بتاريخ %s", p["scenario"], p["site"], p["date"])
 	case "signature_declined":

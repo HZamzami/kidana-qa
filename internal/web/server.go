@@ -190,8 +190,11 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	// safety incidents (near miss / LTA): staff report; contractors read their own
 	mux.HandleFunc("GET /incidents", s.incidentsList)
+	mux.HandleFunc("GET /incidents/new", edit(s.incidentNew))
+	mux.HandleFunc("POST /incidents/new", edit(s.incidentCreate))
 	mux.HandleFunc("GET /work-orders/{id}/incidents/new", edit(s.incidentNew))
-	mux.HandleFunc("POST /work-orders/{id}/incidents/new", edit(s.incidentCreate))
+	mux.HandleFunc("POST /incidents/{id}/external", edit(s.incidentExternalAdd))
+	mux.HandleFunc("POST /incidents/{id}/external/{rid}/delete", edit(s.incidentExternalDelete))
 	mux.HandleFunc("GET /incidents/{id}", s.incidentShow)
 	mux.HandleFunc("GET /incidents/{id}/edit", edit(s.incidentEdit))
 	mux.HandleFunc("POST /incidents/{id}", edit(s.incidentUpdate))

@@ -10,6 +10,27 @@ import (
 	"time"
 )
 
+const addIncidentWitness = `-- name: AddIncidentWitness :exec
+INSERT INTO incident_witnesses (incident_id, pos, name, phone) VALUES ($1, $2, $3, $4)
+`
+
+type AddIncidentWitnessParams struct {
+	IncidentID int64
+	Pos        int32
+	Name       string
+	Phone      string
+}
+
+func (q *Queries) AddIncidentWitness(ctx context.Context, arg AddIncidentWitnessParams) error {
+	_, err := q.db.Exec(ctx, addIncidentWitness,
+		arg.IncidentID,
+		arg.Pos,
+		arg.Name,
+		arg.Phone,
+	)
+	return err
+}
+
 const closeIncident = `-- name: CloseIncident :exec
 UPDATE incidents SET status = 'closed', days_lost = $1, closure_note = $2,
     closed_at = now(), closed_by = $3, updated_at = now()
@@ -33,48 +54,102 @@ func (q *Queries) CloseIncident(ctx context.Context, arg CloseIncidentParams) er
 	return err
 }
 
+const createExternalReport = `-- name: CreateExternalReport :one
+INSERT INTO incident_external_reports (incident_id, issuer, issuer_other, report_no, report_date, note, created_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, incident_id, issuer, issuer_other, report_no, report_date, note, created_by, created_at
+`
+
+type CreateExternalReportParams struct {
+	IncidentID  int64
+	Issuer      string
+	IssuerOther string
+	ReportNo    string
+	ReportDate  *time.Time
+	Note        string
+	CreatedBy   *int64
+}
+
+func (q *Queries) CreateExternalReport(ctx context.Context, arg CreateExternalReportParams) (IncidentExternalReport, error) {
+	row := q.db.QueryRow(ctx, createExternalReport,
+		arg.IncidentID,
+		arg.Issuer,
+		arg.IssuerOther,
+		arg.ReportNo,
+		arg.ReportDate,
+		arg.Note,
+		arg.CreatedBy,
+	)
+	var i IncidentExternalReport
+	err := row.Scan(
+		&i.ID,
+		&i.IncidentID,
+		&i.Issuer,
+		&i.IssuerOther,
+		&i.ReportNo,
+		&i.ReportDate,
+		&i.Note,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const createIncident = `-- name: CreateIncident :one
 
-INSERT INTO incidents (ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description,
-                       potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part,
-                       treatment, days_lost, work_stopped, immediate_action, factors, witnesses, reported_by)
+INSERT INTO incidents (ref, work_order_id, inspection_id, stage, site_id, system_id, contractor_id, contractor_name,
+                       kind, occurred_at, location, event_type, event_type_other, description,
+                       potential_severity, likelihood, risk, has_injury, person_name, person_phone, employer, employer_other,
+                       job_title, injury_type, injury_type_other, body_part, treatment, days_lost, work_stopped,
+                       immediate_action, factors, factors_other, reported_by)
 VALUES (
     (SELECT 'INC-' || to_char(now() AT TIME ZONE 'Asia/Riyadh', 'YYYY') || '-' ||
             lpad((count(*) + 1)::text, 4, '0')
      FROM incidents WHERE ref LIKE 'INC-' || to_char(now() AT TIME ZONE 'Asia/Riyadh', 'YYYY') || '-%'),
     $1, $2, $3, $4, $5,
-    $6, $7, $8,
-    $9, $10, $11, $12, $13,
+    $6, $7, $8, $9,
+    $10, $11, $12, $13,
     $14, $15, $16, $17, $18,
-    $19, $20, $21::text[],
-    $22, $23
+    $19, $20, $21,
+    $22, $23, $24, $25, $26,
+    $27, $28, $29, $30::text[],
+    $31, $32
 )
-RETURNING id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, witnesses, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at
+RETURNING id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at, site_id, system_id, contractor_id, contractor_name, has_injury, person_phone, event_type_other, employer_other, injury_type_other, factors_other
 `
 
 type CreateIncidentParams struct {
-	WorkOrderID       int64
+	WorkOrderID       *int64
 	InspectionID      *int64
 	Stage             *InspectionStage
+	SiteID            int64
+	SystemID          *int64
+	ContractorID      *int64
+	ContractorName    string
 	Kind              IncidentKind
 	OccurredAt        time.Time
 	Location          string
 	EventType         string
+	EventTypeOther    string
 	Description       string
 	PotentialSeverity string
 	Likelihood        string
 	Risk              string
+	HasInjury         bool
 	PersonName        string
+	PersonPhone       string
 	Employer          string
+	EmployerOther     string
 	JobTitle          string
 	InjuryType        string
+	InjuryTypeOther   string
 	BodyPart          string
 	Treatment         string
 	DaysLost          *int32
 	WorkStopped       bool
 	ImmediateAction   string
 	Factors           []string
-	Witnesses         string
+	FactorsOther      string
 	ReportedBy        *int64
 }
 
@@ -85,25 +160,34 @@ func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) 
 		arg.WorkOrderID,
 		arg.InspectionID,
 		arg.Stage,
+		arg.SiteID,
+		arg.SystemID,
+		arg.ContractorID,
+		arg.ContractorName,
 		arg.Kind,
 		arg.OccurredAt,
 		arg.Location,
 		arg.EventType,
+		arg.EventTypeOther,
 		arg.Description,
 		arg.PotentialSeverity,
 		arg.Likelihood,
 		arg.Risk,
+		arg.HasInjury,
 		arg.PersonName,
+		arg.PersonPhone,
 		arg.Employer,
+		arg.EmployerOther,
 		arg.JobTitle,
 		arg.InjuryType,
+		arg.InjuryTypeOther,
 		arg.BodyPart,
 		arg.Treatment,
 		arg.DaysLost,
 		arg.WorkStopped,
 		arg.ImmediateAction,
 		arg.Factors,
-		arg.Witnesses,
+		arg.FactorsOther,
 		arg.ReportedBy,
 	)
 	var i Incident
@@ -131,7 +215,6 @@ func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) 
 		&i.WorkStopped,
 		&i.ImmediateAction,
 		&i.Factors,
-		&i.Witnesses,
 		&i.Status,
 		&i.ClosureNote,
 		&i.ClosedAt,
@@ -139,8 +222,27 @@ func (q *Queries) CreateIncident(ctx context.Context, arg CreateIncidentParams) 
 		&i.ReportedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SiteID,
+		&i.SystemID,
+		&i.ContractorID,
+		&i.ContractorName,
+		&i.HasInjury,
+		&i.PersonPhone,
+		&i.EventTypeOther,
+		&i.EmployerOther,
+		&i.InjuryTypeOther,
+		&i.FactorsOther,
 	)
 	return i, err
+}
+
+const deleteExternalReport = `-- name: DeleteExternalReport :exec
+DELETE FROM incident_external_reports WHERE id = $1
+`
+
+func (q *Queries) DeleteExternalReport(ctx context.Context, id int64) error {
+	_, err := q.db.Exec(ctx, deleteExternalReport, id)
+	return err
 }
 
 const deleteIncident = `-- name: DeleteIncident :exec
@@ -152,15 +254,47 @@ func (q *Queries) DeleteIncident(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteIncidentWitnesses = `-- name: DeleteIncidentWitnesses :exec
+DELETE FROM incident_witnesses WHERE incident_id = $1
+`
+
+func (q *Queries) DeleteIncidentWitnesses(ctx context.Context, incidentID int64) error {
+	_, err := q.db.Exec(ctx, deleteIncidentWitnesses, incidentID)
+	return err
+}
+
+const getExternalReport = `-- name: GetExternalReport :one
+SELECT id, incident_id, issuer, issuer_other, report_no, report_date, note, created_by, created_at FROM incident_external_reports WHERE id = $1
+`
+
+func (q *Queries) GetExternalReport(ctx context.Context, id int64) (IncidentExternalReport, error) {
+	row := q.db.QueryRow(ctx, getExternalReport, id)
+	var i IncidentExternalReport
+	err := row.Scan(
+		&i.ID,
+		&i.IncidentID,
+		&i.Issuer,
+		&i.IssuerOther,
+		&i.ReportNo,
+		&i.ReportDate,
+		&i.Note,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getIncident = `-- name: GetIncident :one
-SELECT n.id, n.ref, n.work_order_id, n.inspection_id, n.stage, n.kind, n.occurred_at, n.location, n.event_type, n.description, n.potential_severity, n.likelihood, n.risk, n.person_name, n.employer, n.job_title, n.injury_type, n.body_part, n.treatment, n.days_lost, n.work_stopped, n.immediate_action, n.factors, n.witnesses, n.status, n.closure_note, n.closed_at, n.closed_by, n.reported_by, n.created_at, n.updated_at, w.ref AS wo_ref, w.contractor_id AS wo_contractor_id, w.site_id AS wo_site_id,
+SELECT n.id, n.ref, n.work_order_id, n.inspection_id, n.stage, n.kind, n.occurred_at, n.location, n.event_type, n.description, n.potential_severity, n.likelihood, n.risk, n.person_name, n.employer, n.job_title, n.injury_type, n.body_part, n.treatment, n.days_lost, n.work_stopped, n.immediate_action, n.factors, n.status, n.closure_note, n.closed_at, n.closed_by, n.reported_by, n.created_at, n.updated_at, n.site_id, n.system_id, n.contractor_id, n.contractor_name, n.has_injury, n.person_phone, n.event_type_other, n.employer_other, n.injury_type_other, n.factors_other, COALESCE(w.ref, '')::text AS wo_ref,
        s.name AS site_name, s.name_en AS site_name_en,
-       COALESCE(ct.name, '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en,
+       COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
+       COALESCE(ct.name, n.contractor_name)::text AS contractor_label, COALESCE(ct.name_en, '')::text AS contractor_label_en,
        COALESCE(u.name, '')::text AS reported_by_name, COALESCE(cu.name, '')::text AS closed_by_name
 FROM incidents n
-JOIN work_orders w ON w.id = n.work_order_id
-JOIN sites s ON s.id = w.site_id
-LEFT JOIN contractors ct ON ct.id = w.contractor_id
+LEFT JOIN work_orders w ON w.id = n.work_order_id
+JOIN sites s ON s.id = n.site_id
+LEFT JOIN systems sy ON sy.id = n.system_id
+LEFT JOIN contractors ct ON ct.id = n.contractor_id
 LEFT JOIN users u ON u.id = n.reported_by
 LEFT JOIN users cu ON cu.id = n.closed_by
 WHERE n.id = $1
@@ -169,7 +303,7 @@ WHERE n.id = $1
 type GetIncidentRow struct {
 	ID                int64
 	Ref               string
-	WorkOrderID       int64
+	WorkOrderID       *int64
 	InspectionID      *int64
 	Stage             *InspectionStage
 	Kind              IncidentKind
@@ -190,7 +324,6 @@ type GetIncidentRow struct {
 	WorkStopped       bool
 	ImmediateAction   string
 	Factors           []string
-	Witnesses         string
 	Status            IncidentStatus
 	ClosureNote       string
 	ClosedAt          *time.Time
@@ -198,13 +331,23 @@ type GetIncidentRow struct {
 	ReportedBy        *int64
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	SiteID            int64
+	SystemID          *int64
+	ContractorID      *int64
+	ContractorName    string
+	HasInjury         bool
+	PersonPhone       string
+	EventTypeOther    string
+	EmployerOther     string
+	InjuryTypeOther   string
+	FactorsOther      string
 	WoRef             string
-	WoContractorID    *int64
-	WoSiteID          int64
 	SiteName          string
 	SiteNameEn        string
-	ContractorName    string
-	ContractorNameEn  string
+	SystemName        string
+	SystemNameEn      string
+	ContractorLabel   string
+	ContractorLabelEn string
 	ReportedByName    string
 	ClosedByName      string
 }
@@ -236,7 +379,6 @@ func (q *Queries) GetIncident(ctx context.Context, id int64) (GetIncidentRow, er
 		&i.WorkStopped,
 		&i.ImmediateAction,
 		&i.Factors,
-		&i.Witnesses,
 		&i.Status,
 		&i.ClosureNote,
 		&i.ClosedAt,
@@ -244,13 +386,23 @@ func (q *Queries) GetIncident(ctx context.Context, id int64) (GetIncidentRow, er
 		&i.ReportedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SiteID,
+		&i.SystemID,
+		&i.ContractorID,
+		&i.ContractorName,
+		&i.HasInjury,
+		&i.PersonPhone,
+		&i.EventTypeOther,
+		&i.EmployerOther,
+		&i.InjuryTypeOther,
+		&i.FactorsOther,
 		&i.WoRef,
-		&i.WoContractorID,
-		&i.WoSiteID,
 		&i.SiteName,
 		&i.SiteNameEn,
-		&i.ContractorName,
-		&i.ContractorNameEn,
+		&i.SystemName,
+		&i.SystemNameEn,
+		&i.ContractorLabel,
+		&i.ContractorLabelEn,
 		&i.ReportedByName,
 		&i.ClosedByName,
 	)
@@ -268,11 +420,11 @@ SELECT
                      AND ($2::date IS NULL OR n.occurred_at < $2::date + 1)), 0)::int AS days_lost,
     COALESCE(max(n.occurred_at) FILTER (WHERE n.kind = 'lta'), '0001-01-01T00:00:00Z')::timestamptz AS last_lta
 FROM incidents n
-JOIN work_orders w ON w.id = n.work_order_id
-WHERE ($3::bigint IS NULL OR w.site_id = $3)
-  AND ($4::bigint IS NULL OR w.system_id = $4)
+LEFT JOIN work_orders w ON w.id = n.work_order_id
+WHERE ($3::bigint IS NULL OR n.site_id = $3)
+  AND ($4::bigint IS NULL OR n.system_id = $4)
   AND ($5::bigint IS NULL OR w.asset_group_id = $5)
-  AND ($6::bigint IS NULL OR w.contractor_id = $6)
+  AND ($6::bigint IS NULL OR n.contractor_id = $6)
   AND ($7::wo_type IS NULL OR w.type = $7)
 `
 
@@ -318,9 +470,10 @@ func (q *Queries) IncidentStats(ctx context.Context, arg IncidentStatsParams) (I
 }
 
 const listAttachmentsByIncident = `-- name: ListAttachmentsByIncident :many
-SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos FROM attachments WHERE incident_id = $1 ORDER BY created_at
+SELECT id, inspection_id, criterion_id, finding_id, storage_key, filename, content_type, size_bytes, uploaded_by, created_at, purpose, kind, signer_name, signer_role, lat, lng, accuracy, captured_at, annotated_of, incident_id, drill_id, drill_pos, external_report_id FROM attachments WHERE incident_id = $1 AND external_report_id IS NULL ORDER BY created_at
 `
 
+// Photos of the report itself (external report files are listed with them).
 func (q *Queries) ListAttachmentsByIncident(ctx context.Context, incidentID *int64) ([]Attachment, error) {
 	rows, err := q.db.Query(ctx, listAttachmentsByIncident, incidentID)
 	if err != nil {
@@ -353,6 +506,89 @@ func (q *Queries) ListAttachmentsByIncident(ctx context.Context, incidentID *int
 			&i.IncidentID,
 			&i.DrillID,
 			&i.DrillPos,
+			&i.ExternalReportID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExternalReportFiles = `-- name: ListExternalReportFiles :many
+SELECT storage_key FROM attachments WHERE external_report_id = $1
+`
+
+func (q *Queries) ListExternalReportFiles(ctx context.Context, externalReportID *int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, listExternalReportFiles, externalReportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExternalReports = `-- name: ListExternalReports :many
+SELECT r.id, r.incident_id, r.issuer, r.issuer_other, r.report_no, r.report_date, r.note, r.created_by, r.created_at, COALESCE(a.id, 0)::bigint AS file_id, COALESCE(a.content_type, '')::text AS file_type, COALESCE(a.filename, '')::text AS file_name
+FROM incident_external_reports r
+LEFT JOIN LATERAL (
+    SELECT id, content_type, filename FROM attachments WHERE external_report_id = r.id ORDER BY id LIMIT 1
+) a ON true
+WHERE r.incident_id = $1
+ORDER BY r.created_at
+`
+
+type ListExternalReportsRow struct {
+	ID          int64
+	IncidentID  int64
+	Issuer      string
+	IssuerOther string
+	ReportNo    string
+	ReportDate  *time.Time
+	Note        string
+	CreatedBy   *int64
+	CreatedAt   time.Time
+	FileID      int64
+	FileType    string
+	FileName    string
+}
+
+func (q *Queries) ListExternalReports(ctx context.Context, incidentID int64) ([]ListExternalReportsRow, error) {
+	rows, err := q.db.Query(ctx, listExternalReports, incidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListExternalReportsRow{}
+	for rows.Next() {
+		var i ListExternalReportsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.IncidentID,
+			&i.Issuer,
+			&i.IssuerOther,
+			&i.ReportNo,
+			&i.ReportDate,
+			&i.Note,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.FileID,
+			&i.FileType,
+			&i.FileName,
 		); err != nil {
 			return nil, err
 		}
@@ -414,23 +650,109 @@ func (q *Queries) ListFindingsByIncident(ctx context.Context, incidentID *int64)
 	return items, nil
 }
 
+const listIncidentFileKeys = `-- name: ListIncidentFileKeys :many
+SELECT storage_key FROM attachments WHERE incident_id = $1
+`
+
+// Every stored file of a report (photos and external report files).
+func (q *Queries) ListIncidentFileKeys(ctx context.Context, incidentID *int64) ([]string, error) {
+	rows, err := q.db.Query(ctx, listIncidentFileKeys, incidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncidentWitnesses = `-- name: ListIncidentWitnesses :many
+SELECT id, incident_id, pos, name, phone FROM incident_witnesses WHERE incident_id = $1 ORDER BY pos
+`
+
+func (q *Queries) ListIncidentWitnesses(ctx context.Context, incidentID int64) ([]IncidentWitness, error) {
+	rows, err := q.db.Query(ctx, listIncidentWitnesses, incidentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IncidentWitness{}
+	for rows.Next() {
+		var i IncidentWitness
+		if err := rows.Scan(
+			&i.ID,
+			&i.IncidentID,
+			&i.Pos,
+			&i.Name,
+			&i.Phone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listIncidentWitnessesFor = `-- name: ListIncidentWitnessesFor :many
+SELECT id, incident_id, pos, name, phone FROM incident_witnesses WHERE incident_id = ANY($1::bigint[]) ORDER BY incident_id, pos
+`
+
+func (q *Queries) ListIncidentWitnessesFor(ctx context.Context, ids []int64) ([]IncidentWitness, error) {
+	rows, err := q.db.Query(ctx, listIncidentWitnessesFor, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IncidentWitness{}
+	for rows.Next() {
+		var i IncidentWitness
+		if err := rows.Scan(
+			&i.ID,
+			&i.IncidentID,
+			&i.Pos,
+			&i.Name,
+			&i.Phone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listIncidents = `-- name: ListIncidents :many
-SELECT n.id, n.ref, n.work_order_id, n.inspection_id, n.stage, n.kind, n.occurred_at, n.location, n.event_type, n.description, n.potential_severity, n.likelihood, n.risk, n.person_name, n.employer, n.job_title, n.injury_type, n.body_part, n.treatment, n.days_lost, n.work_stopped, n.immediate_action, n.factors, n.witnesses, n.status, n.closure_note, n.closed_at, n.closed_by, n.reported_by, n.created_at, n.updated_at, w.ref AS wo_ref, s.name AS site_name, s.name_en AS site_name_en,
-       COALESCE(ct.name, '')::text AS contractor_name, COALESCE(ct.name_en, '')::text AS contractor_name_en
+SELECT n.id, n.ref, n.work_order_id, n.inspection_id, n.stage, n.kind, n.occurred_at, n.location, n.event_type, n.description, n.potential_severity, n.likelihood, n.risk, n.person_name, n.employer, n.job_title, n.injury_type, n.body_part, n.treatment, n.days_lost, n.work_stopped, n.immediate_action, n.factors, n.status, n.closure_note, n.closed_at, n.closed_by, n.reported_by, n.created_at, n.updated_at, n.site_id, n.system_id, n.contractor_id, n.contractor_name, n.has_injury, n.person_phone, n.event_type_other, n.employer_other, n.injury_type_other, n.factors_other, COALESCE(w.ref, '')::text AS wo_ref, s.name AS site_name, s.name_en AS site_name_en,
+       COALESCE(ct.name, n.contractor_name)::text AS contractor_label, COALESCE(ct.name_en, '')::text AS contractor_label_en
 FROM incidents n
-JOIN work_orders w ON w.id = n.work_order_id
-JOIN sites s ON s.id = w.site_id
-LEFT JOIN contractors ct ON ct.id = w.contractor_id
+LEFT JOIN work_orders w ON w.id = n.work_order_id
+JOIN sites s ON s.id = n.site_id
+LEFT JOIN contractors ct ON ct.id = n.contractor_id
 WHERE ($1::incident_kind IS NULL OR n.kind = $1)
   AND ($2::incident_status IS NULL OR n.status = $2)
   AND (NOT $3::boolean OR n.status <> 'closed')
-  AND ($4::bigint IS NULL OR w.site_id = $4)
-  AND ($5::bigint IS NULL OR w.contractor_id = $5)
+  AND ($4::bigint IS NULL OR n.site_id = $4)
+  AND ($5::bigint IS NULL OR n.contractor_id = $5)
   AND ($6::date IS NULL OR n.occurred_at >= $6::date)
   AND ($7::date IS NULL OR n.occurred_at < $7::date + 1)
   AND ($8::text IS NULL
        OR n.ref ILIKE '%' || $8 || '%'
        OR w.ref ILIKE '%' || $8 || '%'
+       OR n.contractor_name ILIKE '%' || $8 || '%'
        OR n.description ILIKE '%' || $8 || '%')
 ORDER BY n.occurred_at DESC
 LIMIT 500
@@ -450,7 +772,7 @@ type ListIncidentsParams struct {
 type ListIncidentsRow struct {
 	ID                int64
 	Ref               string
-	WorkOrderID       int64
+	WorkOrderID       *int64
 	InspectionID      *int64
 	Stage             *InspectionStage
 	Kind              IncidentKind
@@ -471,7 +793,6 @@ type ListIncidentsRow struct {
 	WorkStopped       bool
 	ImmediateAction   string
 	Factors           []string
-	Witnesses         string
 	Status            IncidentStatus
 	ClosureNote       string
 	ClosedAt          *time.Time
@@ -479,11 +800,21 @@ type ListIncidentsRow struct {
 	ReportedBy        *int64
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	SiteID            int64
+	SystemID          *int64
+	ContractorID      *int64
+	ContractorName    string
+	HasInjury         bool
+	PersonPhone       string
+	EventTypeOther    string
+	EmployerOther     string
+	InjuryTypeOther   string
+	FactorsOther      string
 	WoRef             string
 	SiteName          string
 	SiteNameEn        string
-	ContractorName    string
-	ContractorNameEn  string
+	ContractorLabel   string
+	ContractorLabelEn string
 }
 
 func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([]ListIncidentsRow, error) {
@@ -528,7 +859,6 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.WorkStopped,
 			&i.ImmediateAction,
 			&i.Factors,
-			&i.Witnesses,
 			&i.Status,
 			&i.ClosureNote,
 			&i.ClosedAt,
@@ -536,11 +866,21 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 			&i.ReportedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SiteID,
+			&i.SystemID,
+			&i.ContractorID,
+			&i.ContractorName,
+			&i.HasInjury,
+			&i.PersonPhone,
+			&i.EventTypeOther,
+			&i.EmployerOther,
+			&i.InjuryTypeOther,
+			&i.FactorsOther,
 			&i.WoRef,
 			&i.SiteName,
 			&i.SiteNameEn,
-			&i.ContractorName,
-			&i.ContractorNameEn,
+			&i.ContractorLabel,
+			&i.ContractorLabelEn,
 		); err != nil {
 			return nil, err
 		}
@@ -553,7 +893,7 @@ func (q *Queries) ListIncidents(ctx context.Context, arg ListIncidentsParams) ([
 }
 
 const listIncidentsByInspection = `-- name: ListIncidentsByInspection :many
-SELECT id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, witnesses, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at FROM incidents WHERE inspection_id = $1 ORDER BY occurred_at
+SELECT id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at, site_id, system_id, contractor_id, contractor_name, has_injury, person_phone, event_type_other, employer_other, injury_type_other, factors_other FROM incidents WHERE inspection_id = $1 ORDER BY occurred_at
 `
 
 func (q *Queries) ListIncidentsByInspection(ctx context.Context, inspectionID *int64) ([]Incident, error) {
@@ -589,7 +929,6 @@ func (q *Queries) ListIncidentsByInspection(ctx context.Context, inspectionID *i
 			&i.WorkStopped,
 			&i.ImmediateAction,
 			&i.Factors,
-			&i.Witnesses,
 			&i.Status,
 			&i.ClosureNote,
 			&i.ClosedAt,
@@ -597,6 +936,16 @@ func (q *Queries) ListIncidentsByInspection(ctx context.Context, inspectionID *i
 			&i.ReportedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SiteID,
+			&i.SystemID,
+			&i.ContractorID,
+			&i.ContractorName,
+			&i.HasInjury,
+			&i.PersonPhone,
+			&i.EventTypeOther,
+			&i.EmployerOther,
+			&i.InjuryTypeOther,
+			&i.FactorsOther,
 		); err != nil {
 			return nil, err
 		}
@@ -609,10 +958,10 @@ func (q *Queries) ListIncidentsByInspection(ctx context.Context, inspectionID *i
 }
 
 const listIncidentsByWorkOrder = `-- name: ListIncidentsByWorkOrder :many
-SELECT id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, witnesses, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at FROM incidents WHERE work_order_id = $1 ORDER BY occurred_at DESC
+SELECT id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at, site_id, system_id, contractor_id, contractor_name, has_injury, person_phone, event_type_other, employer_other, injury_type_other, factors_other FROM incidents WHERE work_order_id = $1 ORDER BY occurred_at DESC
 `
 
-func (q *Queries) ListIncidentsByWorkOrder(ctx context.Context, workOrderID int64) ([]Incident, error) {
+func (q *Queries) ListIncidentsByWorkOrder(ctx context.Context, workOrderID *int64) ([]Incident, error) {
 	rows, err := q.db.Query(ctx, listIncidentsByWorkOrder, workOrderID)
 	if err != nil {
 		return nil, err
@@ -645,7 +994,6 @@ func (q *Queries) ListIncidentsByWorkOrder(ctx context.Context, workOrderID int6
 			&i.WorkStopped,
 			&i.ImmediateAction,
 			&i.Factors,
-			&i.Witnesses,
 			&i.Status,
 			&i.ClosureNote,
 			&i.ClosedAt,
@@ -653,6 +1001,16 @@ func (q *Queries) ListIncidentsByWorkOrder(ctx context.Context, workOrderID int6
 			&i.ReportedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SiteID,
+			&i.SystemID,
+			&i.ContractorID,
+			&i.ContractorName,
+			&i.HasInjury,
+			&i.PersonPhone,
+			&i.EventTypeOther,
+			&i.EmployerOther,
+			&i.InjuryTypeOther,
+			&i.FactorsOther,
 		); err != nil {
 			return nil, err
 		}
@@ -665,7 +1023,7 @@ func (q *Queries) ListIncidentsByWorkOrder(ctx context.Context, workOrderID int6
 }
 
 const listIncidentsForWorkOrders = `-- name: ListIncidentsForWorkOrders :many
-SELECT id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, witnesses, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at FROM incidents WHERE work_order_id = ANY($1::bigint[]) ORDER BY work_order_id, occurred_at
+SELECT id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at, site_id, system_id, contractor_id, contractor_name, has_injury, person_phone, event_type_other, employer_other, injury_type_other, factors_other FROM incidents WHERE work_order_id = ANY($1::bigint[]) ORDER BY work_order_id, occurred_at
 `
 
 func (q *Queries) ListIncidentsForWorkOrders(ctx context.Context, ids []int64) ([]Incident, error) {
@@ -701,7 +1059,6 @@ func (q *Queries) ListIncidentsForWorkOrders(ctx context.Context, ids []int64) (
 			&i.WorkStopped,
 			&i.ImmediateAction,
 			&i.Factors,
-			&i.Witnesses,
 			&i.Status,
 			&i.ClosureNote,
 			&i.ClosedAt,
@@ -709,6 +1066,16 @@ func (q *Queries) ListIncidentsForWorkOrders(ctx context.Context, ids []int64) (
 			&i.ReportedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SiteID,
+			&i.SystemID,
+			&i.ContractorID,
+			&i.ContractorName,
+			&i.HasInjury,
+			&i.PersonPhone,
+			&i.EventTypeOther,
+			&i.EmployerOther,
+			&i.InjuryTypeOther,
+			&i.FactorsOther,
 		); err != nil {
 			return nil, err
 		}
@@ -746,37 +1113,52 @@ func (q *Queries) SetFindingIncident(ctx context.Context, arg SetFindingIncident
 
 const updateIncident = `-- name: UpdateIncident :one
 UPDATE incidents SET kind = $1, occurred_at = $2, location = $3,
-    event_type = $4, description = $5,
-    potential_severity = $6, likelihood = $7, risk = $8,
-    person_name = $9, employer = $10, job_title = $11,
-    injury_type = $12, body_part = $13, treatment = $14,
-    days_lost = $15, work_stopped = $16,
-    immediate_action = $17, factors = $18::text[], witnesses = $19,
+    inspection_id = CASE WHEN work_order_id IS DISTINCT FROM $4 THEN NULL ELSE inspection_id END,
+    stage = CASE WHEN work_order_id IS DISTINCT FROM $4 THEN NULL ELSE stage END,
+    work_order_id = $4, site_id = $5, system_id = $6,
+    contractor_id = $7, contractor_name = $8,
+    event_type = $9, event_type_other = $10, description = $11,
+    potential_severity = $12, likelihood = $13, risk = $14,
+    has_injury = $15, person_name = $16, person_phone = $17,
+    employer = $18, employer_other = $19, job_title = $20,
+    injury_type = $21, injury_type_other = $22, body_part = $23,
+    treatment = $24, days_lost = $25, work_stopped = $26,
+    immediate_action = $27, factors = $28::text[], factors_other = $29,
     updated_at = now()
-WHERE id = $20
-RETURNING id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, witnesses, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at
+WHERE id = $30
+RETURNING id, ref, work_order_id, inspection_id, stage, kind, occurred_at, location, event_type, description, potential_severity, likelihood, risk, person_name, employer, job_title, injury_type, body_part, treatment, days_lost, work_stopped, immediate_action, factors, status, closure_note, closed_at, closed_by, reported_by, created_at, updated_at, site_id, system_id, contractor_id, contractor_name, has_injury, person_phone, event_type_other, employer_other, injury_type_other, factors_other
 `
 
 type UpdateIncidentParams struct {
 	Kind              IncidentKind
 	OccurredAt        time.Time
 	Location          string
+	WorkOrderID       *int64
+	SiteID            int64
+	SystemID          *int64
+	ContractorID      *int64
+	ContractorName    string
 	EventType         string
+	EventTypeOther    string
 	Description       string
 	PotentialSeverity string
 	Likelihood        string
 	Risk              string
+	HasInjury         bool
 	PersonName        string
+	PersonPhone       string
 	Employer          string
+	EmployerOther     string
 	JobTitle          string
 	InjuryType        string
+	InjuryTypeOther   string
 	BodyPart          string
 	Treatment         string
 	DaysLost          *int32
 	WorkStopped       bool
 	ImmediateAction   string
 	Factors           []string
-	Witnesses         string
+	FactorsOther      string
 	ID                int64
 }
 
@@ -785,22 +1167,32 @@ func (q *Queries) UpdateIncident(ctx context.Context, arg UpdateIncidentParams) 
 		arg.Kind,
 		arg.OccurredAt,
 		arg.Location,
+		arg.WorkOrderID,
+		arg.SiteID,
+		arg.SystemID,
+		arg.ContractorID,
+		arg.ContractorName,
 		arg.EventType,
+		arg.EventTypeOther,
 		arg.Description,
 		arg.PotentialSeverity,
 		arg.Likelihood,
 		arg.Risk,
+		arg.HasInjury,
 		arg.PersonName,
+		arg.PersonPhone,
 		arg.Employer,
+		arg.EmployerOther,
 		arg.JobTitle,
 		arg.InjuryType,
+		arg.InjuryTypeOther,
 		arg.BodyPart,
 		arg.Treatment,
 		arg.DaysLost,
 		arg.WorkStopped,
 		arg.ImmediateAction,
 		arg.Factors,
-		arg.Witnesses,
+		arg.FactorsOther,
 		arg.ID,
 	)
 	var i Incident
@@ -828,7 +1220,6 @@ func (q *Queries) UpdateIncident(ctx context.Context, arg UpdateIncidentParams) 
 		&i.WorkStopped,
 		&i.ImmediateAction,
 		&i.Factors,
-		&i.Witnesses,
 		&i.Status,
 		&i.ClosureNote,
 		&i.ClosedAt,
@@ -836,6 +1227,16 @@ func (q *Queries) UpdateIncident(ctx context.Context, arg UpdateIncidentParams) 
 		&i.ReportedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SiteID,
+		&i.SystemID,
+		&i.ContractorID,
+		&i.ContractorName,
+		&i.HasInjury,
+		&i.PersonPhone,
+		&i.EventTypeOther,
+		&i.EmployerOther,
+		&i.InjuryTypeOther,
+		&i.FactorsOther,
 	)
 	return i, err
 }

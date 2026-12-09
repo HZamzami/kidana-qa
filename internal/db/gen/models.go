@@ -1035,28 +1035,29 @@ type AssetGroup struct {
 }
 
 type Attachment struct {
-	ID           int64
-	InspectionID *int64
-	CriterionID  *int64
-	FindingID    *int64
-	StorageKey   string
-	Filename     string
-	ContentType  string
-	SizeBytes    int64
-	UploadedBy   *int64
-	CreatedAt    time.Time
-	Purpose      string
-	Kind         string
-	SignerName   string
-	SignerRole   string
-	Lat          *float64
-	Lng          *float64
-	Accuracy     *float32
-	CapturedAt   *time.Time
-	AnnotatedOf  *int64
-	IncidentID   *int64
-	DrillID      *int64
-	DrillPos     *int32
+	ID               int64
+	InspectionID     *int64
+	CriterionID      *int64
+	FindingID        *int64
+	StorageKey       string
+	Filename         string
+	ContentType      string
+	SizeBytes        int64
+	UploadedBy       *int64
+	CreatedAt        time.Time
+	Purpose          string
+	Kind             string
+	SignerName       string
+	SignerRole       string
+	Lat              *float64
+	Lng              *float64
+	Accuracy         *float32
+	CapturedAt       *time.Time
+	AnnotatedOf      *int64
+	IncidentID       *int64
+	DrillID          *int64
+	DrillPos         *int32
+	ExternalReportID *int64
 }
 
 type AuditLog struct {
@@ -1194,7 +1195,7 @@ type Finding struct {
 type Incident struct {
 	ID                int64
 	Ref               string
-	WorkOrderID       int64
+	WorkOrderID       *int64
 	InspectionID      *int64
 	Stage             *InspectionStage
 	Kind              IncidentKind
@@ -1215,7 +1216,6 @@ type Incident struct {
 	WorkStopped       bool
 	ImmediateAction   string
 	Factors           []string
-	Witnesses         string
 	Status            IncidentStatus
 	ClosureNote       string
 	ClosedAt          *time.Time
@@ -1223,6 +1223,36 @@ type Incident struct {
 	ReportedBy        *int64
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
+	SiteID            int64
+	SystemID          *int64
+	ContractorID      *int64
+	ContractorName    string
+	HasInjury         bool
+	PersonPhone       string
+	EventTypeOther    string
+	EmployerOther     string
+	InjuryTypeOther   string
+	FactorsOther      string
+}
+
+type IncidentExternalReport struct {
+	ID          int64
+	IncidentID  int64
+	Issuer      string
+	IssuerOther string
+	ReportNo    string
+	ReportDate  *time.Time
+	Note        string
+	CreatedBy   *int64
+	CreatedAt   time.Time
+}
+
+type IncidentWitness struct {
+	ID         int64
+	IncidentID int64
+	Pos        int32
+	Name       string
+	Phone      string
 }
 
 type Inspection struct {

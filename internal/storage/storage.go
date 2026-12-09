@@ -20,6 +20,8 @@ import (
 // Store saves and opens files by key.
 type Store interface {
 	Save(ctx context.Context, r io.Reader) (key string, size int64, contentType string, err error)
+	// SaveDocument is Save that also accepts a PDF (external reports).
+	SaveDocument(ctx context.Context, r io.Reader) (key string, size int64, contentType string, err error)
 	Open(ctx context.Context, key string) (io.ReadSeekCloser, error)
 	Delete(ctx context.Context, key string) error
 }
@@ -49,6 +51,20 @@ func NewDisk(root string, maxBytes int64) (*Disk, error) {
 }
 
 func (d *Disk) Save(_ context.Context, r io.Reader) (string, int64, string, error) {
+	return d.save(r, AllowedImageTypes)
+}
+
+// AllowedDocumentTypes are photos plus PDF.
+var AllowedDocumentTypes = map[string]string{
+	"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif",
+	"application/pdf": ".pdf",
+}
+
+func (d *Disk) SaveDocument(_ context.Context, r io.Reader) (string, int64, string, error) {
+	return d.save(r, AllowedDocumentTypes)
+}
+
+func (d *Disk) save(r io.Reader, allowed map[string]string) (string, int64, string, error) {
 	head := make([]byte, 512)
 	n, err := io.ReadFull(r, head)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
@@ -56,7 +72,7 @@ func (d *Disk) Save(_ context.Context, r io.Reader) (string, int64, string, erro
 	}
 	head = head[:n]
 	ctype := http.DetectContentType(head)
-	ext, ok := AllowedImageTypes[ctype]
+	ext, ok := allowed[ctype]
 	if !ok {
 		return "", 0, "", ErrUnsupportedType
 	}

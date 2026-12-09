@@ -51,3 +51,18 @@ func TestDiskRejects(t *testing.T) {
 		t.Fatal("path traversal not rejected")
 	}
 }
+
+func TestSaveDocumentAcceptsPDF(t *testing.T) {
+	d, err := NewDisk(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pdf := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n")
+	if _, _, _, err := d.Save(t.Context(), bytes.NewReader(pdf)); !errors.Is(err, ErrUnsupportedType) {
+		t.Fatalf("photos must refuse a PDF, got %v", err)
+	}
+	_, _, ctype, err := d.SaveDocument(t.Context(), bytes.NewReader(pdf))
+	if err != nil || ctype != "application/pdf" {
+		t.Fatalf("got %q %v", ctype, err)
+	}
+}
