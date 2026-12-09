@@ -3,10 +3,19 @@ package domain
 // Arabic labels for enum values stored in the database. Keeping them here
 // (not in templates) means the UI, Excel export and reports always agree.
 
+// WOTypeOrder lists the four kinds of maintenance in display order.
+var WOTypeOrder = []string{"PM", "CM", "EM", "PdM"}
+
 var WOTypeLabels = map[string]string{
-	"PM": "صيانة وقائية",
-	"WO": "أمر عمل",
+	"PM":  "صيانة وقائية (PM)",
+	"CM":  "صيانة تصحيحية (CM)",
+	"EM":  "صيانة طارئة (EM)",
+	"PdM": "صيانة تنبؤية (PdM)",
 }
+
+// ScheduledType reports whether a maintenance kind is planned ahead (PM, PdM),
+// so its date is a schedule rather than a due date worked out from priority.
+func ScheduledType(t string) bool { return t == "PM" || t == "PdM" }
 
 var PriorityOrder = []string{"normal", "high", "emergency"}
 

@@ -308,7 +308,7 @@ func TypePill(typ string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			var templ_7745c5c3_Var16 = []any{"pill", templ.KV("bg-green-10 text-green", typ == "PM"), templ.KV("bg-ink-10 text-ink", typ != "PM")}
+			var templ_7745c5c3_Var16 = []any{"pill", templ.KV("bg-green-10 text-green", typ == "PM" || typ == "PdM"), templ.KV("bg-fail-10 text-fail", typ == "EM"), templ.KV("bg-ink-10 text-ink", typ == "CM")}
 			templ_7745c5c3_Err = templ.RenderCSSItems(ctx, templ_7745c5c3_ElementWriter, templ_7745c5c3_Var16...)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err

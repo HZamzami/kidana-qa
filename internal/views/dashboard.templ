@@ -36,7 +36,7 @@ type DashboardData struct {
 }
 
 var StageOptions = []Option{{"during", "أثناء التنفيذ"}, {"after", "بعد التنفيذ"}}
-var TypeOptions = []Option{{"PM", "صيانة وقائية"}, {"WO", "أمر عمل"}}
+var TypeOptions = labelOptions(domain.WOTypeOrder, domain.WOTypeLabels)
 var ResultOptions = []Option{{"pass", "مطابق"}, {"fail", "غير مطابق"}}
 
 // Dashboard layout scales with data: one compact criteria card per stage (side

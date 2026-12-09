@@ -1696,4 +1696,15 @@ var en = map[string]string{
 	"لكل معيار اختر «تم» أو «لم يتم» مع السبب. ما ليس بيد المقاول اختر له «خارج عن إرادة المقاول» فلا يُحسب عليه. ثم «إرسال الفرضية».": "For each criterion choose «Met» or «Not met» with the reason. Anything outside the contractor's hands gets «Outside the contractor's control» so it doesn't count against them. Then «Submit drill».",
 	"ما الفرضية وكيف تُحسب نتيجتها؟": "What is a drill and how is it scored?",
 	"الفرضية اختبار مفاجئ لجاهزية المقاول: نفتعل عطلاً ونقيس سرعة استجابته وهل جاء بالأدوات واتبع السلامة. النتيجة = ما تم ÷ (ما تم + ما لم يتم)، وتنجح من 70%. تدخل في تقييم المقاول بعد 3 فرضيات في الفترة، ولا علاقة لها بفحوصات أوامر العمل.": "A drill is an unannounced test of contractor readiness: we stage a fault and measure how fast they respond, whether they bring the tools and follow safety. Score = met ÷ (met + not met); 70% passes. It counts in the contractor score from 3 drills in the period, and has nothing to do with work order inspections.",
+
+	// maintenance kinds and Maximo number
+	"صيانة وقائية (PM)":                "Preventive maintenance (PM)",
+	"صيانة تصحيحية (CM)":               "Corrective maintenance (CM)",
+	"صيانة طارئة (EM)":                 "Emergency maintenance (EM)",
+	"صيانة تنبؤية (PdM)":               "Predictive maintenance (PdM)",
+	"رقم ماكسيمو (إن وجد)":             "Maximo number (if any)",
+	"رقم الأمر المقابل في IBM Maximo.": "The matching order number in IBM Maximo.",
+	"رقم ماكسيمو: ":                    "Maximo number: ",
+	"رقم ماكسيمو":                      "Maximo number",
+	"7) النوع واحد من: صيانة وقائية (PM)، صيانة تصحيحية (CM)، صيانة طارئة (EM)، صيانة تنبؤية (PdM). «رقم ماكسيمو» اختياري: رقم الأمر المقابل في IBM Maximo إن وجد.": "7) The type is one of: Preventive maintenance (PM), Corrective maintenance (CM), Emergency maintenance (EM), Predictive maintenance (PdM). «Maximo number» is optional: the matching IBM Maximo order number, if any.",
 }

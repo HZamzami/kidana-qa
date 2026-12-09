@@ -25,7 +25,7 @@ func TestInsights(t *testing.T) {
 
 	// An emergency WO without a due date is due the day after it was reported.
 	e.post(c, "/work-orders", url.Values{
-		"type": {"WO"}, "ref": {"WO-S1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)},
+		"type": {"CM"}, "ref": {"WO-S1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)},
 		"asset_group_id": {idStr(groups[0].ID)}, "priority": {"emergency"}, "contractor_id": {idStr(con.ID)},
 	})
 	wo := must(e.q.GetWorkOrderByRef(ctx, "WO-S1"))
@@ -35,7 +35,7 @@ func TestInsights(t *testing.T) {
 
 	// Editing records which fields changed; the history shows it.
 	e.post(c, "/work-orders/"+idStr(wo.ID), url.Values{
-		"type": {"WO"}, "ref": {"WO-S1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)},
+		"type": {"CM"}, "ref": {"WO-S1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)},
 		"asset_group_id": {idStr(groups[0].ID)}, "priority": {"emergency"}, "status": {"open"}, "technician": {"أحمد"},
 		"planned_date": {wo.PlannedDate.Format("2006-01-02")}, "contractor_id": {idStr(con.ID)},
 	})

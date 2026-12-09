@@ -173,7 +173,7 @@ func TestInspectionFlow(t *testing.T) {
 	systems, _ := e.q.ListActiveSystems(ctx)
 	assetGroups, _ := e.q.ListActiveAssetGroups(ctx)
 	res := e.post(c, "/work-orders", url.Values{
-		"type": {"WO"}, "ref": {"WO-1001"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(assetGroups[0].ID)},
+		"type": {"CM"}, "ref": {"WO-1001"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(assetGroups[0].ID)},
 		"planned_date": {"2026-11-01"}, "actual_date": {"2026-11-02"},
 	})
 	if res.StatusCode != http.StatusSeeOther {
@@ -208,7 +208,7 @@ func TestInspectionFlow(t *testing.T) {
 	}
 
 	// duplicate ref is rejected
-	if res := e.post(c, "/work-orders", url.Values{"type": {"WO"}, "ref": {"wo-1001"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(assetGroups[0].ID)}}); res.StatusCode != http.StatusUnprocessableEntity {
+	if res := e.post(c, "/work-orders", url.Values{"type": {"CM"}, "ref": {"wo-1001"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(assetGroups[0].ID)}}); res.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("duplicate ref: %d", res.StatusCode)
 	}
 

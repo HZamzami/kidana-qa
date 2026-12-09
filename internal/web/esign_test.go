@@ -140,7 +140,7 @@ func TestESignatures(t *testing.T) {
 	groups, _ := e.q.ListActiveAssetGroups(ctx)
 	mkWO := func(ref string) gen.WorkOrder {
 		res := e.post(insp, "/work-orders", url.Values{
-			"type": {"WO"}, "ref": {ref}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)},
+			"type": {"CM"}, "ref": {ref}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)},
 			"asset_group_id": {idStr(groups[0].ID)}, "contractor_id": {idStr(conA.ID)}, "priority": {"normal"},
 		})
 		if res.StatusCode != http.StatusSeeOther {

@@ -204,6 +204,9 @@ templ printSheet(d WOPrintData, c WOPrintCard) {
 			<div class="ms-auto text-end">
 				<p class="pr-label">{ t(ctx, domain.Label(domain.WOTypeLabels, string(c.WO.Type))) }</p>
 				<p class="text-[19pt] font-bold leading-none num whitespace-nowrap" dir="ltr">{ c.WO.Ref }</p>
+				if c.WO.MaximoRef != "" {
+					<p class="pr-label mt-0.5">{ t(ctx, "رقم ماكسيمو: ") }<span class="num" dir="ltr">{ c.WO.MaximoRef }</span></p>
+				}
 				<div class="mt-1.5 flex justify-end gap-1">
 					@PriorityPill(string(c.WO.Priority))
 					@WOStatusPill(string(c.WO.Status))
@@ -268,7 +271,7 @@ templ printSheet(d WOPrintData, c WOPrintCard) {
 				@printFact(t(ctx, "الأولوية")) {
 					{ t(ctx, domain.Label(domain.PriorityLabels, string(c.WO.Priority))) }
 				}
-				@printFact(tern(c.WO.Type == gen.WoTypeWO, t(ctx, "موعد الاستحقاق"), t(ctx, "التاريخ المجدول"))) {
+				@printFact(tern(!domain.ScheduledType(string(c.WO.Type)), t(ctx, "موعد الاستحقاق"), t(ctx, "التاريخ المجدول"))) {
 					@printDate(c.WO.PlannedDate)
 				}
 				@printFact(t(ctx, "التنفيذ الفعلي")) {

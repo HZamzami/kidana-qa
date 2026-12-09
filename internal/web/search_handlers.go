@@ -18,7 +18,7 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, http.StatusOK, views.SearchPage(d))
 		return
 	}
-	if wo, err := s.q.GetWorkOrderByRef(ctx, q); err == nil {
+	if wo, err := s.q.FindWorkOrderByAnyRef(ctx, q); err == nil {
 		http.Redirect(w, r, "/work-orders/"+idStr(wo.ID), http.StatusSeeOther)
 		return
 	}

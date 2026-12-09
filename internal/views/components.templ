@@ -52,7 +52,7 @@ templ StagePill(stage string) {
 }
 
 templ TypePill(typ string) {
-	<span class={ "pill", templ.KV("bg-green-10 text-green", typ == "PM"), templ.KV("bg-ink-10 text-ink", typ != "PM") }>
+	<span class={ "pill", templ.KV("bg-green-10 text-green", typ == "PM" || typ == "PdM"), templ.KV("bg-fail-10 text-fail", typ == "EM"), templ.KV("bg-ink-10 text-ink", typ == "CM") }>
 		{ t(ctx, domain.Label(domain.WOTypeLabels, typ)) }
 	</span>
 }

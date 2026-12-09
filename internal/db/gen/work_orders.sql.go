@@ -27,6 +27,7 @@ WHERE ($1::bigint IS NULL OR w.site_id = $1)
            AND w.planned_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 1))
   AND ($9::text IS NULL
        OR w.ref ILIKE '%' || $9 || '%'
+       OR w.maximo_ref ILIKE '%' || $9 || '%'
        OR w.asset ILIKE '%' || $9 || '%'
        OR w.location ILIKE '%' || $9 || '%'
        OR w.technician ILIKE '%' || $9 || '%')
@@ -63,9 +64,9 @@ func (q *Queries) CountWorkOrders(ctx context.Context, arg CountWorkOrdersParams
 
 const createWorkOrder = `-- name: CreateWorkOrder :one
 INSERT INTO work_orders (ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id,
-                         technician, priority, description, planned_date, actual_date, created_by, reported_on)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::date, CURRENT_DATE))
-RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on
+                         technician, priority, description, planned_date, actual_date, created_by, reported_on, maximo_ref)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE($15::date, CURRENT_DATE), $16)
+RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on, maximo_ref
 `
 
 type CreateWorkOrderParams struct {
@@ -84,6 +85,7 @@ type CreateWorkOrderParams struct {
 	ActualDate   *time.Time
 	CreatedBy    *int64
 	ReportedOn   *time.Time
+	MaximoRef    string
 }
 
 func (q *Queries) CreateWorkOrder(ctx context.Context, arg CreateWorkOrderParams) (WorkOrder, error) {
@@ -103,6 +105,7 @@ func (q *Queries) CreateWorkOrder(ctx context.Context, arg CreateWorkOrderParams
 		arg.ActualDate,
 		arg.CreatedBy,
 		arg.ReportedOn,
+		arg.MaximoRef,
 	)
 	var i WorkOrder
 	err := row.Scan(
@@ -126,6 +129,7 @@ func (q *Queries) CreateWorkOrder(ctx context.Context, arg CreateWorkOrderParams
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.MaximoRef,
 	)
 	return i, err
 }
@@ -140,8 +144,45 @@ func (q *Queries) DeleteWorkOrder(ctx context.Context, id int64) error {
 	return err
 }
 
+const findWorkOrderByAnyRef = `-- name: FindWorkOrderByAnyRef :one
+SELECT id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on, maximo_ref FROM work_orders
+WHERE lower(ref) = lower($1) OR (maximo_ref <> '' AND lower(maximo_ref) = lower($1))
+ORDER BY (lower(ref) = lower($1)) DESC, id
+LIMIT 1
+`
+
+// The work order whose number or Maximo number is exactly q (search jump).
+func (q *Queries) FindWorkOrderByAnyRef(ctx context.Context, q_ string) (WorkOrder, error) {
+	row := q.db.QueryRow(ctx, findWorkOrderByAnyRef, q_)
+	var i WorkOrder
+	err := row.Scan(
+		&i.ID,
+		&i.Ref,
+		&i.Type,
+		&i.SiteID,
+		&i.Location,
+		&i.SystemID,
+		&i.AssetGroupID,
+		&i.Asset,
+		&i.ContractorID,
+		&i.Technician,
+		&i.Priority,
+		&i.Description,
+		&i.PlannedDate,
+		&i.ActualDate,
+		&i.Status,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AssetID,
+		&i.ReportedOn,
+		&i.MaximoRef,
+	)
+	return i, err
+}
+
 const getWorkOrder = `-- name: GetWorkOrder :one
-SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
+SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, w.maximo_ref, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
        COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en,
        COALESCE(u.name, '')::text AS created_by_name
 FROM work_orders w
@@ -174,6 +215,7 @@ type GetWorkOrderRow struct {
 	UpdatedAt        time.Time
 	AssetID          *int64
 	ReportedOn       time.Time
+	MaximoRef        string
 	SiteName         string
 	SiteNameEn       string
 	SystemName       string
@@ -209,6 +251,7 @@ func (q *Queries) GetWorkOrder(ctx context.Context, id int64) (GetWorkOrderRow, 
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.MaximoRef,
 		&i.SiteName,
 		&i.SiteNameEn,
 		&i.SystemName,
@@ -223,7 +266,7 @@ func (q *Queries) GetWorkOrder(ctx context.Context, id int64) (GetWorkOrderRow, 
 }
 
 const getWorkOrderByRef = `-- name: GetWorkOrderByRef :one
-SELECT id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on FROM work_orders WHERE lower(ref) = lower($1)
+SELECT id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on, maximo_ref FROM work_orders WHERE lower(ref) = lower($1)
 `
 
 func (q *Queries) GetWorkOrderByRef(ctx context.Context, lower string) (WorkOrder, error) {
@@ -250,6 +293,7 @@ func (q *Queries) GetWorkOrderByRef(ctx context.Context, lower string) (WorkOrde
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.MaximoRef,
 	)
 	return i, err
 }
@@ -308,6 +352,7 @@ WHERE ($1::bigint IS NULL OR w.site_id = $1)
            AND w.planned_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 1))
   AND ($9::text IS NULL
        OR w.ref ILIKE '%' || $9 || '%'
+       OR w.maximo_ref ILIKE '%' || $9 || '%'
        OR w.asset ILIKE '%' || $9 || '%'
        OR w.location ILIKE '%' || $9 || '%'
        OR w.technician ILIKE '%' || $9 || '%')
@@ -416,7 +461,7 @@ func (q *Queries) ListWorkOrders(ctx context.Context, arg ListWorkOrdersParams) 
 }
 
 const listWorkOrdersForPrint = `-- name: ListWorkOrdersForPrint :many
-SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
+SELECT w.id, w.ref, w.type, w.site_id, w.location, w.system_id, w.asset_group_id, w.asset, w.contractor_id, w.technician, w.priority, w.description, w.planned_date, w.actual_date, w.status, w.created_by, w.created_at, w.updated_at, w.asset_id, w.reported_on, w.maximo_ref, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
        COALESCE(c.name, '')::text AS contractor_name, COALESCE(c.name_en, '')::text AS contractor_name_en
 FROM work_orders w
 JOIN sites s ON s.id = w.site_id
@@ -438,6 +483,7 @@ WHERE ($1::bigint IS NULL OR w.id = $1)
            AND w.planned_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 1))
   AND ($10::text IS NULL
        OR w.ref ILIKE '%' || $10 || '%'
+       OR w.maximo_ref ILIKE '%' || $10 || '%'
        OR w.asset ILIKE '%' || $10 || '%'
        OR w.location ILIKE '%' || $10 || '%'
        OR w.technician ILIKE '%' || $10 || '%')
@@ -480,6 +526,7 @@ type ListWorkOrdersForPrintRow struct {
 	UpdatedAt        time.Time
 	AssetID          *int64
 	ReportedOn       time.Time
+	MaximoRef        string
 	SiteName         string
 	SiteNameEn       string
 	SystemName       string
@@ -534,6 +581,7 @@ func (q *Queries) ListWorkOrdersForPrint(ctx context.Context, arg ListWorkOrders
 			&i.UpdatedAt,
 			&i.AssetID,
 			&i.ReportedOn,
+			&i.MaximoRef,
 			&i.SiteName,
 			&i.SiteNameEn,
 			&i.SystemName,
@@ -571,10 +619,10 @@ const updateWorkOrder = `-- name: UpdateWorkOrder :one
 UPDATE work_orders SET
     ref = $2, type = $3, site_id = $4, location = $5, system_id = $6, asset_group_id = $7, asset = $8,
     contractor_id = $9, technician = $10, priority = $11, description = $12,
-    planned_date = $13, actual_date = $14, status = $15,
-    reported_on = COALESCE($16::date, reported_on), updated_at = now()
+    planned_date = $13, actual_date = $14, status = $15, maximo_ref = $16,
+    reported_on = COALESCE($17::date, reported_on), updated_at = now()
 WHERE id = $1
-RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on
+RETURNING id, ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id, technician, priority, description, planned_date, actual_date, status, created_by, created_at, updated_at, asset_id, reported_on, maximo_ref
 `
 
 type UpdateWorkOrderParams struct {
@@ -593,6 +641,7 @@ type UpdateWorkOrderParams struct {
 	PlannedDate  *time.Time
 	ActualDate   *time.Time
 	Status       WoStatus
+	MaximoRef    string
 	ReportedOn   *time.Time
 }
 
@@ -613,6 +662,7 @@ func (q *Queries) UpdateWorkOrder(ctx context.Context, arg UpdateWorkOrderParams
 		arg.PlannedDate,
 		arg.ActualDate,
 		arg.Status,
+		arg.MaximoRef,
 		arg.ReportedOn,
 	)
 	var i WorkOrder
@@ -637,6 +687,7 @@ func (q *Queries) UpdateWorkOrder(ctx context.Context, arg UpdateWorkOrderParams
 		&i.UpdatedAt,
 		&i.AssetID,
 		&i.ReportedOn,
+		&i.MaximoRef,
 	)
 	return i, err
 }

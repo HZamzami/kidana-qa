@@ -952,8 +952,10 @@ func AllWoStatusValues() []WoStatus {
 type WoType string
 
 const (
-	WoTypePM WoType = "PM"
-	WoTypeWO WoType = "WO"
+	WoTypePM  WoType = "PM"
+	WoTypeCM  WoType = "CM"
+	WoTypeEM  WoType = "EM"
+	WoTypePdM WoType = "PdM"
 )
 
 func (e *WoType) Scan(src interface{}) error {
@@ -994,7 +996,9 @@ func (ns NullWoType) Value() (driver.Value, error) {
 func (e WoType) Valid() bool {
 	switch e {
 	case WoTypePM,
-		WoTypeWO:
+		WoTypeCM,
+		WoTypeEM,
+		WoTypePdM:
 		return true
 	}
 	return false
@@ -1003,7 +1007,9 @@ func (e WoType) Valid() bool {
 func AllWoTypeValues() []WoType {
 	return []WoType{
 		WoTypePM,
-		WoTypeWO,
+		WoTypeCM,
+		WoTypeEM,
+		WoTypePdM,
 	}
 }
 
@@ -1407,4 +1413,5 @@ type WorkOrder struct {
 	UpdatedAt    time.Time
 	AssetID      *int64
 	ReportedOn   time.Time
+	MaximoRef    string
 }

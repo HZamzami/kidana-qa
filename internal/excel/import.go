@@ -27,7 +27,7 @@ const (
 type WorkOrderRow struct {
 	Row                                                              int
 	Ref, Type, Site, Location, System, AssetGroup, Asset, Contractor string
-	Technician, Priority, Description                                string
+	Technician, Priority, Description, MaximoRef                     string
 	PlannedDate, ActualDate                                          *time.Time
 }
 
@@ -92,6 +92,7 @@ func parseWorkOrders(res *Result, h header, rows [][]string, firstRow int) {
 		"location": h.find("الموقع التفصيلي"), "system": h.find("المنظومة"), "group": h.find("مجموعة الأصل"), "asset": h.find("الأصل / المعدة", "الأصل"),
 		"contractor": h.find("المقاول"), "technician": h.find("الفني"), "priority": h.find("الأولوية"),
 		"planned": h.find("التاريخ المجدول"), "actual": h.find("تاريخ التنفيذ الفعلي"), "desc": h.find("وصف العمل"),
+		"maximo": h.find("رقم ماكسيمو"),
 	}
 	// "الموقع" also prefixes "الموقع التفصيلي"; make sure they are different columns.
 	if col["site"] == col["location"] {
@@ -106,6 +107,7 @@ func parseWorkOrders(res *Result, h header, rows [][]string, firstRow int) {
 			Row: n, Ref: cell(row, col["ref"]), Site: cell(row, col["site"]), Location: cell(row, col["location"]),
 			System: cell(row, col["system"]), AssetGroup: cell(row, col["group"]), Asset: cell(row, col["asset"]), Contractor: cell(row, col["contractor"]),
 			Technician: cell(row, col["technician"]), Description: cell(row, col["desc"]),
+			MaximoRef: cell(row, col["maximo"]),
 		}
 		var missing []string
 		if w.Ref == "" {

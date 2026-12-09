@@ -434,7 +434,7 @@ func (s *Server) importWorkOrders(ctx context.Context, res *excel.Result, out *v
 			wo, err := q.CreateWorkOrder(ctx, gen.CreateWorkOrderParams{
 				Ref: row.Ref, Type: gen.WoType(row.Type), SiteID: siteID, Location: row.Location, SystemID: systemID, AssetGroupID: assetGroupID,
 				Asset: row.Asset, ContractorID: contractorID, Technician: row.Technician, Priority: gen.WoPriority(row.Priority),
-				Description: row.Description, PlannedDate: row.PlannedDate, ActualDate: row.ActualDate, CreatedBy: currentUserID(ctx),
+				Description: row.Description, PlannedDate: row.PlannedDate, ActualDate: row.ActualDate, CreatedBy: currentUserID(ctx), MaximoRef: row.MaximoRef,
 			})
 			if err != nil {
 				return err

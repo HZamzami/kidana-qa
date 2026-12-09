@@ -84,21 +84,30 @@ func ParseRating(v string) (domain.Rating, bool) {
 	return "", false
 }
 
+// Maintenance kinds, checked in this order: the specific ones first, so
+// "صيانة طارئة" is EM and not caught by a looser corrective spelling.
 var (
-	pmPattern = regexp.MustCompile(`وقائ|pm|preventive`)
-	woPattern = regexp.MustCompile(`امر|بلاغ|تصحيح|wo|corrective|work`)
+	pdmPattern = regexp.MustCompile(`تنبو|تنبؤ|\bpdm\b|predictive`)
+	emPattern  = regexp.MustCompile(`طار|\bem\b|emergency`)
+	pmPattern  = regexp.MustCompile(`وقائ|\bpm\b|preventive`)
+	cmPattern  = regexp.MustCompile(`تصحيح|علاج|امر|بلاغ|\bcm\b|\bwo\b|corrective|work`)
 )
 
-// ParseType returns "PM" or "WO"; ok is false for an unknown non-empty value.
+// ParseType returns PM, CM, EM or PdM; ok is false for an unknown non-empty
+// value. Older sheets that say «أمر عمل» or WO import as corrective (CM).
 func ParseType(v string) (string, bool) {
 	s := Norm(v)
 	switch {
 	case s == "":
 		return "", true
+	case pdmPattern.MatchString(s):
+		return "PdM", true
+	case emPattern.MatchString(s):
+		return "EM", true
 	case pmPattern.MatchString(s):
 		return "PM", true
-	case woPattern.MatchString(s):
-		return "WO", true
+	case cmPattern.MatchString(s):
+		return "CM", true
 	}
 	return "", false
 }

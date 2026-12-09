@@ -242,6 +242,7 @@ templ WorkOrdersResults(d WOListData) {
 type WOFormValues struct {
 	Ref, Type, SiteID, Location, SystemID, AssetGroupID, Asset, ContractorID, Technician string
 	Priority, Description, PlannedDate, ActualDate, Status, ReportedOn                   string
+	MaximoRef                                                                            string
 }
 
 type WOFormData struct {
@@ -272,6 +273,7 @@ templ WorkOrderForm(d WOFormData) {
 			@woFormSection("1", t(ctx, "بيانات الأمر"), t(ctx, "انسخ الرقم كما يظهر في نظام الصيانة.")) {
 				@SelectField("type", t(ctx, "النوع"), d.V.Type, TypeOptions, "", true, d.Errors)
 				@TextField("ref", t(ctx, "رقم أمر العمل / الصيانة"), d.V.Ref, true, d.Errors, templ.Attributes{"maxlength": "60", "dir": "auto"})
+				@TextField("maximo_ref", t(ctx, "رقم ماكسيمو (إن وجد)"), d.V.MaximoRef, false, d.Errors, templ.Attributes{"maxlength": "60", "dir": "auto", "data-hint": t(ctx, "رقم الأمر المقابل في IBM Maximo.")})
 				@SelectField("priority", t(ctx, "الأولوية"), d.V.Priority, d.Priorities, "", true, d.Errors)
 				if d.ID != 0 {
 					@SelectField("status", t(ctx, "الحالة"), d.V.Status, d.Statuses, "", true, d.Errors)
@@ -426,7 +428,6 @@ func stepHint(ctx context.Context, st domain.Step) string {
 	return t(ctx, st.Hint)
 }
 
-
 var progressSteps = []string{"أُنشئ", "أثناء التنفيذ", "بعد التنفيذ", "معتمد"}
 
 // nextStepCard is the «الخطوة التالية» banner with a 4-step progress line and
@@ -513,6 +514,9 @@ templ WorkOrderShow(d WOShowData) {
 						@WOStatusPill(string(d.WO.Status))
 						@PriorityPill(string(d.WO.Priority))
 					</div>
+					if d.WO.MaximoRef != "" {
+						<p class="mt-1 text-sm text-ink-80">{ t(ctx, "رقم ماكسيمو: ") }<span class="num" dir="ltr">{ d.WO.MaximoRef }</span></p>
+					}
 					if d.WO.Description != "" {
 						<p class="mt-2 text-ink-80 max-w-prose">{ d.WO.Description }</p>
 					}
@@ -548,7 +552,7 @@ templ WorkOrderShow(d WOShowData) {
 						<span class="block text-xs text-ink-80 font-normal">{ t(ctx, "الفني: ") + d.WO.Technician }</span>
 					}
 				}
-				@Fact(tern(d.WO.Type == gen.WoTypeWO, t(ctx, "موعد الاستحقاق"), t(ctx, "التاريخ المجدول"))) {
+				@Fact(tern(!domain.ScheduledType(string(d.WO.Type)), t(ctx, "موعد الاستحقاق"), t(ctx, "التاريخ المجدول"))) {
 					@DateText(d.WO.PlannedDate)
 				}
 				@Fact(t(ctx, "التنفيذ الفعلي")) {

@@ -50,7 +50,12 @@ func TestParseRatingAndType(t *testing.T) {
 	if _, ok := ParseRating("ربما"); ok {
 		t.Error("unknown rating should fail")
 	}
-	types := map[string]string{"صيانة وقائية": "PM", "أمر عمل": "WO", "PM": "PM", "بلاغ": "WO"}
+	types := map[string]string{
+		"صيانة وقائية": "PM", "PM": "PM", "Preventive Maintenance": "PM",
+		"صيانة تصحيحية (CM)": "CM", "أمر عمل": "CM", "بلاغ": "CM", "WO": "CM", "Corrective Maintenance": "CM",
+		"صيانة طارئة": "EM", "EM": "EM", "Emergency Maintenance": "EM",
+		"صيانة تنبؤية": "PdM", "PdM": "PdM", "Predictive Maintenance": "PdM",
+	}
 	for in, want := range types {
 		if got, ok := ParseType(in); !ok || got != want {
 			t.Errorf("ParseType(%q) = %q want %q", in, got, want)
@@ -64,7 +69,7 @@ func TestTemplateRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	sh := SheetWorkOrders
-	_ = f.SetSheetRow(sh, "A2", &[]any{"WO-1", "أمر عمل", "منى", "مخيم 12", "الكهرباء", "لوحات التوزيع", "لوحة 3", "مؤسسة الريان", "", "عالي", "2026-11-01", "2026-11-03", "استبدال قاطع"})
+	_ = f.SetSheetRow(sh, "A2", &[]any{"WO-1", "أمر عمل", "منى", "مخيم 12", "الكهرباء", "لوحات التوزيع", "لوحة 3", "مؤسسة الريان", "", "عالي", "2026-11-01", "2026-11-03", "استبدال قاطع", "7412345"})
 	_ = f.SetSheetRow(sh, "A3", &[]any{"", "أمر عمل", "منى"})                                                                                                         // missing ref, system and asset group → skipped
 	_ = f.SetSheetRow(sh, "A4", &[]any{"WO-2", "صيانة وقائية", "منى", "", "الكهرباء", "لوحات التوزيع", "", "", "", "", time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC)}) // real date cell
 	var buf bytes.Buffer
@@ -79,7 +84,7 @@ func TestTemplateRoundTrip(t *testing.T) {
 		t.Fatalf("got kind=%v rows=%d skipped=%d warnings=%v", res.Kind, len(res.WorkOrders), res.Skipped, res.Warnings)
 	}
 	w := res.WorkOrders[0]
-	if w.Ref != "WO-1" || w.Type != "WO" || w.Site != "منى" || w.Location != "مخيم 12" || w.System != "الكهرباء" || w.AssetGroup != "لوحات التوزيع" ||
+	if w.Ref != "WO-1" || w.Type != "CM" || w.MaximoRef != "7412345" || w.Site != "منى" || w.Location != "مخيم 12" || w.System != "الكهرباء" || w.AssetGroup != "لوحات التوزيع" ||
 		w.Priority != "high" || w.PlannedDate == nil || w.PlannedDate.Format("2006-01-02") != "2026-11-01" {
 		t.Fatalf("bad row: %+v", w)
 	}

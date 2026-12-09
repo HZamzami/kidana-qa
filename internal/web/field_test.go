@@ -35,7 +35,7 @@ func TestFieldWork(t *testing.T) {
 	sites, _ := e.q.ListActiveSites(ctx)
 	systems, _ := e.q.ListActiveSystems(ctx)
 	groups, _ := e.q.ListActiveAssetGroups(ctx)
-	e.post(c, "/work-orders", url.Values{"type": {"WO"}, "ref": {"WO-F1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(groups[0].ID)}, "asset": {"CH-01"}})
+	e.post(c, "/work-orders", url.Values{"type": {"CM"}, "ref": {"WO-F1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(groups[0].ID)}, "asset": {"CH-01"}})
 	wo := must(e.q.GetWorkOrderByRef(ctx, "WO-F1"))
 	if wo.AssetID == nil {
 		t.Fatal("work order must be linked to the asset register")

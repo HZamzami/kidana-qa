@@ -1,14 +1,14 @@
 -- name: CreateWorkOrder :one
 INSERT INTO work_orders (ref, type, site_id, location, system_id, asset_group_id, asset, contractor_id,
-                         technician, priority, description, planned_date, actual_date, created_by, reported_on)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE(sqlc.narg(reported_on)::date, CURRENT_DATE))
+                         technician, priority, description, planned_date, actual_date, created_by, reported_on, maximo_ref)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, COALESCE(sqlc.narg(reported_on)::date, CURRENT_DATE), sqlc.arg(maximo_ref))
 RETURNING *;
 
 -- name: UpdateWorkOrder :one
 UPDATE work_orders SET
     ref = $2, type = $3, site_id = $4, location = $5, system_id = $6, asset_group_id = $7, asset = $8,
     contractor_id = $9, technician = $10, priority = $11, description = $12,
-    planned_date = $13, actual_date = $14, status = $15,
+    planned_date = $13, actual_date = $14, status = $15, maximo_ref = sqlc.arg(maximo_ref),
     reported_on = COALESCE(sqlc.narg(reported_on)::date, reported_on), updated_at = now()
 WHERE id = $1
 RETURNING *;
@@ -21,6 +21,13 @@ SELECT EXISTS (SELECT 1 FROM work_orders WHERE lower(ref) = lower(sqlc.arg(ref))
 
 -- name: GetWorkOrderByRef :one
 SELECT * FROM work_orders WHERE lower(ref) = lower($1);
+
+-- The work order whose number or Maximo number is exactly q (search jump).
+-- name: FindWorkOrderByAnyRef :one
+SELECT * FROM work_orders
+WHERE lower(ref) = lower(sqlc.arg(q)) OR (maximo_ref <> '' AND lower(maximo_ref) = lower(sqlc.arg(q)))
+ORDER BY (lower(ref) = lower(sqlc.arg(q))) DESC, id
+LIMIT 1;
 
 -- name: GetWorkOrder :one
 SELECT w.*, s.name AS site_name, s.name_en AS site_name_en, sy.name AS system_name, sy.name_en AS system_name_en, ag.name AS asset_group_name, ag.name_en AS asset_group_name_en,
@@ -74,6 +81,7 @@ WHERE (sqlc.narg(site_id)::bigint IS NULL OR w.site_id = sqlc.narg(site_id))
            AND w.planned_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 1))
   AND (sqlc.narg(q)::text IS NULL
        OR w.ref ILIKE '%' || sqlc.narg(q) || '%'
+       OR w.maximo_ref ILIKE '%' || sqlc.narg(q) || '%'
        OR w.asset ILIKE '%' || sqlc.narg(q) || '%'
        OR w.location ILIKE '%' || sqlc.narg(q) || '%'
        OR w.technician ILIKE '%' || sqlc.narg(q) || '%')
@@ -97,6 +105,7 @@ WHERE (sqlc.narg(site_id)::bigint IS NULL OR w.site_id = sqlc.narg(site_id))
            AND w.planned_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 1))
   AND (sqlc.narg(q)::text IS NULL
        OR w.ref ILIKE '%' || sqlc.narg(q) || '%'
+       OR w.maximo_ref ILIKE '%' || sqlc.narg(q) || '%'
        OR w.asset ILIKE '%' || sqlc.narg(q) || '%'
        OR w.location ILIKE '%' || sqlc.narg(q) || '%'
        OR w.technician ILIKE '%' || sqlc.narg(q) || '%');
@@ -130,6 +139,7 @@ WHERE (sqlc.narg(id)::bigint IS NULL OR w.id = sqlc.narg(id))
            AND w.planned_date BETWEEN CURRENT_DATE AND CURRENT_DATE + 1))
   AND (sqlc.narg(q)::text IS NULL
        OR w.ref ILIKE '%' || sqlc.narg(q) || '%'
+       OR w.maximo_ref ILIKE '%' || sqlc.narg(q) || '%'
        OR w.asset ILIKE '%' || sqlc.narg(q) || '%'
        OR w.location ILIKE '%' || sqlc.narg(q) || '%'
        OR w.technician ILIKE '%' || sqlc.narg(q) || '%')

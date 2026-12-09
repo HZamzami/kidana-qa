@@ -32,7 +32,7 @@ func TestAssignmentsAndFindings(t *testing.T) {
 	groups, _ := e.q.ListActiveAssetGroups(ctx)
 	con := must(e.q.CreateContractor(ctx, gen.CreateContractorParams{Name: "مقاول أ"}))
 	res := e.post(adm, "/work-orders", url.Values{
-		"type": {"WO"}, "ref": {"WO-AS1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)},
+		"type": {"CM"}, "ref": {"WO-AS1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)},
 		"asset_group_id": {idStr(groups[0].ID)}, "contractor_id": {idStr(con.ID)}, "asset": {"PMP-1"}, "priority": {"emergency"},
 	})
 	if res.StatusCode != http.StatusSeeOther {

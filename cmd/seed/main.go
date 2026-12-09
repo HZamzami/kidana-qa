@@ -397,12 +397,19 @@ func (s *seeder) chance(p float64) bool { return s.rng.Float64() < p }
 
 func (s *seeder) workOrder(ctx context.Context, planned time.Time, seq map[gen.WoType]int) error {
 	typ := gen.WoTypePM
-	if s.chance(0.45) {
-		typ = gen.WoTypeWO
+	switch r := s.rng.Float64(); {
+	case r < 0.35:
+		typ = gen.WoTypeCM
+	case r < 0.43:
+		typ = gen.WoTypeEM
+	case r < 0.50:
+		typ = gen.WoTypePdM
 	}
 	seq[typ]++
 	priority := gen.WoPriorityNormal
-	if typ == gen.WoTypeWO {
+	if typ == gen.WoTypeEM {
+		priority = gen.WoPriorityEmergency
+	} else if typ == gen.WoTypeCM {
 		switch r := s.rng.Float64(); {
 		case r < 0.15:
 			priority = gen.WoPriorityEmergency
@@ -417,7 +424,7 @@ func (s *seeder) workOrder(ctx context.Context, planned time.Time, seq map[gen.W
 	group := s.groupFor(system.Name)
 	c := s.contractors[s.rng.IntN(len(s.contractors))]
 	task := pmTasks[s.rng.IntN(len(pmTasks))]
-	if typ == gen.WoTypeWO {
+	if typ == gen.WoTypeCM || typ == gen.WoTypeEM {
 		task = woTasks[s.rng.IntN(len(woTasks))]
 	}
 
@@ -442,12 +449,16 @@ func (s *seeder) workOrder(ctx context.Context, planned time.Time, seq map[gen.W
 		Lat: math.Round((centre.Lat+(s.rng.Float64()-0.5)*0.008)*1e6) / 1e6,
 		Lng: math.Round((centre.Lng+(s.rng.Float64()-0.5)*0.008)*1e6) / 1e6,
 	}
+	maximo := ""
+	if s.chance(0.6) {
+		maximo = fmt.Sprintf("%d", 7400000+s.rng.IntN(99999))
+	}
 	wo, err := s.q.CreateWorkOrder(ctx, gen.CreateWorkOrderParams{
 		Ref: fmt.Sprintf("%s-%d-%04d", typ, planned.Year(), 1000+seq[typ]), Type: typ,
 		SiteID: site.ID, Location: fmt.Sprintf("مخيم %d — الوحدة %d", 100+s.rng.IntN(400), 1+s.rng.IntN(8)),
 		SystemID: system.ID, AssetGroupID: group.ID, Asset: s.assetCode(group.Name, site.Name),
 		ContractorID: &c.ID, Technician: technicians[s.rng.IntN(len(technicians))], Priority: priority,
-		Description: task, PlannedDate: &planned, ActualDate: actual,
+		Description: task, PlannedDate: &planned, ActualDate: actual, MaximoRef: maximo,
 	})
 	if err != nil {
 		return err

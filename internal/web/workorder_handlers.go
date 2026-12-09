@@ -96,7 +96,7 @@ func (s *Server) woFormData(r *http.Request, id int64, v views.WOFormValues, err
 //	?from=ID            copy: everything except the number and dates
 //	?from=ID&keep=ctx   "save and add another": only the shared context
 func (s *Server) workOrderNew(w http.ResponseWriter, r *http.Request) {
-	v := views.WOFormValues{Type: "WO", Priority: string(gen.WoPriorityNormal)}
+	v := views.WOFormValues{Type: "CM", Priority: string(gen.WoPriorityNormal)}
 	if from := queryID(r, "from"); from != nil {
 		wo, err := s.q.GetWorkOrder(r.Context(), *from)
 		if err != nil {
@@ -123,6 +123,7 @@ func (s *Server) workOrderNew(w http.ResponseWriter, r *http.Request) {
 // woInput is the validated form input shared by create and update.
 type woInput struct {
 	Ref, Location, Asset, Technician, Description string
+	MaximoRef                                     string
 	Type                                          gen.WoType
 	SiteID, SystemID, AssetGroupID                int64
 	ContractorID                                  *int64
@@ -139,9 +140,11 @@ func (s *Server) parseWO(r *http.Request, id int64) (woInput, views.WOFormValues
 		SystemID: f.Str("system_id"), AssetGroupID: f.Str("asset_group_id"), Asset: f.Str("asset"), ContractorID: f.Str("contractor_id"),
 		Technician: f.Str("technician"), Priority: f.Str("priority"), Description: f.Str("description"),
 		PlannedDate: f.Str("planned_date"), ActualDate: f.Str("actual_date"), Status: f.Str("status"), ReportedOn: f.Str("reported_on"),
+		MaximoRef: f.Str("maximo_ref"),
 	}
 	in := woInput{
 		Ref:          f.Required("ref", appctx.T(r.Context(), "رقم أمر العمل")),
+		MaximoRef:    v.MaximoRef,
 		Location:     v.Location,
 		Asset:        v.Asset,
 		Technician:   v.Technician,
@@ -154,7 +157,7 @@ func (s *Server) parseWO(r *http.Request, id int64) (woInput, views.WOFormValues
 		ReportedOn:   f.OptDate("reported_on"),
 		ActualDate:   f.OptDate("actual_date"),
 	}
-	for name, n := range map[string]int{"ref": 60, "location": 120, "asset": 120, "technician": 80, "description": 2000} {
+	for name, n := range map[string]int{"ref": 60, "maximo_ref": 60, "location": 120, "asset": 120, "technician": 80, "description": 2000} {
 		f.MaxLen(name, n)
 	}
 	in.Type = gen.WoType(v.Type)
@@ -204,6 +207,7 @@ func (s *Server) workOrderCreate(w http.ResponseWriter, r *http.Request) {
 		Ref: in.Ref, Type: in.Type, SiteID: in.SiteID, Location: in.Location, SystemID: in.SystemID, AssetGroupID: in.AssetGroupID,
 		Asset: in.Asset, ContractorID: in.ContractorID, Technician: in.Technician, Priority: in.Priority,
 		Description: in.Description, PlannedDate: s.dueDate(ctx, in), ActualDate: in.ActualDate, CreatedBy: currentUserID(ctx), ReportedOn: in.ReportedOn,
+		MaximoRef: in.MaximoRef,
 	})
 	if err != nil {
 		s.serverError(w, r, err)
@@ -314,6 +318,7 @@ func (s *Server) workOrderEdit(w http.ResponseWriter, r *http.Request) {
 		SystemID: idStr(wo.SystemID), AssetGroupID: idStr(wo.AssetGroupID), Asset: wo.Asset, Technician: wo.Technician,
 		Priority: string(wo.Priority), Description: wo.Description, Status: string(wo.Status),
 		PlannedDate: fmtDate(wo.PlannedDate), ActualDate: fmtDate(wo.ActualDate), ReportedOn: fmtDate(&wo.ReportedOn),
+		MaximoRef: wo.MaximoRef,
 	}
 	if wo.ContractorID != nil {
 		v.ContractorID = idStr(*wo.ContractorID)
@@ -361,6 +366,7 @@ func (s *Server) workOrderUpdate(w http.ResponseWriter, r *http.Request) {
 			ID: id, Ref: in.Ref, Type: in.Type, SiteID: in.SiteID, Location: in.Location, SystemID: in.SystemID, AssetGroupID: in.AssetGroupID,
 			Asset: in.Asset, ContractorID: in.ContractorID, Technician: in.Technician, Priority: in.Priority,
 			Description: in.Description, PlannedDate: s.dueDate(ctx, in), ActualDate: in.ActualDate, Status: in.Status, ReportedOn: in.ReportedOn,
+			MaximoRef: in.MaximoRef,
 		})
 		if err != nil {
 			return err
@@ -453,19 +459,19 @@ func woDiff(b gen.GetWorkOrderRow, a gen.WorkOrder) map[string]any {
 		"ref": b.Ref, "type": string(b.Type), "site": idStr(b.SiteID), "location": b.Location, "system": idStr(b.SystemID),
 		"asset_group": idStr(b.AssetGroupID), "asset": b.Asset, "contractor": idp(b.ContractorID), "technician": b.Technician,
 		"priority": string(b.Priority), "description": b.Description, "planned_date": fmtDate(b.PlannedDate),
-		"actual_date": fmtDate(b.ActualDate), "status": string(b.Status),
+		"actual_date": fmtDate(b.ActualDate), "status": string(b.Status), "maximo_ref": b.MaximoRef,
 	}, map[string]string{
 		"ref": a.Ref, "type": string(a.Type), "site": idStr(a.SiteID), "location": a.Location, "system": idStr(a.SystemID),
 		"asset_group": idStr(a.AssetGroupID), "asset": a.Asset, "contractor": idp(a.ContractorID), "technician": a.Technician,
 		"priority": string(a.Priority), "description": a.Description, "planned_date": fmtDate(a.PlannedDate),
-		"actual_date": fmtDate(a.ActualDate), "status": string(a.Status),
+		"actual_date": fmtDate(a.ActualDate), "status": string(a.Status), "maximo_ref": a.MaximoRef,
 	})
 }
 
-// dueDate is the entered due date, or for a work order (WO) the report date
-// plus the priority's resolution target.
+// dueDate is the entered due date, or for unplanned maintenance (CM, EM) the
+// report date plus the priority's resolution target.
 func (s *Server) dueDate(ctx context.Context, in woInput) *time.Time {
-	if in.PlannedDate != nil || in.Type != gen.WoTypeWO {
+	if in.PlannedDate != nil || domain.ScheduledType(string(in.Type)) {
 		return in.PlannedDate
 	}
 	reported := dates.Today()

@@ -34,7 +34,7 @@ func TestLocations(t *testing.T) {
 	// The inspection records where the inspector was, and shows it with the site's pin.
 	systems, _ := e.q.ListActiveSystems(ctx)
 	groups, _ := e.q.ListActiveAssetGroups(ctx)
-	e.post(c, "/work-orders", url.Values{"type": {"WO"}, "ref": {"WO-L1"}, "site_id": {idStr(st.ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(groups[0].ID)}})
+	e.post(c, "/work-orders", url.Values{"type": {"CM"}, "ref": {"WO-L1"}, "site_id": {idStr(st.ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(groups[0].ID)}})
 	wo := must(e.q.GetWorkOrderByRef(ctx, "WO-L1"))
 	e.post(c, "/work-orders/"+idStr(wo.ID)+"/inspections", url.Values{"stage": {"after"}})
 	in := must(e.q.ListInspectionsByWorkOrder(ctx, wo.ID))[0]

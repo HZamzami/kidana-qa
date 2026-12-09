@@ -28,6 +28,7 @@ var woColumns = []struct {
 	{"التاريخ المجدول / موعد الاستحقاق", false, 18},
 	{"تاريخ التنفيذ الفعلي", false, 16},
 	{"وصف العمل", false, 40},
+	{"رقم ماكسيمو", false, 18},
 }
 
 // WorkOrderTemplate builds the bulk work order import template with
@@ -64,7 +65,7 @@ func WorkOrderTemplate(l i18n.Lang, sites, systems, assetGroups, contractors []s
 		return nil, err
 	}
 	columns := map[string][]string{
-		"A": {domain.WOTypeLabels["PM"], domain.WOTypeLabels["WO"]},
+		"A": typeLabels(),
 		"B": sites, "C": systems, "D": assetGroups, "E": contractors,
 		"F": {domain.PriorityLabels["normal"], domain.PriorityLabels["high"], domain.PriorityLabels["emergency"]},
 	}
@@ -92,7 +93,7 @@ func WorkOrderTemplate(l i18n.Lang, sites, systems, assetGroups, contractors []s
 		_ = f.AddDataValidation(sh, dv)
 	}
 	// template column ← list column: type, site, system, asset group, contractor, priority
-	addList("B", "A", 2, true)
+	addList("B", "A", len(domain.WOTypeOrder), true)
 	addList("C", "B", len(sites), true) // the four sites only
 	addList("E", "C", len(systems), false)
 	addList("F", "D", len(assetGroups), false)
@@ -127,6 +128,7 @@ func WorkOrderTemplate(l i18n.Lang, sites, systems, assetGroups, contractors []s
 		i18n.T(l, "4) أوامر العمل الموجودة مسبقاً (بنفس الرقم) تُتجاهل ولا تُعدَّل."),
 		i18n.T(l, "5) الموقع واحد من: منى، عرفات، مزدلفة، حمى المشاعر. المنظومات ومجموعات الأصول والمقاولون غير المسجلين يُضافون تلقائياً — راجعهم بعد الاستيراد من الإعدادات."),
 		i18n.T(l, "6) الأولوية: عادي أو عالي أو طارئ. إن تُركت فارغة تُعتبر «عادي»."),
+		i18n.T(l, "7) النوع واحد من: صيانة وقائية (PM)، صيانة تصحيحية (CM)، صيانة طارئة (EM)، صيانة تنبؤية (PdM). «رقم ماكسيمو» اختياري: رقم الأمر المقابل في IBM Maximo إن وجد."),
 	}
 	for i, l := range lines {
 		_ = f.SetCellValue(help, fmt.Sprintf("A%d", i+1), l)
@@ -134,4 +136,13 @@ func WorkOrderTemplate(l i18n.Lang, sites, systems, assetGroups, contractors []s
 	_ = f.SetCellStyle(help, "A1", "A1", st.title)
 	f.SetActiveSheet(0)
 	return f, nil
+}
+
+// typeLabels lists the maintenance kinds for the template's drop-down.
+func typeLabels() []string {
+	out := make([]string, 0, len(domain.WOTypeOrder))
+	for _, k := range domain.WOTypeOrder {
+		out = append(out, domain.WOTypeLabels[k])
+	}
+	return out
 }
