@@ -34,6 +34,7 @@ var (
 	NounDrill      = Noun{"فرضية", "فرضيتان", "فرضيات", "فرضية", "drill", "drills"}
 	NounRecord     = Noun{"محضر", "محضران", "محاضر", "محضراً", "record", "records"}
 	NounScenario   = Noun{"سيناريو", "سيناريوهان", "سيناريوهات", "سيناريو", "scenario", "scenarios"}
+	NounPlan       = Noun{"خطة", "خطتان", "خطط", "خطة", "plan", "plans"}
 	// NounDrillPlanned reads «3 فرضيات مخطط لها».
 	NounDrillPlanned = Noun{"فرضية مخطط لها", "فرضيتان مخطط لهما", "فرضيات مخطط لها", "فرضية مخطط لها", "planned drill", "planned drills"}
 )

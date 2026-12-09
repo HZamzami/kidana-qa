@@ -2,7 +2,6 @@ package domain
 
 import (
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -185,53 +184,8 @@ func TopDrillFailures(rs []CriterionResult, n int) []DrillFailure {
 	return out
 }
 
-// CriterionLine is one criterion typed in the scenario editor.
+// CriterionLine is one criterion read from a sheet: its name and expected result.
 type CriterionLine struct{ Label, Expected string }
 
 // MaxDrillCriteria caps a scenario's criteria.
 const MaxDrillCriteria = 40
-
-// ParseCriteriaLines reads the scenario editor's criteria box: one criterion
-// per line, "المعيار | النتيجة المتوقعة" (the expected result is optional).
-// Returns an Arabic message when the list is unusable.
-func ParseCriteriaLines(text string) ([]CriterionLine, string) {
-	var out []CriterionLine
-	seen := map[string]bool{}
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
-		label, expected, _ := strings.Cut(line, "|")
-		label = strings.Join(strings.Fields(label), " ")
-		expected = strings.Join(strings.Fields(expected), " ")
-		if label == "" {
-			continue
-		}
-		if len([]rune(label)) > 120 || len([]rune(expected)) > 400 {
-			return nil, "المعيار حتى 120 حرفاً والنتيجة المتوقعة حتى 400 حرف"
-		}
-		if seen[label] {
-			return nil, "يوجد معيار مكرر في القائمة"
-		}
-		seen[label] = true
-		out = append(out, CriterionLine{label, expected})
-	}
-	switch {
-	case len(out) == 0:
-		return nil, "أضف معياراً واحداً على الأقل"
-	case len(out) > MaxDrillCriteria:
-		return nil, "الحد الأقصى 40 معياراً"
-	}
-	return out, ""
-}
-
-// CriteriaText is the editor box's text for existing criteria.
-func CriteriaText(cs []CriterionLine) string {
-	var b strings.Builder
-	for _, c := range cs {
-		b.WriteString(c.Label)
-		if c.Expected != "" {
-			b.WriteString(" | ")
-			b.WriteString(c.Expected)
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
-}

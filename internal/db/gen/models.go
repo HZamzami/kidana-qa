@@ -1135,6 +1135,7 @@ type Drill struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	ContractorOther string
+	PlanID          *int64
 }
 
 type DrillCriterium struct {
@@ -1147,6 +1148,25 @@ type DrillCriterium struct {
 	Guidance   string
 	Active     bool
 	UpdatedAt  time.Time
+}
+
+type DrillPlan struct {
+	ID              int64
+	PlanNo          int32
+	DrillType       string
+	OwnerSector     string
+	OwnerDepartment string
+	SystemID        *int64
+	SiteID          *int64
+	Location        string
+	ScenarioID      int64
+	ContractorID    *int64
+	ContractorOther string
+	Consultant      string
+	TargetRuns      int32
+	Active          bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 type DrillResult struct {

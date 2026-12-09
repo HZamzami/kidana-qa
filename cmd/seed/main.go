@@ -96,7 +96,8 @@ func run(log *slog.Logger, n int, reset bool) error {
 			// Targeted deletes, not TRUNCATE ... CASCADE: users reference
 			// contractors, and a cascade would also empty users and checklists.
 			for _, q := range []string{
-				`DELETE FROM drills`,      // فرضيات (their results and photos go with them)
+				`DELETE FROM drills`, // فرضيات (their results and photos go with them)
+				`DELETE FROM drill_plans`,
 				`DELETE FROM incidents`,   // also those without a work order
 				`DELETE FROM work_orders`, // inspections, findings, photos and assignments go with them
 				`DELETE FROM audit_log`,

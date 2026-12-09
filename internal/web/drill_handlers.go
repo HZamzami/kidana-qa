@@ -344,6 +344,25 @@ func (s *Server) drillsDashboard(w http.ResponseWriter, r *http.Request) {
 		crs = append(crs, cr)
 	}
 	d.Failures = domain.TopDrillFailures(crs, 8)
+	// Plans furthest behind their target (all time, active plans).
+	plans, err := s.q.ListDrillPlans(ctx, gen.ListDrillPlansParams{ActiveOnly: true})
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	for _, p := range plans {
+		if p.Done < p.TargetRuns {
+			d.Behind = append(d.Behind, p)
+			d.BehindRuns += int(p.TargetRuns - p.Done)
+		}
+	}
+	slices.SortStableFunc(d.Behind, func(a, b gen.ListDrillPlansRow) int {
+		return int((b.TargetRuns - b.Done) - (a.TargetRuns - a.Done))
+	})
+	d.BehindCount = len(d.Behind)
+	if len(d.Behind) > 6 {
+		d.Behind = d.Behind[:6]
+	}
 	if d.Sites, d.Contractors, d.Scenarios, d.Systems, err = s.drillFilterOptions(ctx); err != nil {
 		s.serverError(w, r, err)
 		return
@@ -462,9 +481,14 @@ func (s *Server) drillNewData(ctx context.Context, v views.DrillNewValues, errs 
 
 func (s *Server) drillNew(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	d, err := s.drillNewData(r.Context(), views.DrillNewValues{
-		Scenario: q.Get("scenario"), Site: q.Get("site"), Contractor: q.Get("contractor"),
-	}, nil)
+	v := views.DrillNewValues{Scenario: q.Get("scenario"), Site: q.Get("site"), Contractor: q.Get("contractor")}
+	// Started from a خطة: its fields are filled in and the run counts for it.
+	if id, err := strconv.ParseInt(q.Get("plan"), 10, 64); err == nil {
+		if p, err := s.q.GetDrillPlan(r.Context(), id); err == nil {
+			v = planDrillValues(p)
+		}
+	}
+	d, err := s.drillNewData(r.Context(), v, nil)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -478,7 +502,16 @@ func (s *Server) drillCreate(w http.ResponseWriter, r *http.Request) {
 	v := views.DrillNewValues{
 		Scenario: f.Str("scenario_id"), Site: f.Str("site_id"), Location: f.Str("location"), System: f.Str("system_id"),
 		Contractor: f.Str("contractor_id"), Consultant: f.Str("consultant"), Evaluator: f.Str("evaluator_id"),
-		PlannedOn: f.Str("planned_on"),
+		PlannedOn: f.Str("planned_on"), Plan: f.Str("plan_id"),
+	}
+	planID := f.OptID("plan_id")
+	if planID != nil {
+		p, err := s.q.GetDrillPlan(ctx, *planID)
+		if err != nil {
+			planID, v.Plan = nil, ""
+		} else {
+			v.PlanLabel = planLabel(p)
+		}
 	}
 	contractorID, contractorOther := readDrillContractor(f)
 	v.ContractorOther = contractorOther
@@ -522,7 +555,7 @@ func (s *Server) drillCreate(w http.ResponseWriter, r *http.Request) {
 		id, err = q.CreateDrill(ctx, gen.CreateDrillParams{
 			ScenarioID: scenarioID, SiteID: siteID, Location: v.Location, SystemID: f.OptID("system_id"),
 			ContractorID: contractorID, ContractorOther: contractorOther, Consultant: v.Consultant, Status: status,
-			EvaluatorID: evaluator, PlannedBy: plannedBy, PlannedOn: plannedOn, CreatedBy: currentUserID(ctx),
+			EvaluatorID: evaluator, PlannedBy: plannedBy, PlannedOn: plannedOn, CreatedBy: currentUserID(ctx), PlanID: planID,
 		})
 		if err != nil {
 			return err
@@ -567,7 +600,7 @@ func (s *Server) drillRepeat(w http.ResponseWriter, r *http.Request) {
 		id, err = q.CreateDrill(ctx, gen.CreateDrillParams{
 			ScenarioID: d.ScenarioID, SiteID: d.SiteID, Location: d.Location, SystemID: d.SystemID,
 			ContractorID: d.ContractorID, ContractorOther: d.ContractorOther, Consultant: d.Consultant, Status: gen.DrillStatusDraft,
-			EvaluatorID: currentUserID(ctx), CreatedBy: currentUserID(ctx),
+			EvaluatorID: currentUserID(ctx), CreatedBy: currentUserID(ctx), PlanID: d.PlanID,
 		})
 		if err != nil {
 			return err
@@ -774,7 +807,7 @@ func (s *Server) drillNoShow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if d.ReportedAt == nil {
-		s.flash(ctx, appctx.T(ctx, "سجّل وقت إبلاغ المقاول أولاً"), "warn")
+		s.flash(ctx, appctx.T(ctx, "سجّل وقت رفع البلاغ أولاً"), "warn")
 		http.Redirect(w, r, "/drills/"+idStr(d.ID), http.StatusSeeOther)
 		return
 	}
@@ -1038,7 +1071,16 @@ func (s *Server) drillScenarios(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	s.render(w, r, http.StatusOK, views.DrillScenarios(rows))
+	prog, err := s.q.ScenarioPlanProgress(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	byScenario := map[int64]domain.PlanProgress{}
+	for _, p := range prog {
+		byScenario[p.ScenarioID] = domain.PlanProgress{Done: int(p.Done), Target: int(p.Target)}
+	}
+	s.render(w, r, http.StatusOK, views.DrillScenarios(rows, byScenario))
 }
 
 func (s *Server) scenarioForm(w http.ResponseWriter, r *http.Request, status int, d views.ScenarioFormData) {

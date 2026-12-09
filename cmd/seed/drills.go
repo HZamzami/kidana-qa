@@ -132,7 +132,67 @@ func (s *seeder) drills(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.tx.Exec(ctx, `UPDATE drills SET reported_at = now() - interval '12 minutes', started_at = now() - interval '15 minutes' WHERE id = $1`, id)
+	if _, err = s.tx.Exec(ctx, `UPDATE drills SET reported_at = now() - interval '12 minutes', started_at = now() - interval '15 minutes' WHERE id = $1`, id); err != nil {
+		return err
+	}
+	return s.drillPlans(ctx)
+}
+
+// drillPlans seeds خطط الفرضيات as the drill sheet would: one plan for each
+// scenario and site already drilled (those runs count towards it), with a
+// target of 2 to 4, plus a few not started yet.
+func (s *seeder) drillPlans(ctx context.Context) error {
+	rows, err := s.tx.Query(ctx, `SELECT d.scenario_id, d.site_id, min(d.contractor_id), sc.system_id, count(*) FILTER (WHERE d.status = 'submitted')
+		FROM drills d JOIN drill_scenarios sc ON sc.id = d.scenario_id
+		GROUP BY d.scenario_id, d.site_id, sc.system_id ORDER BY d.scenario_id, d.site_id`)
+	if err != nil {
+		return err
+	}
+	type pair struct {
+		scenario, site int64
+		contractor     *int64
+		system         *int64
+		done           int
+	}
+	var pairs []pair
+	for rows.Next() {
+		var p pair
+		if err := rows.Scan(&p.scenario, &p.site, &p.contractor, &p.system, &p.done); err != nil {
+			return err
+		}
+		pairs = append(pairs, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	scenarios, err := s.q.ListDrillScenarios(ctx)
+	if err != nil {
+		return err
+	}
+	for i := range 4 { // not started yet
+		sc := scenarios[(i*5)%len(scenarios)]
+		c := s.contractors[s.rng.IntN(len(s.contractors))].ID
+		pairs = append(pairs, pair{scenario: sc.ID, site: s.pick(s.sites).ID, contractor: &c, system: sc.SystemID})
+	}
+	seen := map[[2]int64]bool{}
+	no := 0
+	for _, p := range pairs {
+		if seen[[2]int64{p.scenario, p.site}] {
+			continue
+		}
+		seen[[2]int64{p.scenario, p.site}] = true
+		no++
+		target := max(2+s.rng.IntN(3), p.done-s.rng.IntN(2))
+		if _, err := s.q.CreateDrillPlan(ctx, gen.CreateDrillPlanParams{
+			PlanNo: int32(no), DrillType: "فرضية تشغيلية", OwnerSector: "العمليات", OwnerDepartment: "المرافق", //nolint:gosec // small
+			SystemID: p.system, SiteID: &p.site, Location: "قسم " + []string{"أ", "ب", "ج", "د"}[s.rng.IntN(4)], ScenarioID: p.scenario,
+			ContractorID: p.contractor, TargetRuns: int32(target), //nolint:gosec // ≤ 4 or done
+		}); err != nil {
+			return err
+		}
+	}
+	_, err = s.tx.Exec(ctx, `UPDATE drills d SET plan_id = p.id FROM drill_plans p WHERE p.scenario_id = d.scenario_id AND p.site_id = d.site_id`)
 	return err
 }
 

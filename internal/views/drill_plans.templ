@@ -1,0 +1,217 @@
+package views
+
+import (
+	"github.com/HZamzami/kidana-quality/internal/appctx"
+	"github.com/HZamzami/kidana-quality/internal/db/gen"
+	"github.com/HZamzami/kidana-quality/internal/domain"
+)
+
+type DrillPlanFilter struct {
+	Site, System, Scenario, Contractor, Q string
+	Behind                                bool
+}
+
+type DrillPlansData struct {
+	Rows                                      []gen.ListDrillPlansRow
+	F                                         DrillPlanFilter
+	Sites, Contractors, Scenarios, Systems    []Option
+	Total                                     domain.PlanProgress
+}
+
+type DrillPlanValues struct {
+	No, DrillType, Sector, Department, Site, Location, System, Scenario string
+	Contractor, ContractorOther, Consultant, Target                    string
+	Active                                                             bool
+}
+
+type DrillPlanFormData struct {
+	ID                                      int64
+	Done                                    int
+	V                                       DrillPlanValues
+	Sites, Systems, Contractors, Scenarios  []Option
+	Errors                                  map[string]string
+}
+
+func planProgress(p gen.ListDrillPlansRow) domain.PlanProgress {
+	return domain.PlanProgress{Done: int(p.Done), Target: int(p.TargetRuns)}
+}
+
+// PlanBar shows «منفّذ 1 من 3» with a bar; gold while behind, green when met.
+templ PlanBar(p domain.PlanProgress) {
+	if p.Target <= 0 {
+		<span class="text-ink-60 text-xs">{ tf(ctx, "منفّذ %d", p.Done) }</span>
+	} else {
+		<div class="min-w-28">
+			<div class="text-xs"><span class="num">{ tf(ctx, "منفّذ %d من %d", p.Done, p.Target) }</span></div>
+			<span class="mt-1 block h-1.5 rounded-full bg-ink-10 overflow-hidden" aria-hidden="true">
+				<span class={ "block h-full rounded-full", templ.KV("bg-green", !p.Behind()), templ.KV("bg-gold", p.Behind()) } style={ "width:" + itoa(int(p.Pct())) + "%" }></span>
+			</span>
+		</div>
+	}
+}
+
+templ DrillPlansPage(d DrillPlansData) {
+	@App(t(ctx, "خطط الفرضيات")) {
+		@drillNav("plans")
+		@PageHeader(t(ctx, "خطط الفرضيات"), t(ctx, "كل خطة: سيناريو في موقع مع مقاول، وعدد مستهدف من الفرضيات. ابدأ الفرضية من الخطة لتُحسب ضمنها.")) {
+			if appctx.IsAdmin(ctx) {
+				<a href="/drill-plans/import" class="btn btn-outline">{ t(ctx, "استيراد من Excel") }</a>
+				<a href="/drill-plans/new" class="btn btn-primary">{ t(ctx, "خطة جديدة") }</a>
+			}
+		}
+		<form class="card p-3 mb-4 grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 items-end gap-3" method="get" action="/drill-plans">
+			<div class="min-w-0 col-span-2 md:col-span-1">
+				<label class="label" for="flt_q">{ t(ctx, "بحث") }</label>
+				<input class="input h-9" type="search" id="flt_q" name="q" value={ d.F.Q } placeholder={ t(ctx, "رقم أو نوع العطل أو المكان") }/>
+			</div>
+			@FilterSelect("site", t(ctx, "الموقع"), d.F.Site, d.Sites)
+			@FilterSelect("system", t(ctx, "المنظومة"), d.F.System, d.Systems)
+			@FilterSelect("scenario", t(ctx, "السيناريو"), d.F.Scenario, d.Scenarios)
+			@FilterSelect("contractor", t(ctx, "المقاول"), d.F.Contractor, d.Contractors)
+			<label class="flex items-center gap-2 text-sm h-9">
+				<input type="checkbox" name="behind" value="1" checked?={ d.F.Behind } class="size-4"/>
+				{ t(ctx, "المتأخرة عن المستهدف فقط") }
+			</label>
+			<div class="flex gap-2">
+				<button class="btn btn-primary h-9">{ t(ctx, "تطبيق") }</button>
+				<a href="/drill-plans" class="btn btn-ghost h-9">{ t(ctx, "مسح") }</a>
+			</div>
+		</form>
+		<div class="card overflow-hidden">
+			<div class="flex flex-wrap items-center gap-3 border-b border-ink-10 p-3 text-sm">
+				<span>{ count(ctx, len(d.Rows), domain.NounPlan) }</span>
+				if d.Total.Target > 0 {
+					<span class="ms-auto">
+						@PlanBar(d.Total)
+					</span>
+				}
+			</div>
+			if len(d.Rows) == 0 {
+				@EmptyState(t(ctx, "لا توجد خطط"), tern(appctx.IsAdmin(ctx), t(ctx, "أضف خطة أو استورد ملف الفرضيات."), ""))
+			} else {
+				<div class="overflow-x-auto">
+					<table class="table">
+						<thead>
+							<tr>
+								<th class="w-14">#</th>
+								<th>{ t(ctx, "نوع العطل") }</th>
+								<th>{ t(ctx, "الموقع") }</th>
+								<th class="hidden md:table-cell">{ t(ctx, "المنظومة") }</th>
+								<th class="hidden md:table-cell">{ t(ctx, "المقاول") }</th>
+								<th>{ t(ctx, "التنفيذ") }</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody>
+							for _, p := range d.Rows {
+								<tr class={ templ.KV("opacity-60", !p.Active) }>
+									<td class="num">
+										if appctx.IsAdmin(ctx) {
+											<a class="underline decoration-sky underline-offset-4" href={ u("/drill-plans/%d", p.ID) }>{ itoa(int(p.PlanNo)) }</a>
+										} else {
+											{ itoa(int(p.PlanNo)) }
+										}
+									</td>
+									<td>
+										<div class="font-medium">{ p.ScenarioName }</div>
+										if p.DrillType != "" {
+											<div class="text-xs text-ink-60">{ p.DrillType }</div>
+										}
+									</td>
+									<td>{ drillWhere(ctx, p.SiteName, p.SiteNameEn, p.Location) }</td>
+									<td class="hidden md:table-cell">{ orDash(nm(ctx, p.SystemName, p.SystemNameEn)) }</td>
+									<td class="hidden md:table-cell">{ orDash(nm(ctx, p.ContractorName, p.ContractorNameEn)) }</td>
+									<td>
+										@PlanBar(planProgress(p))
+										if p.OpenRuns > 0 {
+											<div class="text-xs text-ink-60 mt-0.5">{ tf(ctx, "قيد التنفيذ: %d", p.OpenRuns) }</div>
+										}
+									</td>
+									<td class="text-end">
+										if p.Active && appctx.CanRunDrills(ctx) {
+											<a class={ "btn btn-sm", templ.KV("btn-primary", planProgress(p).Behind()), templ.KV("btn-outline", !planProgress(p).Behind()) } href={ u("/drills/new?plan=%d", p.ID) }>{ t(ctx, "ابدأ فرضية") }</a>
+										}
+									</td>
+								</tr>
+							}
+						</tbody>
+					</table>
+				</div>
+			}
+		</div>
+	}
+}
+
+templ DrillPlanForm(d DrillPlanFormData) {
+	@App(tern(d.ID == 0, t(ctx, "خطة جديدة"), tf(ctx, "خطة رقم %s", d.V.No))) {
+		<div class="mx-auto max-w-3xl">
+			@drillNav("plans")
+			@PageHeader(tern(d.ID == 0, t(ctx, "خطة جديدة"), tf(ctx, "خطة رقم %s", d.V.No)), tern(d.ID == 0, "", tf(ctx, "نُفّذ منها %d.", d.Done)))
+			@ErrorSummary(d.Errors)
+			<form method="post" action={ templ.URL(tern(d.ID == 0, "/drill-plans/new", path("/drill-plans/%d", d.ID))) } class="card p-4 sm:p-5 space-y-4" novalidate>
+				<div class="grid gap-4 sm:grid-cols-2">
+					@TextField("plan_no", t(ctx, "رقم الفرضية"), d.V.No, true, d.Errors, templ.Attributes{"inputmode": "numeric", "dir": "ltr"})
+					@TextField("drill_type", t(ctx, "نوع الفرضية"), d.V.DrillType, false, d.Errors, templ.Attributes{"maxlength": "120"})
+				</div>
+				@SelectField("scenario_id", t(ctx, "نوع العطل (السيناريو)"), d.V.Scenario, d.Scenarios, t(ctx, "اختر…"), true, d.Errors)
+				<div class="grid gap-4 sm:grid-cols-2">
+					@SelectField("site_id", t(ctx, "الموقع"), d.V.Site, d.Sites, "—", false, d.Errors)
+					@TextField("location", t(ctx, "المكان داخل الموقع"), d.V.Location, false, d.Errors, templ.Attributes{"maxlength": "120", "placeholder": t(ctx, "مثال: قسم أ")})
+					@SelectField("system_id", t(ctx, "القسم / المنظومة"), d.V.System, d.Systems, "—", false, d.Errors)
+					<div x-data="otherToggle" x-on:change="sync" class="space-y-3">
+						@SelectField("contractor_id", t(ctx, "المقاول المنفذ"), d.V.Contractor, withOutside(ctx, d.Contractors), "—", false, d.Errors)
+						@OtherInput("contractor_other", t(ctx, "اسم المقاول"), d.V.ContractorOther, d.V.Contractor == domain.OtherKey, d.Errors)
+					</div>
+					@TextField("consultant", t(ctx, "الاستشاري"), d.V.Consultant, false, d.Errors, templ.Attributes{"maxlength": "120"})
+					@TextField("target_runs", t(ctx, "عدد الفرضيات المستهدفة"), d.V.Target, true, d.Errors, templ.Attributes{"inputmode": "numeric", "dir": "ltr"})
+					@TextField("owner_sector", t(ctx, "القطاع المالك"), d.V.Sector, false, d.Errors, templ.Attributes{"maxlength": "120"})
+					@TextField("owner_department", t(ctx, "الإدارة المالكة"), d.V.Department, false, d.Errors, templ.Attributes{"maxlength": "120"})
+				</div>
+				if d.ID != 0 {
+					<label class="flex items-center gap-2 text-sm">
+						<input type="checkbox" name="active" value="on" checked?={ d.V.Active } class="size-4"/>
+						{ t(ctx, "مفعّلة (تظهر في القائمة ويمكن البدء منها)") }
+					</label>
+				}
+				<div class="flex flex-wrap gap-2 pt-1">
+					<button type="submit" class="btn btn-primary">{ t(ctx, "حفظ") }</button>
+					<a href="/drill-plans" class="btn btn-ghost">{ t(ctx, "إلغاء") }</a>
+				</div>
+			</form>
+			if d.ID != 0 && d.Done == 0 {
+				<div class="mt-3">
+					@ConfirmPost(u("/drill-plans/%d/delete", d.ID), t(ctx, "حذف الخطة"), t(ctx, "حذف هذه الخطة؟"), "btn btn-ghost text-fail")
+				</div>
+			}
+		</div>
+	}
+}
+
+templ DrillPlanImport(out *ImportOutcome) {
+	@App(t(ctx, "استيراد خطط الفرضيات")) {
+		<div class="mx-auto max-w-3xl">
+			@drillNav("plans")
+			@PageHeader(t(ctx, "استيراد خطط الفرضيات"), t(ctx, "ملف الفرضيات بأعمدته الستة عشر. يُحدَّث ما رقمه موجود ويُضاف الجديد، ويكمل النظام السيناريوهات ومعاييرها وإرشاداتها من الملف."))
+			<form method="post" action="/drill-plans/import" enctype="multipart/form-data" class="card p-4 sm:p-5 space-y-4">
+				<ul class="list-disc ps-5 text-sm text-ink-80 space-y-1">
+					<li>{ t(ctx, "يكفي عمودا «رقم الفرضية» و«نوع العطل»، والباقي اختياري. ترتيب الأعمدة لا يهم.") }</li>
+					<li>{ t(ctx, "الموقع يُكتب «منى - قسم أ»: الجزء قبل الشرطة هو الموقع والباقي المكان داخله.") }</li>
+					<li>{ t(ctx, "«النتيجة المتوقعة»: معيار في كل سطر «• الاسم: النتيجة». وفقرات «الاختبار الأول: …» في «طريقة اختبار الإجراءات» تصبح إرشاد «كيف أتحقق؟» للمعيار بالاسم نفسه.") }</li>
+					<li>{ t(ctx, "لا يُستبدل نص موجود في السيناريو أو المعيار؛ تُملأ الحقول الفارغة فقط.") }</li>
+				</ul>
+				<div>
+					<label class="label" for="f_file">{ t(ctx, "ملف Excel") }</label>
+					<input class="input" type="file" id="f_file" name="file" accept=".xlsx" required/>
+				</div>
+				<div class="flex flex-wrap gap-2">
+					<button class="btn btn-primary">{ t(ctx, "استيراد") }</button>
+					<a class="btn btn-outline" href="/drill-plans/template.xlsx">{ t(ctx, "تنزيل القالب") }</a>
+					<a class="btn btn-ghost" href="/drill-plans">{ t(ctx, "رجوع") }</a>
+				</div>
+			</form>
+			if out != nil {
+				@ImportResult(out)
+			}
+		</div>
+	}
+}

@@ -41,19 +41,3 @@ func TestTopDrillFailures(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
-
-func TestParseCriteriaLines(t *testing.T) {
-	got, msg := ParseCriteriaLines("تأمين الموقع | تم عزل المنطقة\n\n  فحص  القواطع  \r\n")
-	if msg != "" || len(got) != 2 || got[0].Expected != "تم عزل المنطقة" || got[1].Label != "فحص القواطع" || got[1].Expected != "" {
-		t.Fatalf("%v %q", got, msg)
-	}
-	if _, msg := ParseCriteriaLines("أ\nأ"); msg == "" {
-		t.Fatal("duplicate")
-	}
-	if _, msg := ParseCriteriaLines(" \n"); msg == "" {
-		t.Fatal("empty")
-	}
-	if CriteriaText(got) != "تأمين الموقع | تم عزل المنطقة\nفحص القواطع\n" {
-		t.Fatal("round trip")
-	}
-}

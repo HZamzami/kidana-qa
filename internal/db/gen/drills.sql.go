@@ -116,7 +116,7 @@ func (q *Queries) CopyDrillCriteria(ctx context.Context, arg CopyDrillCriteriaPa
 const createDrill = `-- name: CreateDrill :one
 
 INSERT INTO drills (ref, scenario_id, site_id, location, system_id, contractor_id, consultant, status, repeat_no,
-                    evaluator_id, planned_by, planned_on, created_by, contractor_other)
+                    evaluator_id, planned_by, planned_on, created_by, contractor_other, plan_id)
 VALUES (
     (SELECT 'FRD-' || to_char(now() AT TIME ZONE 'Asia/Riyadh', 'YYYY') || '-' ||
             lpad((count(*) + 1)::text, 4, '0')
@@ -124,7 +124,8 @@ VALUES (
     $1, $2, $3, $4, $5,
     $6, $7,
     (SELECT count(*) + 1 FROM drills WHERE scenario_id = $1 AND site_id = $2),
-    $8, $9, $10, $11, $12
+    $8, $9, $10, $11, $12,
+    $13
 )
 RETURNING id
 `
@@ -142,6 +143,7 @@ type CreateDrillParams struct {
 	PlannedOn       *time.Time
 	CreatedBy       *int64
 	ContractorOther string
+	PlanID          *int64
 }
 
 // ---------------------------------------------------------------- runs
@@ -161,6 +163,7 @@ func (q *Queries) CreateDrill(ctx context.Context, arg CreateDrillParams) (int64
 		arg.PlannedOn,
 		arg.CreatedBy,
 		arg.ContractorOther,
+		arg.PlanID,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -233,7 +236,7 @@ func (q *Queries) FailAllDrillResults(ctx context.Context, drillID int64) error 
 }
 
 const getDrill = `-- name: GetDrill :one
-SELECT d.id, d.ref, d.scenario_id, d.site_id, d.location, d.system_id, d.contractor_id, d.consultant, d.status, d.repeat_no, d.evaluator_id, d.planned_by, d.planned_on, d.ticket_no, d.asset_code, d.parties, d.services, d.reported_at, d.arrived_at, d.restored_at, d.no_show, d.note, d.score, d.passed, d.lat, d.lng, d.accuracy, d.started_at, d.submitted_at, d.created_by, d.created_at, d.updated_at, d.contractor_other, sc.name AS scenario_name, sc.target_system, sc.description AS scenario_description, sc.method, sc.mitigation,
+SELECT d.id, d.ref, d.scenario_id, d.site_id, d.location, d.system_id, d.contractor_id, d.consultant, d.status, d.repeat_no, d.evaluator_id, d.planned_by, d.planned_on, d.ticket_no, d.asset_code, d.parties, d.services, d.reported_at, d.arrived_at, d.restored_at, d.no_show, d.note, d.score, d.passed, d.lat, d.lng, d.accuracy, d.started_at, d.submitted_at, d.created_by, d.created_at, d.updated_at, d.contractor_other, d.plan_id, sc.name AS scenario_name, sc.target_system, sc.description AS scenario_description, sc.method, sc.mitigation,
        sc.target_response_min, sc.pass_mark, sc.measure_method,
        s.name AS site_name, s.name_en AS site_name_en,
        COALESCE(sy.name, '')::text AS system_name, COALESCE(sy.name_en, '')::text AS system_name_en,
@@ -284,6 +287,7 @@ type GetDrillRow struct {
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	ContractorOther     string
+	PlanID              *int64
 	ScenarioName        string
 	TargetSystem        string
 	ScenarioDescription string
@@ -339,6 +343,7 @@ func (q *Queries) GetDrill(ctx context.Context, id int64) (GetDrillRow, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ContractorOther,
+		&i.PlanID,
 		&i.ScenarioName,
 		&i.TargetSystem,
 		&i.ScenarioDescription,

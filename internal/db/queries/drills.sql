@@ -63,7 +63,7 @@ UPDATE drills SET score = sqlc.narg(score), passed = sqlc.narg(passed) WHERE id 
 -- nth run of this scenario at this site.
 -- name: CreateDrill :one
 INSERT INTO drills (ref, scenario_id, site_id, location, system_id, contractor_id, consultant, status, repeat_no,
-                    evaluator_id, planned_by, planned_on, created_by, contractor_other)
+                    evaluator_id, planned_by, planned_on, created_by, contractor_other, plan_id)
 VALUES (
     (SELECT 'FRD-' || to_char(now() AT TIME ZONE 'Asia/Riyadh', 'YYYY') || '-' ||
             lpad((count(*) + 1)::text, 4, '0')
@@ -71,7 +71,8 @@ VALUES (
     sqlc.arg(scenario_id), sqlc.arg(site_id), sqlc.arg(location), sqlc.narg(system_id), sqlc.narg(contractor_id),
     sqlc.arg(consultant), sqlc.arg(status),
     (SELECT count(*) + 1 FROM drills WHERE scenario_id = sqlc.arg(scenario_id) AND site_id = sqlc.arg(site_id)),
-    sqlc.narg(evaluator_id), sqlc.narg(planned_by), sqlc.narg(planned_on), sqlc.narg(created_by), sqlc.arg(contractor_other)
+    sqlc.narg(evaluator_id), sqlc.narg(planned_by), sqlc.narg(planned_on), sqlc.narg(created_by), sqlc.arg(contractor_other),
+    sqlc.narg(plan_id)
 )
 RETURNING id;
 

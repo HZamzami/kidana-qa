@@ -80,32 +80,7 @@ templ DataPage(out *ImportOutcome) {
 			}
 		</div>
 		if out != nil {
-			<section class="card p-5 mt-4" role="status">
-				if out.Error != "" {
-					<h2 class="font-semibold text-fail">{ t(ctx, "تعذّر الاستيراد") }</h2>
-					<p class="mt-1 text-sm">{ out.Error }</p>
-				} else {
-					<h2 class="font-semibold">{ t(ctx, "نتيجة الاستيراد — ") + out.KindLabel }</h2>
-					<p class="text-sm text-ink-80 mt-1">{ out.FileName }</p>
-					<div class="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
-						<div class="rounded-lg bg-green-10 p-3"><div class="num text-2xl font-semibold text-green">{ itoa(out.Created) }</div><div class="text-xs">{ t(ctx, "أُضيف") }</div></div>
-						<div class="rounded-lg bg-ink-5 p-3"><div class="num text-2xl font-semibold">{ itoa(out.Skipped) }</div><div class="text-xs">{ t(ctx, "تُجوهل") }</div></div>
-					</div>
-					for _, x := range out.Extra {
-						<p class="text-sm mt-2">{ x }</p>
-					}
-				}
-				if len(out.Warnings) > 0 {
-					<details class="mt-4" open?={ out.Created == 0 }>
-						<summary class="cursor-pointer text-sm font-medium">{ fmt.Sprintf(t(ctx, "ملاحظات على الملف (%d)"), len(out.Warnings)) }</summary>
-						<ul class="mt-2 max-h-72 overflow-auto text-xs text-ink-80 space-y-1 list-disc ps-5">
-							for _, w := range out.Warnings {
-								<li>{ w }</li>
-							}
-						</ul>
-					</details>
-				}
-			</section>
+			@ImportResult(out)
 		}
 	}
 }
@@ -349,4 +324,34 @@ templ criteriaRows(items []domain.CriterionStat) {
 func monthQuery(first time.Time) string {
 	last := first.AddDate(0, 1, -1)
 	return "from=" + first.Format(time.DateOnly) + "&to=" + last.Format(time.DateOnly)
+}
+
+// ImportResult is the outcome of an Excel import.
+templ ImportResult(out *ImportOutcome) {
+	<section class="card p-5 mt-4" role="status">
+		if out.Error != "" {
+			<h2 class="font-semibold text-fail">{ t(ctx, "تعذّر الاستيراد") }</h2>
+			<p class="mt-1 text-sm">{ out.Error }</p>
+		} else {
+			<h2 class="font-semibold">{ t(ctx, "نتيجة الاستيراد — ") + out.KindLabel }</h2>
+			<p class="text-sm text-ink-80 mt-1">{ out.FileName }</p>
+			<div class="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-3">
+				<div class="rounded-lg bg-green-10 p-3"><div class="num text-2xl font-semibold text-green">{ itoa(out.Created) }</div><div class="text-xs">{ t(ctx, "أُضيف") }</div></div>
+				<div class="rounded-lg bg-ink-5 p-3"><div class="num text-2xl font-semibold">{ itoa(out.Skipped) }</div><div class="text-xs">{ t(ctx, "تُجوهل") }</div></div>
+			</div>
+			for _, x := range out.Extra {
+				<p class="text-sm mt-2">{ x }</p>
+			}
+		}
+		if len(out.Warnings) > 0 {
+			<details class="mt-4" open?={ out.Created == 0 }>
+				<summary class="cursor-pointer text-sm font-medium">{ fmt.Sprintf(t(ctx, "ملاحظات على الملف (%d)"), len(out.Warnings)) }</summary>
+				<ul class="mt-2 max-h-72 overflow-auto text-xs text-ink-80 space-y-1 list-disc ps-5">
+					for _, w := range out.Warnings {
+						<li>{ w }</li>
+					}
+				</ul>
+			</details>
+		}
+	</section>
 }

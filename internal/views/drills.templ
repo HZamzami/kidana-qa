@@ -21,6 +21,7 @@ type DrillMineData struct {
 
 type DrillNewValues struct {
 	Scenario, Site, Location, System, Contractor, ContractorOther, Consultant, Evaluator, PlannedOn string
+	Plan, PlanLabel                                                                                 string // a run started from a خطة
 }
 
 type DrillNewData struct {
@@ -87,6 +88,8 @@ type DrillsDashData struct {
 	Query                         url.Values
 	Sites, Contractors, Scenarios []Option
 	Systems                       []Option
+	Behind                        []gen.ListDrillPlansRow // plans furthest behind target
+	BehindCount, BehindRuns       int
 }
 
 type DrillsListData struct {
@@ -221,6 +224,7 @@ templ drillNav(active string) {
 		}
 		if !appctx.DrillsOnly(ctx) {
 			@drillTab("/drills/list", t(ctx, "كل الفرضيات"), active == "list")
+			@drillTab("/drill-plans", t(ctx, "الخطط والمستهدف"), active == "plans")
 		}
 		if appctx.IsAdmin(ctx) {
 			@drillTab("/drill-scenarios", t(ctx, "مكتبة السيناريوهات"), active == "scenarios")
@@ -296,6 +300,10 @@ templ DrillNew(d DrillNewData) {
 			@PageHeader(t(ctx, "فرضية جديدة"), t(ctx, "اختر السيناريو والموقع. الحقول غير المعروفة الآن تُكمل لاحقاً."))
 			@ErrorSummary(d.Errors)
 			<form method="post" action="/drills/new" class="card p-4 sm:p-5 space-y-4" novalidate>
+				if d.V.Plan != "" {
+					<input type="hidden" name="plan_id" value={ d.V.Plan }/>
+					<p class="rounded-lg bg-sky-15 px-3 py-2 text-sm">{ tf(ctx, "من الخطة: %s. تُحسب ضمن عددها المستهدف.", d.V.PlanLabel) }</p>
+				}
 				@SelectField("scenario_id", t(ctx, "السيناريو (نوع العطل)"), d.V.Scenario, d.Scenarios, t(ctx, "اختر…"), true, d.Errors)
 				<div class="grid gap-4 sm:grid-cols-2">
 					@SelectField("site_id", t(ctx, "الموقع"), d.V.Site, d.Sites, t(ctx, "اختر…"), true, d.Errors)
@@ -980,7 +988,7 @@ templ DrillsDashboard(d DrillsDashData) {
 		if d.Stats.Runs == 0 {
 			@EmptyState(t(ctx, "لا توجد فرضيات مكتملة ضمن هذا العرض"), t(ctx, "غيّر الفترة أو ابدأ فرضية جديدة."))
 		} else {
-			<div class="grid gap-4 lg:grid-cols-2">
+			<div class="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
 				@drillGroupCard(t(ctx, "حسب المقاول"), d.Stats.ByContractor)
 				@drillGroupCard(t(ctx, "حسب الموقع"), d.Stats.BySite)
 				@drillGroupCard(t(ctx, "حسب السيناريو"), d.Stats.ByScenario)
@@ -1008,6 +1016,24 @@ templ DrillsDashboard(d DrillsDashData) {
 						}
 					</ul>
 				</section>
+				if d.BehindCount > 0 {
+					<section class="card p-4">
+						<h2 class="font-semibold">{ t(ctx, "خطط متأخرة عن المستهدف") }</h2>
+						<p class="text-xs text-ink-60 mb-3">{ tf(ctx, "%s · بقي %s", count(ctx, d.BehindCount, domain.NounPlan), count(ctx, d.BehindRuns, domain.NounDrill)) }</p>
+						<ul class="space-y-3">
+							for _, p := range d.Behind {
+								<li class="flex items-center gap-3 text-sm">
+									<div class="min-w-0 flex-1">
+										<div class="truncate font-medium"><span class="num text-ink-60">#{ itoa(int(p.PlanNo)) }</span> { p.ScenarioName }</div>
+										<div class="truncate text-xs text-ink-60">{ drillWhere(ctx, p.SiteName, p.SiteNameEn, p.Location) }</div>
+									</div>
+									@PlanBar(planProgress(p))
+								</li>
+							}
+						</ul>
+						<a class="mt-3 inline-block text-sm underline decoration-sky underline-offset-4" href="/drill-plans?behind=1">{ t(ctx, "كل الخطط المتأخرة") }</a>
+					</section>
+				}
 			</div>
 		}
 	}
@@ -1146,7 +1172,7 @@ templ DrillsList(d DrillsListData) {
 }
 
 // ---------------------------------------------------------------- scenario library (admin)
-templ DrillScenarios(rows []gen.ListDrillScenariosRow) {
+templ DrillScenarios(rows []gen.ListDrillScenariosRow, plans map[int64]domain.PlanProgress) {
 	@App(t(ctx, "مكتبة السيناريوهات")) {
 		@drillNav("scenarios")
 		@PageHeader(t(ctx, "مكتبة السيناريوهات"), t(ctx, "نوع العطل ومعاييره ونتائجه المتوقعة. يُنفَّذ السيناريو في أي موقع وبأي عدد من المرات.")) {
@@ -1166,6 +1192,7 @@ templ DrillScenarios(rows []gen.ListDrillScenariosRow) {
 							<th>{ t(ctx, "النظام المستهدف") }</th>
 							<th>{ t(ctx, "المعايير") }</th>
 							<th>{ t(ctx, "نُفّذت") }</th>
+							<th>{ t(ctx, "حسب الخطط") }</th>
 							<th>{ t(ctx, "الحالة") }</th>
 						</tr>
 					</thead>
@@ -1176,6 +1203,15 @@ templ DrillScenarios(rows []gen.ListDrillScenariosRow) {
 								<td>{ orDash(r.TargetSystem) }</td>
 								<td class="num">{ itoa(int(r.Criteria)) }</td>
 								<td class="num">{ itoa(int(r.Runs)) }</td>
+								<td>
+									if p, ok := plans[r.ID]; ok {
+										<a href={ u("/drill-plans?scenario=%d", r.ID) }>
+											@PlanBar(p)
+										</a>
+									} else {
+										<span class="text-ink-60">—</span>
+									}
+								</td>
 								<td>
 									if r.Active {
 										<span class="pill bg-green-10 text-green">{ t(ctx, "مفعّل") }</span>
