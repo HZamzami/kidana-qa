@@ -6,6 +6,8 @@ import "github.com/HZamzami/kidana-quality/internal/domain"
 // and this box inside one element with x-data="otherToggle" and
 // x-on:change="sync": the box shows only while «أخرى» is picked. open is
 // whether «أخرى» is picked now, so the page renders right before scripts run.
+// The box is required only while it shows: a hidden required input makes the
+// whole form invalid, and htmx then silently drops every autosave of it.
 templ OtherInput(name, label, value string, open bool, errs map[string]string) {
 	<div
 		x-show="isOther"
@@ -13,7 +15,7 @@ templ OtherInput(name, label, value string, open bool, errs map[string]string) {
 			x-cloak
 		}
 	>
-		@TextField(name, label, value, true, errs, templ.Attributes{"maxlength": "120", "data-other-input": "1", "placeholder": t(ctx, "اكتب ما هو")})
+		@TextField(name, label, value, open, errs, templ.Attributes{"maxlength": "120", "data-other-input": "1", "placeholder": t(ctx, "اكتب ما هو"), "x-bind:required": "isOther"})
 	</div>
 }
 

@@ -87,3 +87,29 @@ func TestUtilityAvailability(t *testing.T) {
 		t.Fatalf("services: %q", d.Services)
 	}
 }
+
+// A hidden «أخرى» box must not be required: htmx validates a form before
+// each autosave, so one hidden required input silently stops them all.
+func TestHiddenOtherNotRequired(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	insp := e.login("inspector@test.local")
+	site := must(e.q.ListActiveSites(ctx))[0]
+	var plain gen.ListDrillScenariosRow
+	for _, sc := range must(e.q.ListDrillScenarios(ctx)) {
+		if !sc.NeedsPower && !sc.NeedsWater {
+			plain = sc
+		}
+	}
+	id := e.newDrill(insp, url.Values{"scenario_id": {idStr(plain.ID)}, "site_id": {idStr(site.ID)}})
+	_, body := e.get(insp, "/drills/"+idStr(id))
+	i := strings.Index(body, `name="contractor_other"`)
+	if i < 0 {
+		t.Fatal("details card has the outside contractor box")
+	}
+	start := strings.LastIndex(body[:i], "<input")
+	tag := body[start : i+strings.Index(body[i:], ">")]
+	if strings.Contains(tag, " required") {
+		t.Fatalf("hidden «أخرى» box is required: %s", tag)
+	}
+}
