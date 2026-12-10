@@ -49,7 +49,7 @@ Example: `building_no`.
 
 Go to Admin → قوائم الفحص → "إصدار جديد من هذه". Edit or add rows, tick حرج for criteria whose failure must fail the whole inspection, then save with "تفعيل" ticked. Old inspections keep their version.
 
-**Changing the seed** (only before the first deploy, or for a fresh install): edit `00002_seed.sql`. Weights per stage should sum to 100. Code prefixes are `D` for during and `A` for after; the Excel export orders columns by them (`excel.SortCriteria`). After changing the seed, reset with `just nuke && just up && just seed`. Keep `cmd/seed` in step with the checklists (its `findingText` keys are criterion codes).
+**Changing the seed** (only before the first deploy, or for a fresh install): edit `00002_seed.sql`. Weights per stage should sum to 100. Code prefixes are `D` for during and `A` for after; the Excel export orders columns by them (`excel.SortCriteria`). After changing the seed, reset with `just nuke && just up && just seed`. Keep `cmd/seed` in step with the checklists (its `findingText` keys are criterion **labels**, because the per-asset lists reuse the general labels under other codes; `listFor` picks each work order's list like the app). Tests that need the general lists use `e.plainGroup()`, an asset group with no list of its own.
 
 ## 4. Add a new business rule
 

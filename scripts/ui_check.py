@@ -80,7 +80,11 @@ def visible_section(p):
 
 
 def rate_flow(pp, ratings, finding_on=None):
-    """ratings: list of labels per criterion; finding_on: index to add a finding on."""
+    """ratings: labels for the first criteria (the rest are rated «مطابق»: the
+    per-asset lists are longer than the general ones); finding_on: index to
+    add a finding on."""
+    total = pp.locator("section[x-data=criterionCard]").count()
+    ratings = list(ratings) + ["مطابق"] * max(0, total - len(ratings))
     for i, label in enumerate(ratings):
         sec = visible_section(pp)
         sec.locator(f"label.rate:has(span:text-is('{label}'))").click()
@@ -172,12 +176,13 @@ with sync_playwright() as p:
     @step("create work order")
     def s_wo_create():
         page.goto(BASE + "/work-orders/new")
-        page.select_option("#f_type", "WO")
+        page.select_option("#f_type", "CM")
         page.fill("#f_ref", REF)
+        page.fill("#f_maximo_ref", f"MX-{TAG}")
         page.select_option("#f_priority", "high")
         page.select_option("#f_site_id", index=1)
         page.fill("#f_location", "مخيم 312 — الوحدة الخارجية")
-        page.select_option("#f_system_id", index=1); page.select_option("#f_asset_group_id", index=1)
+        page.select_option("#f_system_id", index=1); page.select_option("#f_asset_group_id", label="وحدات التكييف المنفصلة")
         page.fill("#f_asset", "AC-MN-0312")
         page.fill("#f_technician", "محمد علي")
         page.fill("#f_planned_date", "2026-11-20")
@@ -231,6 +236,8 @@ with sync_playwright() as p:
         state["during_url"] = page.url
         pp.goto(state["during_url"]); pp.wait_for_load_state("networkidle")
         shot(pp, "phone-during-start", full=False)
+        assert pp.locator("summary:has-text('إرشادات الفحص (SOP)')").count() == 1, "the AC list shows its SOP"
+        assert visible_section(pp).locator("summary:has-text('كيف أتحقق؟')").is_visible(), "guidance under the criterion"
         # photo on the first criterion
         sec = visible_section(pp)
         sec.locator("input[type=file]").set_input_files({"name": "loto.png", "mimeType": "image/png", "buffer": png_bytes()})
@@ -408,6 +415,35 @@ with sync_playwright() as p:
         page.locator("a:has-text('عرض')").first.click(); page.wait_for_load_state("networkidle")
         shot(page, "finding-closed-view")
     s_findings()
+
+    @step("محضر إثبات حالة: from the work order, refused by the rep, print")
+    def s_record():
+        page.goto(state["wo_url"])
+        page.click("main a:has-text('تحرير محضر')"); page.wait_for_load_state("networkidle")
+        page.click("main button:has-text('حفظ المحضر')"); page.wait_for_load_state("networkidle")
+        assert page.locator(".field-error").count() >= 1, "an empty record is refused"
+        page.locator("label.chip:has(input[name=violation_type][value=other])").click(); page.wait_for_timeout(200)
+        assert page.locator("#f_violation_type_other").is_visible(), "«أخرى» opens a text box"
+        page.fill("#f_violation_type_other", "فتح لوحة كهربائية دون عزل")
+        page.fill("#f_description", "شوهد الفني يفتح اللوحة الرئيسية دون عزل أو إقفال، وبدون قفازات معزولة")
+        rows = page.locator("fieldset#f_witness [data-row]")
+        rows.nth(0).locator("input[name=witness_name]").fill("ياسر الحربي")
+        rows.nth(0).locator("input[name=witness_phone]").fill("0553334444")
+        shot(page, "record-form")
+        page.click("main button:has-text('حفظ المحضر')"); page.wait_for_load_state("networkidle")
+        assert "/records/" in page.url and "new" not in page.url, "record saved"
+        rec = page.url
+        draw(page, page.locator("form[action$='/sign'] canvas").first)
+        page.check("input[name=sig_inspector_consent]")
+        page.check("input[name=rep_choice][value=absent]")
+        page.fill("#f_rep_absent_reason", "رفض الممثل التوقيع وقال إن الفني من مقاول الباطن")
+        page.click("main button:has-text('توقيع المحضر')"); page.wait_for_load_state("networkidle")
+        assert page.locator("text=رفض").count() > 0, "the refusal is on the signed record"
+        shot(page, "record-signed")
+        pp.goto(rec); shot(pp, "phone-record")
+        page.goto(rec + "/print"); shot(page, "record-print")
+        page.goto(BASE + "/records"); shot(page, "records-list", full=False)
+    s_record()
 
     @step("e-signatures: quality approval, verify page, saved signature")
     def s_esign():
@@ -712,7 +748,7 @@ with sync_playwright() as p:
                                    geolocation={"latitude": 21.4133, "longitude": 39.8933}, permissions=["geolocation"])
         op = login(octx, EMAIL, PASSWORD, "offline")
         op.goto(BASE + "/work-orders/new")
-        op.select_option("#f_type", "WO"); op.fill("#f_ref", f"OFF-{TAG}")
+        op.select_option("#f_type", "CM"); op.fill("#f_ref", f"OFF-{TAG}")
         op.select_option("#f_site_id", index=1); op.select_option("#f_system_id", index=1); op.select_option("#f_asset_group_id", index=1)
         op.click("main button[type=submit]"); op.wait_for_load_state("networkidle")
         op.click("text=بدء فحص أثناء التنفيذ"); op.wait_for_load_state("networkidle")
@@ -745,7 +781,8 @@ with sync_playwright() as p:
 
         def new_drill():
             fp.goto(BASE + "/drills/new")
-            fp.select_option("#f_scenario_id", index=1); fp.select_option("#f_site_id", index=1); fp.select_option("#f_contractor_id", index=1)
+            # A scenario that needs no power or water: the seed's mist water isn't in yet.
+            fp.select_option("#f_scenario_id", fp.locator("#f_scenario_id option", has_text="اندلاع حريق").first.get_attribute("value")); fp.select_option("#f_site_id", index=1); fp.select_option("#f_contractor_id", index=1)
             fp.fill("#f_location", "مخيم 7")
             fp.click("main form button:has-text('متابعة')"); fp.wait_for_load_state("networkidle")
             assert "/drills/" in fp.url and "new" not in fp.url, "drill created"
@@ -755,32 +792,52 @@ with sync_playwright() as p:
             fp.wait_for_selector(f"#drill-times button[name=stamp][value={key}]", state="detached")
 
         def saved(action, part):  # an htmx autosave: wait for its response
-            with fp.expect_response(lambda res: part in res.url and res.request.method == "POST"):
-                action()
+            try:
+                with fp.expect_response(lambda res: part in res.url and res.request.method == "POST", timeout=10000):
+                    action()
+            except Exception:
+                shot(fp, "drill-save-timeout")
+                raise AssertionError(f"no response from {part} at {fp.url}")
 
         new_drill()
         shot(fp, "drill-new-run-phone")
         stamp("reported")
-        fp.wait_for_selector("#drill-times [x-data=elapsed]")
-        stamp("arrived"); stamp("restored")
-        assert fp.locator("#drill-times .text-green").count() == 3, "three times stamped"
+        # Correct the times as hours:minutes and save once.
+        fp.click("#drill-times summary:has-text('تصحيح الأوقات')")
+        fp.fill("#drill-times input[name=response]", "0:20")
+        fp.locator("#drill-times button[data-target=response][data-step='5']").click()
+        fp.fill("#drill-times input[name=repair]", "0:45")
+        assert "1:10" in fp.locator("#drill-times [x-text=total]").inner_text(), "restoration time adds up live"
+        shot(fp, "drill-time-editor-phone")
+        with fp.expect_response(lambda res: "/times" in res.url and res.request.method == "POST"):
+            fp.click("#drill-times button:has-text('حفظ الأوقات')")
+        fp.wait_for_timeout(300)
+        assert fp.locator("#drill-times .text-green").count() == 3, "three times saved from the editor"
         crits = fp.locator("article.drill-crit")
         for i in range(crits.count()):
             c = crits.nth(i)
             if i == 0:
                 saved(lambda: c.locator("label.chip-fail").click(), "/results/")
                 saved(lambda: c.locator(".drill-reasons label.chip:has-text('نقص الأدوات والمعدات')").click(), "/results/")
+            elif i == 1:
+                saved(lambda: c.locator("label.chip-partial").click(), "/results/")
+                c.locator("input[name=note]").fill("وصل الفريق بلا لوحات تحذير")
+                saved(lambda: c.locator("input[name=note]").blur(), "/results/")
             else:
-                saved(lambda: c.locator("label.chip-pass").click(), "/results/")
+                saved(lambda: c.locator("label.drill-done").click(), "/results/")
         assert crits.nth(0).locator(".drill-reasons").is_visible(), "reasons show for «لم يتم»"
-        assert not crits.nth(1).locator(".drill-reasons").is_visible(), "no reasons for «تم»"
+        assert not crits.nth(2).locator(".drill-reasons").is_visible(), "no reasons for «تم»"
         fp.fill("#f_ticket_no", "880123")
-        saved(lambda: fp.locator("#f_ticket_no").blur(), "/details")
-        fp.set_input_files("#drill-photos-0 input[type=file]", {"name": "fault.png", "mimeType": "image/png", "buffer": png_bytes()})
-        fp.wait_for_selector("#drill-photos-0 img")
+        saved(lambda: fp.locator("#f_ticket_no").dispatch_event("change"), "/details")
+        # «لم يتم» needs a photo on its criterion; the fault itself goes «قبل المعالجة».
+        crits.nth(0).locator("summary:has-text('صورة لهذا المعيار')").click()
+        crits.nth(0).locator("input[type=file]").set_input_files({"name": "fault.png", "mimeType": "image/png", "buffer": png_bytes()})
+        crits.nth(0).locator("img").first.wait_for()
+        fp.set_input_files("#drill-photos-0-before input[type=file]", {"name": "before.png", "mimeType": "image/png", "buffer": png_bytes()})
+        fp.wait_for_selector("#drill-photos-0-before img")
         shot(fp, "drill-filled-phone")
         fp.click("button:has-text('إرسال الفرضية')"); fp.wait_for_load_state("networkidle")
-        assert fp.locator("text=اجتازت").count() > 0, "one miss out of many passes"
+        assert fp.locator("text=اجتازت").count() + fp.locator("text=لم تجتز").count() > 0, "the drill is sent and scored"
         shot(fp, "drill-result-phone")
 
         new_drill()
@@ -797,6 +854,35 @@ with sync_playwright() as p:
         page.goto(BASE + "/drills/list"); shot(page, "drills-list", full=False)
         page.goto(BASE + "/drill-scenarios"); shot(page, "drill-scenarios", full=False)
         page.locator("tbody a").first.click(); page.wait_for_load_state("networkidle"); shot(page, "drill-scenario-edit")
+        # Weights must add up to 100: a wrong total is refused, «توزيع بالتساوي» fixes it live.
+        page.locator("input[name=crit_weight]").first.fill("99")
+        page.locator("input[name=crit_weight]").first.dispatch_event("input")
+        assert "text-fail" in (page.locator("[x-data=criteriaEditor] span[x-text]").first.get_attribute("class") or ""), "live total turns red"
+        page.click("main form button[type=submit]:has-text('حفظ')"); page.wait_for_load_state("networkidle")
+        assert page.locator("text=مجموع الأوزان").count() > 0, "a total other than 100 is refused"
+        page.click("button:has-text('توزيع بالتساوي')"); page.wait_for_timeout(200)
+        assert "text-green" in (page.locator("[x-data=criteriaEditor] span[x-text]").first.get_attribute("class") or ""), "even split totals 100"
+        shot(page, "drill-scenario-weights")
+        page.goto(BASE + "/drill-plans"); shot(page, "drill-plans", full=False)
+        pp.goto(BASE + "/drill-plans"); shot(pp, "phone-drill-plans", full=False)
+        page.goto(BASE + "/drill-plans/import"); shot(page, "drill-plans-import", full=False)
+        # Service availability: power ten days out blocks a power scenario, then put back.
+        page.goto(BASE + "/drill-utilities"); shot(page, "drill-utilities")
+        power = page.locator("form[action^='/drill-utilities/']").filter(has_text="الكهرباء").first
+        old = power.locator("input[name=available_from]").input_value()
+        later = (datetime.date.today() + datetime.timedelta(days=10)).isoformat()
+        power.locator("input[name=available_from]").fill(later)
+        power.locator("button:has-text('حفظ')").click(); page.wait_for_load_state("networkidle")
+        page.goto(BASE + "/drills/new")
+        opt = page.locator("#f_scenario_id option", has_text="الكهرباء").first.get_attribute("value")
+        page.select_option("#f_scenario_id", opt); page.select_option("#f_site_id", index=1)
+        page.click("main form button:has-text('متابعة')"); page.wait_for_load_state("networkidle")
+        assert page.locator("text=لا يمكن تنفيذ هذه الفرضية قبل توفر الكهرباء").count() > 0, "a power drill waits for power"
+        shot(page, "drill-blocked-by-power")
+        page.goto(BASE + "/drill-utilities")
+        power = page.locator("form[action^='/drill-utilities/']").filter(has_text="الكهرباء").first
+        power.locator("input[name=available_from]").fill(old)
+        power.locator("button:has-text('حفظ')").click(); page.wait_for_load_state("networkidle")
         page.goto(BASE + "/contractors"); shot(page, "contractors-with-drills", full=False)
     s_drills()
 

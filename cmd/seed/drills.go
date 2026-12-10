@@ -116,6 +116,14 @@ func (s *seeder) drills(ctx context.Context) error {
 		}
 	}
 
+	// A few runs on contractors from outside the system: they count in the
+	// drill indicators but never in a scorecard.
+	if _, err := s.tx.Exec(ctx, `UPDATE drills SET contractor_id = NULL,
+			contractor_other = (ARRAY['مؤسسة الرواد للصيانة', 'شركة مسار للخدمات الفنية'])[1 + (id % 2)]
+		WHERE id IN (SELECT id FROM drills WHERE status = 'submitted' ORDER BY id LIMIT 4 OFFSET 6)`); err != nil {
+		return err
+	}
+
 	// Planned for the evaluator in the coming days (they get a notification).
 	for i := range 3 {
 		sc := scenarios[s.rng.IntN(len(scenarios))]

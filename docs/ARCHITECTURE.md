@@ -34,23 +34,36 @@ web/
 ## Domain model
 
 ```
-work_orders (site, system = المنظومة, asset_group = مجموعة الأصل, asset_id → assets, contractor,
-             priority normal|high|emergency, reported_on, planned_date = due date)
+work_orders (type PM|CM|EM|PdM, maximo_ref, site, system = المنظومة, asset_group = مجموعة الأصل,
+             asset_id → assets, contractor, priority normal|high|emergency, reported_on, planned_date = due date)
             1──* inspections (stage during|after, attempt n, template version, lat/lng) 1──* inspection_items
             1──* findings (status open|in_progress|closed, root cause, owner, repeat_of)
             1──* inspection_assignments (stage, named assignee, reason manual|reinspection)
-            1──* incidents (kind near_miss|lta, stage, event/injury/body part codes, risk, days_lost,
-                            status open|closed, closing note) 1──* findings (corrective actions)
-inspections / findings / incidents 1──* attachments (photos: lat/lng, annotated_of)
-work_orders 1──* signatures (purpose inspector|contractor_rep|quality_approval, inspection_id, method,
-            payload envelope, content_hash, seal, verify_code, revoked_at/reason)
+incidents (kind near_miss|lta, has_injury, optional work_order, site, contractor or contractor_name,
+           event/injury/body part codes (+ «أخرى» text), risk, days_lost, status open|closed, closing note)
+            1──* incident_witnesses (name, phone) · 1──* incident_external_reports (issuer, no, date, file)
+            1──* findings (corrective actions)
+violation_records (محضر إثبات حالة, ref MHD-yyyy-nnnn, optional finding/work order, status draft|signed,
+           rep_refused + reason) 1──* violation_record_witnesses
+inspections / findings / incidents / drills / records 1──* attachments (photos: lat/lng, annotated_of; drill phase)
+work_orders 1──* signatures (purpose inspector|contractor_rep|quality_approval|record_inspector|record_rep,
+            inspection_id, method, reservations (تحفظات, sealed with the payload), payload envelope,
+            content_hash, seal, verify_code, revoked_at/reason)
 sites: the four fixed places (منى, عرفات, مزدلفة, حمى المشاعر), no pins; inspections: the inspector's GPS fix
-checklist_templates (family_id, version within family, active, optional asset group) 1──* template_criteria
+checklist_templates (family_id, version within family, active, optional asset group, sop/sop_en)
+            1──* template_criteria (weight, critical, guidance/guidance_en = «كيف أتحقق؟»)
             *──* systems via checklist_template_systems (scope; none = general)
-drill_scenarios (fault type, target system, description/method/mitigation) 1──* drill_criteria (pos, label, expected)
-drills (ref FRD-yyyy-nnnn, scenario, site, contractor, evaluator, status planned|draft|submitted, repeat_no,
-        reported_at/arrived_at/restored_at, no_show, score, passed) 1──* drill_results (copied label/expected,
-        result pass|fail|na|external, reason) · attachments.drill_id/drill_pos
+            A new inspection uses the most specific active list: asset group, then system, then general.
+            Migration 00036 gives each SOP asset group its own pair of lists.
+drill_scenarios (fault type, target system, description/method/mitigation, measure_method, pass_mark,
+        needs_power/needs_water/water_point) 1──* drill_criteria (pos, label, expected, guidance, weight, active)
+drill_plans (plan_no, drill type, owner, system, site + location, scenario, contractor, target_runs)
+drills (ref FRD-yyyy-nnnn, scenario, plan, site, contractor or contractor_other, evaluator,
+        status planned|draft|submitted, repeat_no, reported_at/arrived_at/restored_at, no_show, services,
+        score, passed) 1──* drill_results (criterion_id, copied label/expected, result pass|partial|fail|na,
+        reason, note) · attachments.drill_id/drill_pos/phase
+utility_availability (power|water, site or all, water point or all, provider, available_from):
+        the most specific row decides whether a drill that needs the service may start (domain.UtilityBlocks)
 users (role admin|inspector|drill_evaluator|viewer; active_until; old contractor accounts stay inactive for history, lang, totp, session_version)
 notifications · sla_targets · settings · audit_log
 ```

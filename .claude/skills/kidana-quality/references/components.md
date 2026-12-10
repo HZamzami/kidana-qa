@@ -51,6 +51,10 @@ To add a nav tab, edit the `nav` slice in `layout.templ`. Set `admin: true` to h
 | `chipGroup` / `chipChecks` | One-tap single / multiple choice from a domain `*Order` list. |
 | `nextStepCard(d)` | Work order «الخطوة التالية» banner from `domain.NextStep`. |
 | `IncidentKindPill`, `IncidentStatusPill`, `RiskPill`, `IncidentsCard`, `IncidentGate` | Safety reports. |
+| `OtherInput(name, label, value, open, errs)` (`shared.templ`) | The text box under a choice with «أخرى». **Every new «أخرى» uses it**: wrap the choice and the box in `x-data="otherToggle" x-on:change="sync"`, store `<field>_other` next to the field, validate with `domain.OtherText`/`OtherTextIn` (required when chosen, ≤120), show with `domain.WithOther` («أخرى: …»). |
+| `PeopleRows(prefix, label, addLabel, people, errs)` / `PeopleList` | A list that grows one row at a time (Alpine `repeater`, max 20): name + phone, read in order as `<prefix>_name` / `<prefix>_phone` and cleaned by `domain.CleanPeople` (phones through `NormPhone`, Saudi mobile or landline). Witnesses of incidents and محاضر. |
+| `qrScan` (Alpine, `drills.templ` tag field) | Camera scan of a QR/barcode: native `BarcodeDetector`, else vendored jsQR; the text goes through `domain.ExtractTagNumber`; the user can edit it before saving. |
+| `UtilityBanner(blocks, warnings)` | Why a فرضية must wait for power/water (fail tint) or that the date isn't set (sky). |
 | `HelpPage`, `OnboardingBanner` | `/help` guide and the one-time «جديد هنا؟» banner (`users.onboarded_at`). |
 
 ## Pills (`components.templ`)

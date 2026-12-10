@@ -17,7 +17,16 @@ after-work inspection passes and it has no open findings.
 
 Each work order records a **المنظومة** (e.g. منشأة الجمرات، أبراج كدانة) and a
 **مجموعة الأصل** (e.g. المبردات، المضخات). Both are admin-managed lists, as are
-sites and contractors. Priority is عادي، عالي or طارئ.
+sites and contractors. Priority is عادي، عالي or طارئ. The type is PM
+(وقائية), CM (تصحيحية), EM (طارئة) or PdM (تنبؤية), with the Maximo number
+when there is one.
+
+The checks above are the general lists. Each asset group from the Mina SOPs
+(SOP-MIN-ELEC/MECH/HVAC/FIRE/CIVL) has its own during-work and after-work
+list built from its SOP: the SOP's maintenance steps during the work, and a
+test against its section 14 acceptance values afterwards. Every item carries
+«كيف أتحقق؟» guidance. Groups with no SOP follow NFPA, ASHRAE, IEC and WHO
+practice.
 
 The UI is **Arabic by default with a full English version** (toggle in the
 header; pages switch to left-to-right). Lists and checklist items have
@@ -35,26 +44,39 @@ optional English names.
   repeat detection. The contractor fixes them through Maximo; the inspector
   checks the fix, attaches the photo and closes the finding.
 * **Safety reports** (optional, no-blame): **near miss** (حادث وشيك (Near Miss)) and
-  **lost-time accident** (حادث مهدر للوقت (LTA)). Inspectors report them from the
-  review step of either inspection, or from the work order page. The form is
+  **lost-time accident** (حادث مهدر للوقت (LTA): work time lost, with or
+  without an injury). Inspectors report them from `/incidents`, the review
+  step of either inspection, or the work order page; a work order is not
+  required. Witnesses with phone numbers and external reports (police, civil
+  defence…) with their files can be added. The form is
   mostly taps and follows ISO 45001 §10.2, OSHA 1904 days-away counting and
   ESAW coding. Near misses get a 3×3 risk rating. Corrective actions become
   findings, and a report closes with a short note (days lost for an LTA);
   root-cause investigation stays with HSE. Reports never
   change scores. Counts and days since the
   last LTA appear on the dashboard, scorecard, print and Excel.
+* **محضر إثبات حالة**: a signed A4 record of a serious violation, from a
+  finding or a work order, with photos, witnesses, both signatures (the
+  contractor's representative can add reservations or be recorded as
+  refusing) and a verification QR. The representative can also add
+  reservations when signing an inspection.
 * **الفرضيات** (contractor response drills, its own section at `/drills`):
   unannounced tests of contractor readiness. Staff stage a fault (a broken pipe,
-  a power cut), tell the contractor, and record the response by tapping
-  «أُبلغ المقاول الآن», «وصل الفريق الآن» and «عادت الخدمة الآن». Then they mark
-  each criterion of the scenario «تم», «لم يتم» with a standard reason, «لا ينطبق»
-  or «خارج عن إرادة المقاول». One tap records a no-show. Score = met ÷ (met +
-  not met); 70% passes. A supervisor can plan a فرضية for an evaluator, or an
-  evaluator starts one on the spot. The scenario library (26 fault types from
-  the old system) is edited by admins; a past فرضية keeps its own copy of the
-  criteria. A dashboard, list, Excel export (one row per فرضية plus one per
-  criterion) and A4 print. Practice followed: ISO 22301 §8.5 exercises and
-  HSEEP evaluation guides, with response and repair times as in EN 15341.
+  a power cut), raise the report, and record the response by tapping
+  «رفع البلاغ الآن», «وصل الفريق الآن» and «عادت الخدمة الآن» (or correct the
+  times as hours:minutes). Each criterion shows «كيف أتحقق؟» guidance (from the
+  SOPs, else global practice) and is marked «تم», «تم جزئياً» (half its
+  weight, with a note), «لم يتم» (a standard reason and a photo) or «لا ينطبق».
+  One tap records a no-show. Criteria are weighted and each scenario has its
+  own pass mark (70% by default); changing them recalculates past drills.
+  **Plans** carry a target number of runs («منفّذ 1 من 3») and import from the
+  old 16-column drill sheet. **Service availability** (when power and water
+  reach each site, and from whom) blocks starting or sending a drill that
+  needs a service before it arrives. Contractors outside the system can be
+  named, the metal tag can be scanned with the camera, and photos are filed
+  before or after the repair. A dashboard (by system too), list, Excel export
+  and A4 print. Practice followed: ISO 22301 §8.5 exercises and HSEEP
+  evaluation guides, with response and repair times as in EN 15341.
 * **Made for everyone**: a «الخطوة التالية» banner on each work order, quick
   views above lists, folded filters and card lists on phones, large tap
   targets, confirmations before destructive taps, plain wording, and a

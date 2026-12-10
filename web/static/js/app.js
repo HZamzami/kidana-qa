@@ -934,7 +934,9 @@ document.addEventListener("submit", (e) => {
 // 1. A form can't be sent twice by tapping again on a slow connection.
 document.addEventListener("submit", (e) => {
   const f = e.target;
-  if (e.defaultPrevented || f.method.toLowerCase() !== "post" || f.target === "_blank" || f.hasAttribute("hx-post")) return;
+  // Attributes, not f.method / f.target: an input named "method" or "target"
+  // would shadow those properties.
+  if (e.defaultPrevented || (f.getAttribute("method") || "get").toLowerCase() !== "post" || f.getAttribute("target") === "_blank" || f.hasAttribute("hx-post")) return;
   delete f.dataset.dirty;
   setTimeout(() => { // after the browser has read the clicked button's value
     f.querySelectorAll("button[type=submit], button:not([type])").forEach((b) => {
