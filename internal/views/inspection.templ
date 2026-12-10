@@ -162,6 +162,12 @@ templ inspectionFlow(d InspectionData) {
 				<button type="button" class="shrink-0 rounded-lg border px-2.5 py-1 text-xs bg-white border-ink-10" x-bind:class="{ 'border-gold ring-2 ring-gold-20': onReview }" x-on:click="goReview">{ t(ctx, "مراجعة") }</button>
 			</nav>
 		</div>
+		if sop := nm(ctx, d.I.TemplateSop, d.I.TemplateSopEn); sop != "" {
+			<details class="mt-3 card px-4 py-3 text-sm">
+				<summary class="cursor-pointer font-semibold">{ t(ctx, "إرشادات الفحص (SOP)") }</summary>
+				<p class="mt-2 whitespace-pre-line text-ink-80">{ sop }</p>
+			</details>
+		}
 		for i, it := range d.Items {
 			@criterionCard(d, i, it)
 		}
@@ -184,9 +190,17 @@ templ criterionCard(d InspectionData, i int, it gen.ListInspectionItemsRow) {
 			<span class="num text-xs rounded-md bg-ink-5 px-1.5 py-0.5 mt-0.5">{ it.Code }</span>
 			<div class="min-w-0">
 				<h2 class="text-lg font-semibold leading-snug text-balance">{ nm(ctx, it.Label, it.LabelEn) }</h2>
-				<p class="text-sm text-ink-80 mt-1">{ nm(ctx, it.Description, it.DescriptionEn) }</p>
+				if desc := nm(ctx, it.Description, it.DescriptionEn); desc != "" {
+					<p class="text-sm text-ink-80 mt-1">{ desc }</p>
+				}
 			</div>
 		</div>
+		if g := nm(ctx, it.Guidance, it.GuidanceEn); g != "" {
+			<details class="mt-3 rounded-lg bg-sky-15 px-3 py-2 text-sm" open>
+				<summary class="cursor-pointer font-medium">{ t(ctx, "كيف أتحقق؟") }</summary>
+				<p class="mt-1.5 whitespace-pre-line text-ink-80">{ g }</p>
+			</details>
+		}
 		<div class="mt-2 flex gap-2 text-xs">
 			<span class="pill bg-ink-5 text-ink-80">{ fmt.Sprintf(t(ctx, "الوزن %d"), it.Weight) }</span>
 			if it.IsCritical {

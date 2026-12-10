@@ -14,7 +14,7 @@ JOIN template_criteria c ON c.template_id = i.template_id
 WHERE i.id = $1;
 
 -- name: GetInspection :one
-SELECT i.*, w.ref AS wo_ref, u.name AS inspector_name, t.name AS template_name
+SELECT i.*, w.ref AS wo_ref, u.name AS inspector_name, t.name AS template_name, t.sop AS template_sop, t.sop_en AS template_sop_en
 FROM inspections i
 JOIN work_orders w ON w.id = i.work_order_id
 JOIN users u ON u.id = i.inspector_id
@@ -31,7 +31,7 @@ ORDER BY i.created_at, i.id;
 
 -- name: ListInspectionItems :many
 SELECT it.inspection_id, it.criterion_id, it.rating, it.note,
-       c.code, c.label, c.label_en, c.description, c.description_en, c.weight, c.is_critical, c.sort
+       c.code, c.label, c.label_en, c.description, c.description_en, c.guidance, c.guidance_en, c.weight, c.is_critical, c.sort
 FROM inspection_items it
 JOIN template_criteria c ON c.id = it.criterion_id
 WHERE it.inspection_id = $1

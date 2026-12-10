@@ -171,9 +171,9 @@ func TestInspectionFlow(t *testing.T) {
 
 	sites, _ := e.q.ListActiveSites(ctx)
 	systems, _ := e.q.ListActiveSystems(ctx)
-	assetGroups, _ := e.q.ListActiveAssetGroups(ctx)
+	plain := e.plainGroup()
 	res := e.post(c, "/work-orders", url.Values{
-		"type": {"CM"}, "ref": {"WO-1001"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(assetGroups[0].ID)},
+		"type": {"CM"}, "ref": {"WO-1001"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(plain)},
 		"planned_date": {"2026-11-01"}, "actual_date": {"2026-11-02"},
 	})
 	if res.StatusCode != http.StatusSeeOther {
@@ -184,7 +184,7 @@ func TestInspectionFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	// "save and add another" keeps the context, copy prefills the rest
-	res = e.post(c, "/work-orders", url.Values{"type": {"PM"}, "ref": {"WO-1002"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(assetGroups[0].ID)}, "asset": {"GEN-1"}, "next": {"new"}})
+	res = e.post(c, "/work-orders", url.Values{"type": {"PM"}, "ref": {"WO-1002"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(plain)}, "asset": {"GEN-1"}, "next": {"new"}})
 	if loc := res.Header.Get("Location"); res.StatusCode != http.StatusSeeOther || !strings.HasPrefix(loc, "/work-orders/new?keep=ctx&from=") {
 		t.Fatalf("save and add another: %d %s", res.StatusCode, loc)
 	}
@@ -208,7 +208,7 @@ func TestInspectionFlow(t *testing.T) {
 	}
 
 	// duplicate ref is rejected
-	if res := e.post(c, "/work-orders", url.Values{"type": {"CM"}, "ref": {"wo-1001"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(assetGroups[0].ID)}}); res.StatusCode != http.StatusUnprocessableEntity {
+	if res := e.post(c, "/work-orders", url.Values{"type": {"CM"}, "ref": {"wo-1001"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(plain)}}); res.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("duplicate ref: %d", res.StatusCode)
 	}
 
@@ -332,4 +332,16 @@ func must[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// plainGroup is an asset group with no checklist of its own, so its work
+// orders use the general checklists (every SOP group has its own lists).
+func (e *testEnv) plainGroup() int64 {
+	e.t.Helper()
+	var id int64
+	if err := e.pool.QueryRow(context.Background(),
+		`INSERT INTO asset_groups (name) VALUES ('مجموعة بلا قائمة خاصة') ON CONFLICT (name) DO UPDATE SET active = true RETURNING id`).Scan(&id); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
 }

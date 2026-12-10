@@ -172,6 +172,29 @@ type checklist struct {
 	Criteria   []gen.TemplateCriterion
 }
 
+// listFor is the checklist the app would pick for a work order: its asset
+// group's own list (from the SOPs), else its system's, else the general one.
+func (s *seeder) listFor(ctx context.Context, woID int64, stage gen.InspectionStage) (checklist, error) {
+	var sys, group int64
+	if err := s.tx.QueryRow(ctx, `SELECT system_id, asset_group_id FROM work_orders WHERE id = $1`, woID).Scan(&sys, &group); err != nil {
+		return checklist{}, err
+	}
+	t, err := s.q.PickActiveTemplate(ctx, gen.PickActiveTemplateParams{Stage: stage, SystemID: sys, AssetGroupID: group})
+	if err != nil {
+		return checklist{}, err
+	}
+	if c, ok := s.byTemplate[t.ID]; ok {
+		return c, nil
+	}
+	cs, err := s.q.ListCriteria(ctx, t.ID)
+	if err != nil {
+		return checklist{}, err
+	}
+	c := checklist{TemplateID: t.ID, Criteria: cs}
+	s.byTemplate[t.ID] = c
+	return c, nil
+}
+
 type contractor struct {
 	ID      int64
 	Name    string
@@ -188,7 +211,7 @@ type seeder struct {
 	sites, systems, groups []lookup
 	contractors            []contractor
 	inspectors             []int64
-	lists                  map[gen.InspectionStage]checklist
+	byTemplate             map[int64]checklist
 
 	store     storage.Store
 	key       []byte           // signing key, so demo signatures verify
@@ -251,18 +274,7 @@ func (s *seeder) loadReference(ctx context.Context) error {
 	if len(s.sites) == 0 || len(s.systems) == 0 || len(s.groups) == 0 {
 		return errors.New("sites, systems and asset groups must exist (see migration 00002)")
 	}
-	s.lists = map[gen.InspectionStage]checklist{}
-	for _, st := range []gen.InspectionStage{gen.InspectionStageDuring, gen.InspectionStageAfter} {
-		t, err := s.q.GetActiveTemplate(ctx, st)
-		if err != nil {
-			return fmt.Errorf("active %s checklist: %w", st, err)
-		}
-		cs, err := s.q.ListCriteria(ctx, t.ID)
-		if err != nil {
-			return err
-		}
-		s.lists[st] = checklist{TemplateID: t.ID, Criteria: cs}
-	}
+	s.byTemplate = map[int64]checklist{}
 	return nil
 }
 
@@ -558,24 +570,29 @@ func (s *seeder) rate(c gen.TemplateCriterion, quality float64) domain.Rating {
 	return domain.RatingNonCompliant
 }
 
+// findingText is keyed by criterion label: the per-asset lists reuse the
+// general labels under other codes.
 var findingText = map[string][2]string{
-	"D1": {"لا يوجد عزل وإقفال (LOTO) على مصدر الطاقة أثناء العمل", "إيقاف العمل فوراً وتطبيق العزل والإقفال قبل الاستئناف"},
-	"D2": {"تخطي خطوات من قائمة الفحص المعتمدة للأصل", "إعادة تنفيذ الخطوات الناقصة وفق الإجراء المعتمد"},
-	"D3": {"استخدام قطعة غيار غير مطابقة للمواصفات", "استبدال القطعة بأخرى معتمدة وتقديم شهادة المطابقة"},
-	"D4": {"جهاز القياس منتهي المعايرة", "استخدام جهاز معاير وإعادة أخذ القراءات"},
-	"D5": {"منطقة العمل غير معزولة بالحواجز واللوحات التحذيرية", "عزل منطقة العمل وتركيب اللوحات التحذيرية"},
-	"D6": {"تأخر وصول الفريق عن الموعد المجدول", "الالتزام بالجدول وتقديم خطة لتحسين زمن الاستجابة"},
-	"A1": {"الأصل لا يعمل ضمن القيم التصميمية بعد الصيانة", "معالجة العطل وإعادة الاختبار التشغيلي بحضور المدقق"},
-	"A2": {"لم تُعد الأغطية والحمايات إلى مكانها بعد العمل", "إعادة تركيب الحمايات والملصقات قبل تسليم الأصل"},
-	"A3": {"قراءات تشغيلية ناقصة في قائمة الفحص", "استكمال القراءات وإرفاقها في أمر العمل"},
-	"A4": {"توصيلات غير مثبتة بإحكام وتشطيب غير مكتمل", "إحكام التوصيلات واستكمال التشطيب"},
-	"A5": {"مخلفات متروكة في موقع العمل", "إزالة المخلفات وتنظيف الموقع"},
-	"A6": {"لم تُرفق صور قبل وبعد ولم يُغلق أمر العمل في النظام", "إرفاق الصور وإغلاق أمر العمل في نظام إدارة الصيانة"},
+	"الصحة والسلامة وتصاريح العمل":           {"لا يوجد عزل وإقفال (LOTO) على مصدر الطاقة أثناء العمل", "إيقاف العمل فوراً وتطبيق العزل والإقفال قبل الاستئناف"},
+	"الالتزام بالإجراء المعتمد وقائمة الفحص": {"تخطي خطوات من قائمة الفحص المعتمدة للأصل", "إعادة تنفيذ الخطوات الناقصة وفق الإجراء المعتمد"},
+	"المواد وقطع الغيار المعتمدة":            {"استخدام قطعة غيار غير مطابقة للمواصفات", "استبدال القطعة بأخرى معتمدة وتقديم شهادة المطابقة"},
+	"كفاءة الفني وأجهزة القياس المعايرة":     {"جهاز القياس منتهي المعايرة", "استخدام جهاز معاير وإعادة أخذ القراءات"},
+	"حماية الموقع والأصول المجاورة والبيئة":  {"منطقة العمل غير معزولة بالحواجز واللوحات التحذيرية", "عزل منطقة العمل وتركيب اللوحات التحذيرية"},
+	"الحضور وزمن الاستجابة":                  {"تأخر وصول الفريق عن الموعد المجدول", "الالتزام بالجدول وتقديم خطة لتحسين زمن الاستجابة"},
+	"الاختبار التشغيلي بعد الصيانة":          {"الأصل لا يعمل ضمن القيم التصميمية بعد الصيانة", "معالجة العطل وإعادة الاختبار التشغيلي بحضور المدقق"},
+	"الإعادة الآمنة للخدمة":                  {"لم تُعد الأغطية والحمايات إلى مكانها بعد العمل", "إعادة تركيب الحمايات والملصقات قبل تسليم الأصل"},
+	"اكتمال قائمة الفحص والقراءات":           {"قراءات تشغيلية ناقصة في قائمة الفحص", "استكمال القراءات وإرفاقها في أمر العمل"},
+	"جودة التنفيذ والتشطيب":                  {"توصيلات غير مثبتة بإحكام وتشطيب غير مكتمل", "إحكام التوصيلات واستكمال التشطيب"},
+	"نظافة الموقع بعد العمل":                 {"مخلفات متروكة في موقع العمل", "إزالة المخلفات وتنظيف الموقع"},
+	"التوثيق وإغلاق أمر العمل":               {"لم تُرفق صور قبل وبعد ولم يُغلق أمر العمل في النظام", "إرفاق الصور وإغلاق أمر العمل في نظام إدارة الصيانة"},
 }
 
 // inspect creates and submits one inspection, raising findings when it fails.
 func (s *seeder) inspect(ctx context.Context, woID int64, stage gen.InspectionStage, attempt int, day time.Time, c contractor) (bool, error) {
-	list := s.lists[stage]
+	list, err := s.listFor(ctx, woID, stage)
+	if err != nil {
+		return false, err
+	}
 	inspector := s.inspectors[s.rng.IntN(len(s.inspectors))]
 	in, err := s.q.CreateInspection(ctx, gen.CreateInspectionParams{
 		WorkOrderID: woID, Stage: stage, Attempt: int32(attempt), TemplateID: list.TemplateID, //nolint:gosec // attempt ≤ 3
@@ -855,7 +872,7 @@ func (s *seeder) finding(ctx context.Context, woID, inID int64, cr gen.TemplateC
 	if err := s.tx.QueryRow(ctx, "SELECT ref FROM work_orders WHERE id = $1", woID).Scan(&ref); err != nil {
 		return err
 	}
-	text, ok := findingText[cr.Code]
+	text, ok := findingText[cr.Label]
 	if !ok {
 		text = [2]string{"عدم مطابقة في بند: " + cr.Label, "معالجة الملاحظة وإبلاغ المدقق لإعادة التحقق"}
 	}

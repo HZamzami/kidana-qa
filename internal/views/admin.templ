@@ -404,7 +404,10 @@ templ ChecklistShow(tpl gen.ChecklistTemplate, crits []gen.TemplateCriterion, sc
 			<a href={ u("/admin/checklists/%d/new-version", tpl.ID) } class="btn btn-primary">{ t(ctx, "تعديل البنود") }</a>
 		}
 		@adminNav("/admin/checklists")
-		<div class="card overflow-hidden">
+		if sop := nm(ctx, tpl.Sop, tpl.SopEn); sop != "" {
+			<p class="card mb-3 p-4 text-sm whitespace-pre-line">{ sop }</p>
+		}
+		<div class="card overflow-x-auto">
 			<table class="table">
 				<thead><tr><th>{ t(ctx, "الرمز") }</th><th>{ t(ctx, "البند") }</th><th>{ t(ctx, "الوصف / طريقة التحقق") }</th><th>{ t(ctx, "الوزن") }</th></tr></thead>
 				<tbody>
@@ -417,7 +420,17 @@ templ ChecklistShow(tpl gen.ChecklistTemplate, crits []gen.TemplateCriterion, sc
 									<span class="pill border border-fail text-fail text-[10px] ms-1">{ t(ctx, "حرج") }</span>
 								}
 							</td>
-							<td class="text-ink-80">{ nm(ctx, c.Description, c.DescriptionEn) }</td>
+							<td class="text-ink-80 min-w-64">
+								if desc := nm(ctx, c.Description, c.DescriptionEn); desc != "" {
+									<p>{ desc }</p>
+								}
+								if g := nm(ctx, c.Guidance, c.GuidanceEn); g != "" {
+									<details class="mt-1">
+										<summary class="cursor-pointer text-xs font-medium text-ink">{ t(ctx, "كيف أتحقق؟") }</summary>
+										<p class="mt-1 text-xs whitespace-pre-line">{ g }</p>
+									</details>
+								}
+							</td>
 							<td class="num">{ itoa(int(c.Weight)) }</td>
 						</tr>
 					}
@@ -440,12 +453,15 @@ func weightSum(cs []gen.TemplateCriterion) int {
 type CriterionInput struct {
 	Code, Label, Description, Weight string
 	LabelEn, DescriptionEn           string
+	Guidance, GuidanceEn             string // كيف أتحقق؟ under the criterion in the inspection
 	Critical                         bool
 }
 
 type ChecklistFormData struct {
 	Stage    string
 	Name     string
+	SOP      string // guidance for the whole check (the asset's SOP)
+	SOPEn    string
 	Activate bool
 	// Family is the checklist being edited (a new version); 0 = a new checklist.
 	Family    int64
@@ -524,6 +540,17 @@ templ ChecklistForm(d ChecklistFormData) {
 					</div>
 				</fieldset>
 			}
+			<div class="grid gap-3 lg:grid-cols-2">
+				<div>
+					<label class="label" for="cl_sop">{ t(ctx, "إرشادات الفحص (SOP)") }</label>
+					<textarea class="input py-1.5" id="cl_sop" name="sop" rows="3" maxlength="2000" placeholder={ t(ctx, "مثال: إجراء التشغيل الموحد SOP-MIN-ELEC-002. افحص بعد العزل…") }>{ d.SOP }</textarea>
+					<p class="mt-1 text-xs text-ink-60">{ t(ctx, "تظهر للمفتش في أعلى الفحص.") }</p>
+				</div>
+				<div>
+					<label class="label" for="cl_sop_en">{ t(ctx, "الإرشادات بالإنجليزية (اختياري)") }</label>
+					<textarea class="input py-1.5" id="cl_sop_en" name="sop_en" rows="3" maxlength="2000" dir="ltr" lang="en" placeholder="English (optional)">{ d.SOPEn }</textarea>
+				</div>
+			</div>
 			<div>
 				<div class="mb-2 flex flex-wrap items-baseline justify-between gap-2">
 					<p class="label mb-0">{ t(ctx, "البنود") }</p>
@@ -531,7 +558,7 @@ templ ChecklistForm(d ChecklistFormData) {
 				</div>
 				<div class="overflow-x-auto">
 					<table class="table">
-						<thead><tr><th class="w-20">{ t(ctx, "الرمز") }</th><th>{ t(ctx, "البند") }</th><th>{ t(ctx, "الوصف / طريقة التحقق") }</th><th class="w-24">{ t(ctx, "الوزن") }</th><th class="w-16">{ t(ctx, "حرج") }</th></tr></thead>
+						<thead><tr><th class="w-20">{ t(ctx, "الرمز") }</th><th>{ t(ctx, "البند") }</th><th>{ t(ctx, "الوصف") }</th><th>{ t(ctx, "كيف أتحقق؟") }</th><th class="w-24">{ t(ctx, "الوزن") }</th><th class="w-16">{ t(ctx, "حرج") }</th></tr></thead>
 						<tbody>
 							for i, row := range d.Rows {
 								<tr>
@@ -543,6 +570,10 @@ templ ChecklistForm(d ChecklistFormData) {
 									<td class="space-y-1.5">
 										<textarea class="input py-1.5 min-w-64" rows="2" name={ fmt.Sprintf("desc_%d", i) } aria-label={ t(ctx, "الوصف") }>{ row.Description }</textarea>
 										<textarea class="input py-1.5 min-w-64" rows="2" name={ fmt.Sprintf("desc_en_%d", i) } aria-label={ t(ctx, "الوصف بالإنجليزية (اختياري)") } placeholder="English (optional)" dir="ltr" lang="en">{ row.DescriptionEn }</textarea>
+									</td>
+									<td class="space-y-1.5">
+										<textarea class="input py-1.5 min-w-72" rows="3" name={ fmt.Sprintf("guide_%d", i) } aria-label={ t(ctx, "كيف أتحقق؟") }>{ row.Guidance }</textarea>
+										<textarea class="input py-1.5 min-w-72" rows="2" name={ fmt.Sprintf("guide_en_%d", i) } aria-label={ t(ctx, "كيف أتحقق؟ بالإنجليزية (اختياري)") } placeholder="English (optional)" dir="ltr" lang="en">{ row.GuidanceEn }</textarea>
 									</td>
 									<td><input class="input h-9 num" type="text" inputmode="numeric" maxlength="3" data-weight name={ fmt.Sprintf("weight_%d", i) } value={ row.Weight } aria-label={ t(ctx, "الوزن") }/></td>
 									<td class="text-center"><input type="checkbox" class="size-4" name={ fmt.Sprintf("critical_%d", i) } value="on" checked?={ row.Critical } aria-label={ t(ctx, "بند حرج") }/></td>

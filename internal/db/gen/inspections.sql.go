@@ -120,7 +120,7 @@ func (q *Queries) DeleteDraftInspection(ctx context.Context, id int64) (int64, e
 }
 
 const getInspection = `-- name: GetInspection :one
-SELECT i.id, i.work_order_id, i.stage, i.attempt, i.template_id, i.inspector_id, i.status, i.inspected_on, i.submitted_at, i.score, i.passed, i.critical_failed, i.notes, i.created_at, i.updated_at, i.lat, i.lng, i.accuracy, i.located_at, i.rep_absent_reason, w.ref AS wo_ref, u.name AS inspector_name, t.name AS template_name
+SELECT i.id, i.work_order_id, i.stage, i.attempt, i.template_id, i.inspector_id, i.status, i.inspected_on, i.submitted_at, i.score, i.passed, i.critical_failed, i.notes, i.created_at, i.updated_at, i.lat, i.lng, i.accuracy, i.located_at, i.rep_absent_reason, w.ref AS wo_ref, u.name AS inspector_name, t.name AS template_name, t.sop AS template_sop, t.sop_en AS template_sop_en
 FROM inspections i
 JOIN work_orders w ON w.id = i.work_order_id
 JOIN users u ON u.id = i.inspector_id
@@ -152,6 +152,8 @@ type GetInspectionRow struct {
 	WoRef           string
 	InspectorName   string
 	TemplateName    string
+	TemplateSop     string
+	TemplateSopEn   string
 }
 
 func (q *Queries) GetInspection(ctx context.Context, id int64) (GetInspectionRow, error) {
@@ -181,13 +183,15 @@ func (q *Queries) GetInspection(ctx context.Context, id int64) (GetInspectionRow
 		&i.WoRef,
 		&i.InspectorName,
 		&i.TemplateName,
+		&i.TemplateSop,
+		&i.TemplateSopEn,
 	)
 	return i, err
 }
 
 const listInspectionItems = `-- name: ListInspectionItems :many
 SELECT it.inspection_id, it.criterion_id, it.rating, it.note,
-       c.code, c.label, c.label_en, c.description, c.description_en, c.weight, c.is_critical, c.sort
+       c.code, c.label, c.label_en, c.description, c.description_en, c.guidance, c.guidance_en, c.weight, c.is_critical, c.sort
 FROM inspection_items it
 JOIN template_criteria c ON c.id = it.criterion_id
 WHERE it.inspection_id = $1
@@ -204,6 +208,8 @@ type ListInspectionItemsRow struct {
 	LabelEn       string
 	Description   string
 	DescriptionEn string
+	Guidance      string
+	GuidanceEn    string
 	Weight        int32
 	IsCritical    bool
 	Sort          int32
@@ -228,6 +234,8 @@ func (q *Queries) ListInspectionItems(ctx context.Context, inspectionID int64) (
 			&i.LabelEn,
 			&i.Description,
 			&i.DescriptionEn,
+			&i.Guidance,
+			&i.GuidanceEn,
 			&i.Weight,
 			&i.IsCritical,
 			&i.Sort,

@@ -34,9 +34,9 @@ func (q *Queries) AddTemplateSystem(ctx context.Context, arg AddTemplateSystemPa
 }
 
 const createCriterion = `-- name: CreateCriterion :one
-INSERT INTO template_criteria (template_id, code, label, description, weight, is_critical, sort, label_en, description_en)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-RETURNING id, template_id, code, label, description, weight, is_critical, sort, label_en, description_en
+INSERT INTO template_criteria (template_id, code, label, description, weight, is_critical, sort, label_en, description_en, guidance, guidance_en)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+RETURNING id, template_id, code, label, description, weight, is_critical, sort, label_en, description_en, guidance, guidance_en
 `
 
 type CreateCriterionParams struct {
@@ -49,6 +49,8 @@ type CreateCriterionParams struct {
 	Sort          int32
 	LabelEn       string
 	DescriptionEn string
+	Guidance      string
+	GuidanceEn    string
 }
 
 func (q *Queries) CreateCriterion(ctx context.Context, arg CreateCriterionParams) (TemplateCriterion, error) {
@@ -62,6 +64,8 @@ func (q *Queries) CreateCriterion(ctx context.Context, arg CreateCriterionParams
 		arg.Sort,
 		arg.LabelEn,
 		arg.DescriptionEn,
+		arg.Guidance,
+		arg.GuidanceEn,
 	)
 	var i TemplateCriterion
 	err := row.Scan(
@@ -75,15 +79,17 @@ func (q *Queries) CreateCriterion(ctx context.Context, arg CreateCriterionParams
 		&i.Sort,
 		&i.LabelEn,
 		&i.DescriptionEn,
+		&i.Guidance,
+		&i.GuidanceEn,
 	)
 	return i, err
 }
 
 const createTemplate = `-- name: CreateTemplate :one
-INSERT INTO checklist_templates (id, stage, version, name, active, created_by, asset_group_id, family_id)
+INSERT INTO checklist_templates (id, stage, version, name, active, created_by, asset_group_id, family_id, sop, sop_en)
 OVERRIDING SYSTEM VALUE
-VALUES ($1, $2, $3, $4, false, $5, $6, $7)
-RETURNING id, stage, version, name, active, created_by, created_at, asset_group_id, family_id
+VALUES ($1, $2, $3, $4, false, $5, $6, $7, $8, $9)
+RETURNING id, stage, version, name, active, created_by, created_at, asset_group_id, family_id, sop, sop_en
 `
 
 type CreateTemplateParams struct {
@@ -94,6 +100,8 @@ type CreateTemplateParams struct {
 	CreatedBy    *int64
 	AssetGroupID *int64
 	FamilyID     int64
+	Sop          string
+	SopEn        string
 }
 
 // A new checklist family uses its first version's id as family_id.
@@ -106,6 +114,8 @@ func (q *Queries) CreateTemplate(ctx context.Context, arg CreateTemplateParams) 
 		arg.CreatedBy,
 		arg.AssetGroupID,
 		arg.FamilyID,
+		arg.Sop,
+		arg.SopEn,
 	)
 	var i ChecklistTemplate
 	err := row.Scan(
@@ -118,6 +128,8 @@ func (q *Queries) CreateTemplate(ctx context.Context, arg CreateTemplateParams) 
 		&i.CreatedAt,
 		&i.AssetGroupID,
 		&i.FamilyID,
+		&i.Sop,
+		&i.SopEn,
 	)
 	return i, err
 }
@@ -133,7 +145,7 @@ func (q *Queries) DeactivateFamily(ctx context.Context, familyID int64) error {
 }
 
 const getActiveTemplate = `-- name: GetActiveTemplate :one
-SELECT t.id, t.stage, t.version, t.name, t.active, t.created_by, t.created_at, t.asset_group_id, t.family_id FROM checklist_templates t
+SELECT t.id, t.stage, t.version, t.name, t.active, t.created_by, t.created_at, t.asset_group_id, t.family_id, t.sop, t.sop_en FROM checklist_templates t
 WHERE t.stage = $1 AND t.active AND t.asset_group_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM checklist_template_systems s WHERE s.template_id = t.id)
 ORDER BY t.id DESC LIMIT 1
@@ -153,6 +165,8 @@ func (q *Queries) GetActiveTemplate(ctx context.Context, stage InspectionStage) 
 		&i.CreatedAt,
 		&i.AssetGroupID,
 		&i.FamilyID,
+		&i.Sop,
+		&i.SopEn,
 	)
 	return i, err
 }
@@ -175,7 +189,7 @@ func (q *Queries) GetAssetGroup(ctx context.Context, id int64) (AssetGroup, erro
 }
 
 const getFamilyLatest = `-- name: GetFamilyLatest :one
-SELECT id, stage, version, name, active, created_by, created_at, asset_group_id, family_id FROM checklist_templates WHERE family_id = $1 ORDER BY version DESC LIMIT 1
+SELECT id, stage, version, name, active, created_by, created_at, asset_group_id, family_id, sop, sop_en FROM checklist_templates WHERE family_id = $1 ORDER BY version DESC LIMIT 1
 `
 
 // The newest version of a checklist.
@@ -192,12 +206,14 @@ func (q *Queries) GetFamilyLatest(ctx context.Context, familyID int64) (Checklis
 		&i.CreatedAt,
 		&i.AssetGroupID,
 		&i.FamilyID,
+		&i.Sop,
+		&i.SopEn,
 	)
 	return i, err
 }
 
 const getTemplate = `-- name: GetTemplate :one
-SELECT id, stage, version, name, active, created_by, created_at, asset_group_id, family_id FROM checklist_templates WHERE id = $1
+SELECT id, stage, version, name, active, created_by, created_at, asset_group_id, family_id, sop, sop_en FROM checklist_templates WHERE id = $1
 `
 
 func (q *Queries) GetTemplate(ctx context.Context, id int64) (ChecklistTemplate, error) {
@@ -213,6 +229,8 @@ func (q *Queries) GetTemplate(ctx context.Context, id int64) (ChecklistTemplate,
 		&i.CreatedAt,
 		&i.AssetGroupID,
 		&i.FamilyID,
+		&i.Sop,
+		&i.SopEn,
 	)
 	return i, err
 }
@@ -260,7 +278,7 @@ func (q *Queries) ListActiveScopes(ctx context.Context, stage InspectionStage) (
 }
 
 const listCriteria = `-- name: ListCriteria :many
-SELECT id, template_id, code, label, description, weight, is_critical, sort, label_en, description_en FROM template_criteria WHERE template_id = $1 ORDER BY sort, code
+SELECT id, template_id, code, label, description, weight, is_critical, sort, label_en, description_en, guidance, guidance_en FROM template_criteria WHERE template_id = $1 ORDER BY sort, code
 `
 
 func (q *Queries) ListCriteria(ctx context.Context, templateID int64) ([]TemplateCriterion, error) {
@@ -283,6 +301,8 @@ func (q *Queries) ListCriteria(ctx context.Context, templateID int64) ([]Templat
 			&i.Sort,
 			&i.LabelEn,
 			&i.DescriptionEn,
+			&i.Guidance,
+			&i.GuidanceEn,
 		); err != nil {
 			return nil, err
 		}
@@ -326,7 +346,7 @@ func (q *Queries) ListTemplateSystems(ctx context.Context, templateID int64) ([]
 }
 
 const listTemplates = `-- name: ListTemplates :many
-SELECT t.id, t.stage, t.version, t.name, t.active, t.created_by, t.created_at, t.asset_group_id, t.family_id, (SELECT count(*) FROM inspections i WHERE i.template_id = t.id) AS inspections_count,
+SELECT t.id, t.stage, t.version, t.name, t.active, t.created_by, t.created_at, t.asset_group_id, t.family_id, t.sop, t.sop_en, (SELECT count(*) FROM inspections i WHERE i.template_id = t.id) AS inspections_count,
        COALESCE((SELECT string_agg(sy.name, '، ' ORDER BY sy.name) FROM checklist_template_systems s JOIN systems sy ON sy.id = s.system_id WHERE s.template_id = t.id), '')::text AS system_names,
        COALESCE((SELECT string_agg(COALESCE(NULLIF(sy.name_en, ''), sy.name), ', ' ORDER BY sy.name) FROM checklist_template_systems s JOIN systems sy ON sy.id = s.system_id WHERE s.template_id = t.id), '')::text AS system_names_en,
        COALESCE(ag.name, '')::text AS asset_group_name, COALESCE(ag.name_en, '')::text AS asset_group_name_en
@@ -345,6 +365,8 @@ type ListTemplatesRow struct {
 	CreatedAt        time.Time
 	AssetGroupID     *int64
 	FamilyID         int64
+	Sop              string
+	SopEn            string
 	InspectionsCount int64
 	SystemNames      string
 	SystemNamesEn    string
@@ -371,6 +393,8 @@ func (q *Queries) ListTemplates(ctx context.Context) ([]ListTemplatesRow, error)
 			&i.CreatedAt,
 			&i.AssetGroupID,
 			&i.FamilyID,
+			&i.Sop,
+			&i.SopEn,
 			&i.InspectionsCount,
 			&i.SystemNames,
 			&i.SystemNamesEn,
@@ -410,7 +434,7 @@ func (q *Queries) NextTemplateVersion(ctx context.Context, familyID int64) (int3
 }
 
 const pickActiveTemplate = `-- name: PickActiveTemplate :one
-SELECT t.id, t.stage, t.version, t.name, t.active, t.created_by, t.created_at, t.asset_group_id, t.family_id FROM checklist_templates t
+SELECT t.id, t.stage, t.version, t.name, t.active, t.created_by, t.created_at, t.asset_group_id, t.family_id, t.sop, t.sop_en FROM checklist_templates t
 WHERE t.stage = $1 AND t.active
   AND (t.asset_group_id IS NULL OR t.asset_group_id = $2::bigint)
   AND (NOT EXISTS (SELECT 1 FROM checklist_template_systems s WHERE s.template_id = t.id)
@@ -444,6 +468,8 @@ func (q *Queries) PickActiveTemplate(ctx context.Context, arg PickActiveTemplate
 		&i.CreatedAt,
 		&i.AssetGroupID,
 		&i.FamilyID,
+		&i.Sop,
+		&i.SopEn,
 	)
 	return i, err
 }

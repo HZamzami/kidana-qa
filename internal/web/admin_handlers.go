@@ -501,7 +501,7 @@ func checklistBaseName(name string) string {
 func criteriaRows(crits []gen.TemplateCriterion, blanks int) []views.CriterionInput {
 	rows := make([]views.CriterionInput, 0, len(crits)+blanks)
 	for _, c := range crits {
-		rows = append(rows, views.CriterionInput{Code: c.Code, Label: c.Label, Description: c.Description, LabelEn: c.LabelEn, DescriptionEn: c.DescriptionEn, Weight: strconv.Itoa(int(c.Weight)), Critical: c.IsCritical})
+		rows = append(rows, views.CriterionInput{Code: c.Code, Label: c.Label, Description: c.Description, LabelEn: c.LabelEn, DescriptionEn: c.DescriptionEn, Guidance: c.Guidance, GuidanceEn: c.GuidanceEn, Weight: strconv.Itoa(int(c.Weight)), Critical: c.IsCritical})
 	}
 	for i := 0; i < blanks; i++ {
 		rows = append(rows, views.CriterionInput{})
@@ -560,7 +560,8 @@ func (s *Server) checklistNewVersion(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	d := views.ChecklistFormData{Stage: string(t.Stage), Name: checklistBaseName(t.Name), Activate: true, Family: t.FamilyID, Rows: criteriaRows(crits, blankCriterionRows)}
+	d := views.ChecklistFormData{Stage: string(t.Stage), Name: checklistBaseName(t.Name), Activate: true, Family: t.FamilyID, Rows: criteriaRows(crits, blankCriterionRows),
+		SOP: t.Sop, SOPEn: t.SopEn}
 	if d.ScopeText, err = s.checklistScopeText(ctx, t); err != nil {
 		s.serverError(w, r, err)
 		return
@@ -571,7 +572,13 @@ func (s *Server) checklistNewVersion(w http.ResponseWriter, r *http.Request) {
 func (s *Server) checklistCreate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	f := newForm(r)
-	d := views.ChecklistFormData{Stage: f.Str("stage"), Name: f.Str("name"), Activate: f.Bool("activate"), Family: int64(f.Int("family", 0))}
+	d := views.ChecklistFormData{Stage: f.Str("stage"), Name: f.Str("name"), Activate: f.Bool("activate"), Family: int64(f.Int("family", 0)),
+		SOP: f.Str("sop"), SOPEn: f.Str("sop_en")}
+	f.MaxLen("sop", 2000)
+	f.MaxLen("sop_en", 2000)
+	for _, v := range f.Errors {
+		d.Errors = append(d.Errors, appctx.T(ctx, "إرشادات الفحص (SOP)")+": "+v)
+	}
 	var scope domain.ChecklistScope
 	if d.Family > 0 {
 		// Editing: stage and scope come from the checklist, not the form.
@@ -621,6 +628,7 @@ func (s *Server) checklistCreate(w http.ResponseWriter, r *http.Request) {
 	type crit struct {
 		code, label, desc string
 		labelEn, descEn   string
+		guide, guideEn    string
 		weight            int
 		critical          bool
 	}
@@ -631,6 +639,7 @@ func (s *Server) checklistCreate(w http.ResponseWriter, r *http.Request) {
 			Code: f.Str(fmt.Sprintf("code_%d", i)), Label: f.Str(fmt.Sprintf("label_%d", i)),
 			Description: f.Str(fmt.Sprintf("desc_%d", i)), Weight: domain.ASCIIDigits(f.Str(fmt.Sprintf("weight_%d", i))),
 			LabelEn: f.Str(fmt.Sprintf("label_en_%d", i)), DescriptionEn: f.Str(fmt.Sprintf("desc_en_%d", i)),
+			Guidance: f.Str(fmt.Sprintf("guide_%d", i)), GuidanceEn: f.Str(fmt.Sprintf("guide_en_%d", i)),
 			Critical: f.Bool(fmt.Sprintf("critical_%d", i)),
 		}
 		d.Rows = append(d.Rows, in)
@@ -656,7 +665,7 @@ func (s *Server) checklistCreate(w http.ResponseWriter, r *http.Request) {
 			d.Errors = append(d.Errors, appctx.Tf(ctx, "الصف %d: %s", row, strings.Join(rowErrs, appctx.T(ctx, "، "))))
 			continue
 		}
-		crits = append(crits, crit{in.Code, in.Label, in.Description, in.LabelEn, in.DescriptionEn, wt, in.Critical})
+		crits = append(crits, crit{in.Code, in.Label, in.Description, in.LabelEn, in.DescriptionEn, in.Guidance, in.GuidanceEn, wt, in.Critical})
 	}
 	if d.Name == "" {
 		d.Errors = append(d.Errors, appctx.T(ctx, "اسم القائمة مطلوب"))
@@ -705,7 +714,7 @@ func (s *Server) checklistCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		t, err := q.CreateTemplate(ctx, gen.CreateTemplateParams{
 			ID: id, Stage: stage, Version: ver, Name: appctx.Tf(ctx, "%s — الإصدار %d", checklistBaseName(d.Name), ver),
-			CreatedBy: currentUserID(ctx), AssetGroupID: scope.AssetGroupID, FamilyID: family,
+			CreatedBy: currentUserID(ctx), AssetGroupID: scope.AssetGroupID, FamilyID: family, Sop: d.SOP, SopEn: d.SOPEn,
 		})
 		if err != nil {
 			return err
@@ -717,7 +726,7 @@ func (s *Server) checklistCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		for i, c := range crits {
 			if _, err := q.CreateCriterion(ctx, gen.CreateCriterionParams{
-				TemplateID: t.ID, Code: c.code, Label: c.label, Description: c.desc, LabelEn: c.labelEn, DescriptionEn: c.descEn,
+				TemplateID: t.ID, Code: c.code, Label: c.label, Description: c.desc, LabelEn: c.labelEn, DescriptionEn: c.descEn, Guidance: c.guide, GuidanceEn: c.guideEn,
 				Weight: int32(c.weight), IsCritical: c.critical, Sort: int32(i + 1), //nolint:gosec // validated 1..100, ≤60 rows
 			}); err != nil {
 				return err

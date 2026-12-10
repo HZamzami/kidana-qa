@@ -1085,6 +1085,8 @@ type ChecklistTemplate struct {
 	CreatedAt    time.Time
 	AssetGroupID *int64
 	FamilyID     int64
+	Sop          string
+	SopEn        string
 }
 
 type ChecklistTemplateSystem struct {
@@ -1437,6 +1439,8 @@ type TemplateCriterion struct {
 	Sort          int32
 	LabelEn       string
 	DescriptionEn string
+	Guidance      string
+	GuidanceEn    string
 }
 
 type User struct {

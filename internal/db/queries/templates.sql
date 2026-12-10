@@ -61,14 +61,14 @@ SELECT nextval(pg_get_serial_sequence('checklist_templates', 'id'))::bigint;
 
 -- A new checklist family uses its first version's id as family_id.
 -- name: CreateTemplate :one
-INSERT INTO checklist_templates (id, stage, version, name, active, created_by, asset_group_id, family_id)
+INSERT INTO checklist_templates (id, stage, version, name, active, created_by, asset_group_id, family_id, sop, sop_en)
 OVERRIDING SYSTEM VALUE
-VALUES (sqlc.arg(id), sqlc.arg(stage), sqlc.arg(version), sqlc.arg(name), false, sqlc.arg(created_by), sqlc.narg(asset_group_id), sqlc.arg(family_id))
+VALUES (sqlc.arg(id), sqlc.arg(stage), sqlc.arg(version), sqlc.arg(name), false, sqlc.arg(created_by), sqlc.narg(asset_group_id), sqlc.arg(family_id), sqlc.arg(sop), sqlc.arg(sop_en))
 RETURNING *;
 
 -- name: CreateCriterion :one
-INSERT INTO template_criteria (template_id, code, label, description, weight, is_critical, sort, label_en, description_en)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+INSERT INTO template_criteria (template_id, code, label, description, weight, is_critical, sort, label_en, description_en, guidance, guidance_en)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 RETURNING *;
 
 -- Deactivates the active version of a checklist.

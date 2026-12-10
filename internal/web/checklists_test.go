@@ -28,10 +28,10 @@ func TestScopedChecklists(t *testing.T) {
 	}
 	c := e.login("inspector@test.local")
 	sites, _ := e.q.ListActiveSites(ctx)
-	groups, _ := e.q.ListActiveAssetGroups(ctx)
+	plain := e.plainGroup()
 	for i, sys := range []int64{systems[0].ID, systems[1].ID} {
 		ref := "SC-" + idStr(int64(i))
-		e.post(c, "/work-orders", url.Values{"type": {"PM"}, "ref": {ref}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(sys)}, "asset_group_id": {idStr(groups[0].ID)}})
+		e.post(c, "/work-orders", url.Values{"type": {"PM"}, "ref": {ref}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(sys)}, "asset_group_id": {idStr(plain)}})
 		wo := must(e.q.GetWorkOrderByRef(ctx, ref))
 		e.post(c, "/work-orders/"+idStr(wo.ID)+"/inspections", url.Values{"stage": {"after"}})
 		in := must(e.q.ListInspectionsByWorkOrder(ctx, wo.ID))[0]
@@ -54,6 +54,7 @@ func TestChecklistFamilies(t *testing.T) {
 	admin := e.login("admin@test.local")
 	general := must(e.q.GetActiveTemplate(ctx, gen.InspectionStageAfter))
 	systems, _ := e.q.ListActiveSystems(ctx)
+	plain := e.plainGroup()
 	camps := func(extra url.Values) url.Values {
 		v := url.Values{"stage": {"after"}, "family": {"0"}, "name": {"المخيمات"}, "activate": {"on"}, "rows": {"2"},
 			"system_id": {idStr(systems[0].ID), idStr(systems[1].ID)},
@@ -76,8 +77,7 @@ func TestChecklistFamilies(t *testing.T) {
 		t.Fatal("a new checklist must not touch the general one")
 	}
 	pick := func(sys int64) gen.ChecklistTemplate {
-		groups, _ := e.q.ListActiveAssetGroups(ctx)
-		return must(e.q.PickActiveTemplate(ctx, gen.PickActiveTemplateParams{Stage: gen.InspectionStageAfter, SystemID: sys, AssetGroupID: groups[0].ID}))
+		return must(e.q.PickActiveTemplate(ctx, gen.PickActiveTemplateParams{Stage: gen.InspectionStageAfter, SystemID: sys, AssetGroupID: plain}))
 	}
 	c := pick(systems[1].ID)
 	if c.ID == general.ID || c.Version != 1 {
@@ -110,5 +110,52 @@ func TestChecklistFamilies(t *testing.T) {
 	}
 	if _, body := e.get(admin, "/admin/checklists"); !strings.Contains(body, "المخيمات") {
 		t.Fatal("list shows the checklist")
+	}
+}
+
+// TestAssetChecklists: a work order for an asset group from the SOPs gets
+// that group's lists, with the SOP and «كيف أتحقق؟» shown in the inspection;
+// guidance survives editing a checklist.
+func TestAssetChecklists(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	admin := e.login("admin@test.local")
+	c := e.login("inspector@test.local")
+	var boards int64
+	for _, g := range must(e.q.ListActiveAssetGroups(ctx)) {
+		if g.Name == "لوحات التوزيع الكهربائية" {
+			boards = g.ID
+		}
+	}
+	sites, _ := e.q.ListActiveSites(ctx)
+	systems, _ := e.q.ListActiveSystems(ctx)
+	e.post(c, "/work-orders", url.Values{"type": {"PM"}, "ref": {"AC-1"}, "site_id": {idStr(sites[0].ID)}, "system_id": {idStr(systems[0].ID)}, "asset_group_id": {idStr(boards)}})
+	wo := must(e.q.GetWorkOrderByRef(ctx, "AC-1"))
+	e.post(c, "/work-orders/"+idStr(wo.ID)+"/inspections", url.Values{"stage": {"after"}})
+	in := must(e.q.ListInspectionsByWorkOrder(ctx, wo.ID))[0]
+	items := must(e.q.ListInspectionItems(ctx, in.ID))
+	if len(items) != 8 || !strings.Contains(items[0].Guidance, "5 ميجا أوم") {
+		t.Fatalf("boards after-work list: %d items", len(items))
+	}
+	_, body := e.get(c, "/inspections/"+idStr(in.ID))
+	for _, want := range []string{"كيف أتحقق؟", "SOP-MIN-ELEC-001", "إرشادات الفحص (SOP)"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("inspection page lacks %q", want)
+		}
+	}
+	// Editing keeps the guidance and the SOP text unless changed.
+	tpl := must(e.q.GetTemplate(ctx, in.TemplateID))
+	_, form := e.get(admin, "/admin/checklists/"+idStr(tpl.ID)+"/new-version")
+	if !strings.Contains(form, "SOP-MIN-ELEC-001") || !strings.Contains(form, "5 ميجا أوم") {
+		t.Fatal("edit form carries the SOP and guidance")
+	}
+	v := url.Values{"stage": {"after"}, "family": {idStr(tpl.FamilyID)}, "name": {"لوحات"}, "activate": {"on"}, "rows": {"1"},
+		"sop": {"إرشاد جديد"}, "code_0": {"A1"}, "label_0": {"اختبار"}, "weight_0": {"100"}, "guide_0": {"قِس العزل"}}
+	if res := e.post(admin, "/admin/checklists", v); res.StatusCode != http.StatusSeeOther {
+		t.Fatalf("edit: %d", res.StatusCode)
+	}
+	v2 := must(e.q.PickActiveTemplate(ctx, gen.PickActiveTemplateParams{Stage: gen.InspectionStageAfter, SystemID: systems[0].ID, AssetGroupID: boards}))
+	if v2.Version != 2 || v2.Sop != "إرشاد جديد" || must(e.q.ListCriteria(ctx, v2.ID))[0].Guidance != "قِس العزل" {
+		t.Fatalf("new version: v%d %q", v2.Version, v2.Sop)
 	}
 }

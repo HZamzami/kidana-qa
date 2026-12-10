@@ -2062,4 +2062,11 @@ var en = map[string]string{
 	"يحتاج: ":     "Needs: ",
 	"يُطبَّق السطر الأدق: الموقع ونقطة المياه معاً، ثم الموقع، ثم نقطة المياه، ثم السطر العام.": "The most specific row applies: site and water point together, then site, then water point, then the general row.",
 	"يوجد سطر لهذه الخدمة والموقع ونقطة المياه. عدّله بدلاً من إضافة سطر جديد.":                 "There's already a row for this service, site and water point. Edit it instead of adding a new one.",
+
+	// Checklist guidance (2026-12)
+	"إرشادات الفحص (SOP)":                                          "Inspection guidance (SOP)",
+	"الإرشادات بالإنجليزية (اختياري)":                              "Guidance in English (optional)",
+	"تظهر للمفتش في أعلى الفحص.":                                   "Shown to the inspector at the top of the inspection.",
+	"كيف أتحقق؟ بالإنجليزية (اختياري)":                             "How to check, in English (optional)",
+	"مثال: إجراء التشغيل الموحد SOP-MIN-ELEC-002. افحص بعد العزل…": "Example: SOP SOP-MIN-ELEC-002. Check after isolation…",
 }
