@@ -5,10 +5,10 @@
 #   build – compiles assets + a static binary.
 #   prod  – minimal distroless image that runs the binary as non-root.
 
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.5
 
 # ---------------------------------------------------------------- dev
-FROM golang:${GO_VERSION}-bookworm AS dev
+FROM golang:${GO_VERSION}-trixie AS dev
 
 ARG TARGETARCH=amd64
 ARG TEMPL_VERSION=v0.3.1118
@@ -31,9 +31,13 @@ RUN go install github.com/a-h/templ/cmd/templ@${TEMPL_VERSION} \
  && go install github.com/air-verse/air@${AIR_VERSION} \
  && curl -fsSL "https://github.com/sqlc-dev/sqlc/releases/download/v${SQLC_VERSION}/sqlc_${SQLC_VERSION}_linux_${TARGETARCH}.tar.gz" \
       | tar -xz -C /usr/local/bin sqlc \
- && TW_ARCH=$([ "$TARGETARCH" = "arm64" ] && echo arm64 || echo x64) \
+ && case "$TARGETARCH" in \
+      arm64) tw=arm64 tw_sum=ffcd0d21dbd7c605dc12743ff0c0b47debc963c86b399674084c1c8f2c96ecad ;; \
+      *)     tw=x64   tw_sum=e47695cee3f0d90623a91f3939b08bdee610eb5ad99340adff9d4145b284d6cc ;; \
+    esac \
  && curl -fsSL -o /usr/local/bin/tailwindcss \
-      "https://github.com/tailwindlabs/tailwindcss/releases/download/${TAILWIND_VERSION}/tailwindcss-linux-${TW_ARCH}" \
+      "https://github.com/tailwindlabs/tailwindcss/releases/download/${TAILWIND_VERSION}/tailwindcss-linux-${tw}" \
+ && echo "${tw_sum}  /usr/local/bin/tailwindcss" | sha256sum -c - \
  && chmod +x /usr/local/bin/tailwindcss \
  && curl -fsSL "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_VERSION}/golangci-lint-${GOLANGCI_VERSION}-linux-${TARGETARCH}.tar.gz" \
       | tar -xz --strip-components=1 -C /usr/local/bin "golangci-lint-${GOLANGCI_VERSION}-linux-${TARGETARCH}/golangci-lint" \
@@ -58,11 +62,11 @@ RUN templ generate \
  && mkdir -p /out/data/uploads
 
 # ---------------------------------------------------------------- prod
-FROM gcr.io/distroless/static-debian12:nonroot AS prod
+FROM gcr.io/distroless/static-debian13:nonroot AS prod
 COPY --from=build /out/kidana-quality /kidana-quality
 # Pre-create the uploads dir owned by the nonroot user so a fresh named volume inherits it.
 COPY --from=build --chown=65532:65532 /out/data /data
-ENV APP_ENV=production HTTP_ADDR=:8080 UPLOAD_DIR=/data/uploads
+ENV APP_ENV=production ADDR=:8080 UPLOAD_DIR=/data/uploads
 VOLUME ["/data/uploads"]
 EXPOSE 8080
 USER nonroot:nonroot

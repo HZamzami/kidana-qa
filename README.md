@@ -223,7 +223,7 @@ All are admin-editable; the seeded values are defaults:
 
 ```sh
 cp .env.example .env.prod   # set POSTGRES_PASSWORD, ADMIN_*, SIGNING_KEY, SESSION_SECURE=true
-docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
+just prod
 ```
 
 * Runs as a non-root distroless image. Migrations run automatically on start.
@@ -232,10 +232,36 @@ docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
   the same email.
 * There is no email: notifications are in-app, and password resets are links
   an admin creates and hands over.
-* Put a TLS reverse proxy (Caddy/nginx) in front; the app listens on 127.0.0.1:8080.
+* The app listens on 127.0.0.1:8083 behind the shared Caddy (see Deploy). Set `TRUST_PROXY=true`.
 * The `backup` service writes a nightly `pg_dump` to `./backups` and keeps 14
   days. Copy these off the server. Photos live in the `uploads` volume, so back
   that up too.
+
+## Deploy
+
+The three Kidana apps (mashaer-analytics, Tetra, kidana-qa) share one server.
+Each publishes only on localhost; one Caddy, installed on the host
+(`sudo dnf install caddy` or `sudo apt install caddy`), serves them on their own
+subdomain with automatic HTTPS. Point an `A` record for each subdomain at the
+server, then put this in `/etc/caddy/Caddyfile` and run `sudo systemctl reload caddy`:
+
+```caddy
+(app) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+mashaer.example.com { import app; reverse_proxy 127.0.0.1:8081 }
+tetra.example.com   { import app; reverse_proxy 127.0.0.1:8082 { flush_interval -1 } }
+qa.example.com      { import app; reverse_proxy 127.0.0.1:8083 }
+```
+
+Replace `example.com` with your domain. Start each app with `just prod` in its repo.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the code is organised.
 

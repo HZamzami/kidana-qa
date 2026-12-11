@@ -1,5 +1,5 @@
-# Production stack (single server). Put a TLS-terminating reverse proxy
-# (Caddy, nginx, Traefik) in front of `app` and set SESSION_SECURE=true.
+# Production stack. The server's shared Caddy proxies qa.<domain> to
+# 127.0.0.1:8083 (see README "Deploy").
 #
 #   cp .env.example .env.prod   # set ADMIN_*, POSTGRES_PASSWORD, etc.
 #   docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
@@ -41,7 +41,13 @@ services:
     volumes:
       - uploads:/data/uploads
     ports:
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      - "127.0.0.1:${APP_PORT:-8083}:8080"
+    healthcheck:
+      test: ["CMD", "/kidana-quality", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       db:
         condition: service_healthy

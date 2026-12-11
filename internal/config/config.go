@@ -48,7 +48,7 @@ func (c Config) OIDCEnabled() bool {
 func Load() (Config, error) {
 	c := Config{
 		Env:           get("APP_ENV", "development"),
-		HTTPAddr:      get("HTTP_ADDR", ":8080"),
+		HTTPAddr:      get("ADDR", ":8080"),
 		DatabaseURL:   os.Getenv("DATABASE_URL"),
 		UploadDir:     get("UPLOAD_DIR", "./data/uploads"),
 		AdminEmail:    os.Getenv("ADMIN_EMAIL"),

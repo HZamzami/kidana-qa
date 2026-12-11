@@ -77,6 +77,15 @@ tidy:
 image tag="kidana-quality:latest":
     docker build --target prod -t {{tag}} .
 
+# Production stack (app + db + nightly backup) from .env.prod
+prod:
+    {{dc}} -f compose.prod.yaml --env-file .env.prod up -d --build
+
+# One-off database dump into ./backups
+backup:
+    mkdir -p backups
+    {{dc}} exec -T db pg_dump -U kidana -d kidana_quality -Fc > backups/kidana_quality_$(date -u +%Y%m%dT%H%M%SZ).dump
+
 # Delete the stack AND its volumes (database, uploads, caches)
 nuke:
     {{dc}} down -v

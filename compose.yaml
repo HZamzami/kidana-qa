@@ -32,7 +32,7 @@ services:
         required: false
     environment:
       APP_ENV: development
-      HTTP_ADDR: ":8080"
+      ADDR: ":8080"
       DATABASE_URL: postgres://kidana:kidana@db:5432/kidana_quality?sslmode=disable
       TEST_DATABASE_URL: postgres://kidana:kidana@db:5432/kidana_quality_test?sslmode=disable
       UPLOAD_DIR: /data/uploads
